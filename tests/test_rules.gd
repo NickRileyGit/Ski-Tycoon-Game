@@ -28,6 +28,7 @@ func _init() -> void:
 	test_upgrades(land)
 	test_reputation(land)
 	test_growth()
+	test_seen_from_behind()
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
 
@@ -35,6 +36,22 @@ func opened(land: Object, seed_value := 5) -> Resort:
 	var r := Resort.new(land, seed_value)
 	check(Autopilot.open_first_hill(r, Vector2i(3, 3)) == "", "a first hill can be built with the starting coins")
 	return r
+
+## Buildings on the front must not be drawn over a ridge when you look from behind.
+func test_seen_from_behind() -> void:
+	var view := WorldView.new()
+	Terrain.from_behind = true
+	var edge := 0     # Spots only just behind a ridge, where this went wrong before.
+	for x in range(900, 1700, 20):
+		for y in range(720, 1400, 4):
+			var at := Vector2(x, y)
+			if Terrain.is_hidden(at) and not Terrain.is_hidden(at, 8.0):
+				edge += 1
+				check(view._out_of_sight("building", at) and view._out_of_sight("snowmaker", at), "nothing shows over the ridge at %s" % at)
+	check(edge > 20, "found spots just behind a ridge (%d)" % edge)
+	check(not view._out_of_sight("building", Vector2(1250, 620)), "buildings on the back slope do show")
+	Terrain.from_behind = false
+	view.free()
 
 func test_land(land: Object) -> void:
 	var r := Resort.new(land, 1)

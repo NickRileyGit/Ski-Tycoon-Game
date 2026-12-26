@@ -199,8 +199,14 @@ func _side(l: Dictionary) -> Vector2:
 	var d := (Terrain.to_picture(l.top) - Terrain.to_picture(l.bottom)).normalized()
 	return Vector2(-d.y, d.x * 0.7)
 
+## True if a ridge hides something standing on the ground. In front, a roof peeking over
+## a ridge still counts as showing. From behind, that would lay buildings from the front
+## over the ridge. Lift stations stay, because back runs start at them.
+func _out_of_sight(what: String, at: Vector2) -> bool:
+	return Terrain.is_hidden(at, 0.0 if Terrain.from_behind and what in ["building", "snowmaker"] else 8.0)
+
 func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void:
-	if Terrain.is_hidden(at, 8.0):
+	if _out_of_sight(what, at):
 		return
 	var q := Terrain.to_picture(at).round()
 	var made := item.has("id") and not resort.find(item.id).is_empty()
@@ -279,7 +285,7 @@ func _facing(m: Dictionary) -> float:
 func _draw_sign(c: Node2D, p: Dictionary) -> void:
 	var item: Dictionary = p.item
 	var at: Vector2 = item.at if item.has("at") else item.path[item.path.size() / 2] if item.type == "run" else item.bottom.lerp(item.top, 0.5)
-	if Terrain.from_behind and Terrain.is_hidden(at, 8.0):
+	if Terrain.from_behind and Terrain.is_hidden(at):
 		return
 	var q := Terrain.to_picture(at)
 	var k := maxf(1.0, 1.0 / zoom)
@@ -431,7 +437,7 @@ func _draw_people(c: Node2D) -> void:
 ## Snow drifting out of the machines that ran last night.
 func _draw_snowmaking(c: Node2D) -> void:
 	for m in resort.snowmakers:
-		if m.made <= 0.0 or Terrain.is_hidden(m.at, 8.0):
+		if m.made <= 0.0 or _out_of_sight("snowmaker", m.at):
 			continue
 		var way := _facing(m)
 		var from := Terrain.to_picture(m.at) + Vector2(way * 5.0, -8.0)
@@ -498,14 +504,14 @@ func pick(at: Vector2) -> Dictionary:
 	var best := maxf(9.0, 14.0 / zoom)
 	var out := {}
 	for b in resort.all_of("building"):
-		if Terrain.is_hidden(b.at, 8.0):
+		if _out_of_sight("building", b.at):
 			continue
 		var q := Terrain.to_picture(b.at) - Vector2(0, 8 if b.kind == "chalet" else 0)
 		var up: float = 14.0 + (b.level * 9.0 if b.kind == "chalet" else 0.0)
 		if absf(at.x - q.x) < (22.0 if b.kind == "chalet" else 36.0) and at.y < q.y + 14.0 and at.y > q.y - up:
 			return b
 	for m in resort.all_of("snowmaker"):
-		if Terrain.is_hidden(m.at, 8.0):
+		if _out_of_sight("snowmaker", m.at):
 			continue
 		if at.distance_to(Terrain.to_picture(m.at) - Vector2(0, 6)) < maxf(8.0, 10.0 / zoom):
 			return m
