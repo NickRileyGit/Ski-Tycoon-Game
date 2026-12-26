@@ -33,6 +33,11 @@ func setup(r: Resort, c: Crowd) -> void:
 	_paths = {}
 	redraw()
 
+## The camera has gone round to the other side, so every line lands somewhere new.
+func turned() -> void:
+	_paths = {}
+	redraw()
+
 func redraw() -> void:
 	_static.queue_redraw()
 
@@ -93,7 +98,7 @@ func _draw_static() -> void:
 	for b in resort.buildings:
 		if b.kind == "parking":
 			_draw_driveway(c, b)
-	things.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	things.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0] if Terrain.from_behind else a[0] < b[0])
 	for l in resort.lifts:
 		_draw_cable(c, l)
 	for t: Array in things:
@@ -144,7 +149,7 @@ func _shape_snow(run: Dictionary, p: Dictionary) -> void:
 	for i in range(1, pts.size()):
 		if p.hid[i]:
 			continue
-		var dx := (Terrain.height_at(pts[i] + Vector2(4, 0)) - Terrain.height_at(pts[i] - Vector2(4, 0))) / 8.0
+		var dx := (Terrain.height_at(pts[i] + Vector2(4, 0)) - Terrain.height_at(pts[i] - Vector2(4, 0))) / 8.0 * Terrain.rightward()
 		var dark := clampi(roundi(0.4 - dx * 2.0), 0, 2)
 		corners.append_array(PackedVector2Array([p.left[i - 1], p.right[i - 1], p.right[i], p.left[i]]))
 		for k in 4:
@@ -224,6 +229,8 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 
 ## A ploughed lane from a parking lot down to the valley road.
 func _draw_driveway(c: Node2D, b: Dictionary) -> void:
+	if Terrain.from_behind and Terrain.is_hidden(b.at):
+		return
 	var last := Vector2.INF
 	for i in 21:
 		var q := Terrain.to_picture(Vector2(b.at.x, lerpf(b.at.y, Terrain.ROAD.x + 5.0, i / 20.0)))
@@ -237,6 +244,8 @@ func _draw_driveway(c: Node2D, b: Dictionary) -> void:
 
 func _draw_cars(c: Node2D) -> void:
 	for car in crowd.cars:
+		if Terrain.from_behind and Terrain.is_hidden(Vector2(car.x, car.y)):
+			continue
 		var t: Texture2D = Sprites.cars[car.look]
 		c.draw_texture(t, (Terrain.to_picture(Vector2(car.x, car.y)) - Vector2(4, 5)).round())
 
@@ -265,11 +274,13 @@ func _facing(m: Dictionary) -> float:
 	for p in path:
 		if p.distance_to(m.at) < best.distance_to(m.at):
 			best = p
-	return 1.0 if path and best.x > m.at.x else -1.0
+	return Terrain.rightward() if path and best.x > m.at.x else -Terrain.rightward()
 
 func _draw_sign(c: Node2D, p: Dictionary) -> void:
 	var item: Dictionary = p.item
 	var at: Vector2 = item.at if item.has("at") else item.path[item.path.size() / 2] if item.type == "run" else item.bottom.lerp(item.top, 0.5)
+	if Terrain.from_behind and Terrain.is_hidden(at, 8.0):
+		return
 	var q := Terrain.to_picture(at)
 	var k := maxf(1.0, 1.0 / zoom)
 	c.draw_set_transform(q, 0.0, Vector2(k, k))
@@ -278,10 +289,14 @@ func _draw_sign(c: Node2D, p: Dictionary) -> void:
 
 func _draw_far(c: Node2D) -> void:
 	for m in resort.snowmakers:
+		if Terrain.from_behind and Terrain.is_hidden(m.at):
+			continue
 		c.draw_circle(Terrain.to_picture(m.at), 3.0 / zoom, Color("ffb02e"))
 	for run in resort.runs:
 		_trace(c, path_of(run), "pic", Sprites.RATING[run.rating], 1.6 / zoom)
 	for l in resort.lifts:
+		if Terrain.from_behind:
+			continue     # Too close in to need these, and most would cut through a ridge.
 		var a := Terrain.to_picture(l.bottom)
 		var b := Terrain.to_picture(l.top)
 		c.draw_line(a, b, Color("c8322a"), 2.0 / zoom)
@@ -340,6 +355,8 @@ func _plot_label(c: Node2D, plot: Vector2i, mine: bool) -> void:
 	var font := ThemeDB.fallback_font if not Look.font else Look.font
 	var text := "Yours" if mine else Resort.coins(resort.land_price(plot))
 	var r := Land.rect(plot)
+	if Terrain.from_behind and Terrain.is_hidden(Vector2(r.get_center()) * 8.0):
+		return
 	var q := Terrain.to_picture(Vector2(r.get_center()) * 8.0)
 	var k := 1.0 / zoom
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
@@ -481,11 +498,15 @@ func pick(at: Vector2) -> Dictionary:
 	var best := maxf(9.0, 14.0 / zoom)
 	var out := {}
 	for b in resort.all_of("building"):
+		if Terrain.is_hidden(b.at, 8.0):
+			continue
 		var q := Terrain.to_picture(b.at) - Vector2(0, 8 if b.kind == "chalet" else 0)
 		var up: float = 14.0 + (b.level * 9.0 if b.kind == "chalet" else 0.0)
 		if absf(at.x - q.x) < (22.0 if b.kind == "chalet" else 36.0) and at.y < q.y + 14.0 and at.y > q.y - up:
 			return b
 	for m in resort.all_of("snowmaker"):
+		if Terrain.is_hidden(m.at, 8.0):
+			continue
 		if at.distance_to(Terrain.to_picture(m.at) - Vector2(0, 6)) < maxf(8.0, 10.0 / zoom):
 			return m
 	for l in resort.all_of("lift"):

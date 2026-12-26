@@ -29,6 +29,8 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **Office** shows how happy skiers are, how many come, and each stream of income and expenses. Click a chalet, parking lot, lift or run to see its numbers and change its prices, speed or care. The game saves by itself.
 
+**Behind a ridge.** Point at a ridge top for a **Show back runs** button (they all show while a build tool is picked). It turns the view round so you can build on the back slopes. It is the same resort, so a run can start on the front and end on the back.
+
 ## Moving around
 
 | | Scroll | Zoom |
@@ -46,6 +48,7 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 - `mountain/terrain.gd` is the shape of the land.
 - `mountain/land_cover.gd` decides where trees and boulders stand, and tracks cleared tiles.
 - `mountain/slice_painter.gd` and `mountain/mountain_view.gd` draw it, one slice at a time, in the background.
+- `mountain/back_side.gd` finds the slopes that ridges hide, and where the view from behind starts. `Terrain.from_behind` says which side is showing.
 - `mountain/map_camera.gd` is scrolling and zooming.
 
 - `sim/` is the rules, with no drawing: land, building, weather, skiers, money and saving. `sim/balance.gd` holds every price and number to tune.

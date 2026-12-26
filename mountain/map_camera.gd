@@ -80,6 +80,8 @@ func pixel_scale() -> float:
 
 ## Far enough out to see a whole mountain, side to side and top to bottom.
 func min_zoom() -> float:
+	if Terrain.from_behind:
+		return _screen().y / Terrain.BACK_HEIGHT
 	return maxf(0.12, minf(_screen().x / WHOLE_MOUNTAIN_WIDTH, _screen().y / Terrain.PICTURE_HEIGHT))
 
 
@@ -104,6 +106,15 @@ func glide_to(level: float) -> void:
 	_glide_target = clampf(level, min_zoom(), MAX_ZOOM)
 
 
+## Jump straight to a point in the picture.
+func look_at_spot(spot: Vector2, level: float) -> void:
+	_glide_target = 0.0
+	_dragging = false
+	zoom = Vector2.ONE * level
+	position = spot
+	_fix()
+
+
 func _held(key: Key, other: Key) -> float:
 	return 1.0 if Input.is_physical_key_pressed(key) or Input.is_physical_key_pressed(other) else 0.0
 
@@ -124,10 +135,10 @@ func _fix() -> void:
 	zoom = Vector2.ONE * clampf(zoom.x, min_zoom(), MAX_ZOOM)
 	var half := _screen().y / zoom.y / 2
 	var below := covered_below / zoom.y
-	if half * 2 < Terrain.PICTURE_HEIGHT:
-		position.y = clampf(position.y, half, Terrain.PICTURE_HEIGHT - half + below)
+	if half * 2 < Terrain.picture_height():
+		position.y = clampf(position.y, half, Terrain.picture_height() - half + below)
 	else:
-		position.y = Terrain.PICTURE_HEIGHT - half + below
+		position.y = Terrain.picture_height() - half + below
 
 
 func _screen() -> Vector2:

@@ -37,6 +37,13 @@ const HOME_RIDGES := [
 	[125.0, [[2420, 270, 220], [2620, 520, 150], [2700, 760, 95]]],
 ]
 
+const BACK_TOP := 225        ## Where height 0 at y DEPTH lands when seen from behind.
+const BACK_HEIGHT := 610     ## The picture from behind is shorter.
+
+## Which side the player is looking from. Changes where the ground lands in the
+## picture, never the ground itself. The painters are told separately.
+static var from_behind := false
+
 static var _lock := Mutex.new()
 static var _strips := {}
 
@@ -64,11 +71,24 @@ static func slope_pct_at(world: Vector2) -> float:
 ## Where a spot on the ground lands in the flat picture. The picture is the
 ## space that Node2Ds live in, so the camera scrolls and zooms it.
 static func to_picture(world: Vector2, lift_px := 0.0) -> Vector2:
+	if from_behind:
+		return Vector2(-world.x, BACK_TOP + (DEPTH - world.y) * TILT - height_at(world) - lift_px)
 	return Vector2(world.x, PICTURE_TOP + world.y * TILT - height_at(world) - lift_px)
+
+
+static func picture_height() -> float:
+	return BACK_HEIGHT if from_behind else PICTURE_HEIGHT
+
+
+## 1 when a bigger world x is further right on screen, -1 from behind.
+static func rightward() -> float:
+	return -1.0 if from_behind else 1.0
 
 
 ## The ground you see at a point in the picture. Vector2.INF if it is sky.
 static func to_world(picture: Vector2) -> Vector2:
+	if from_behind:
+		return _to_world_from_behind(picture)
 	var y := float(DEPTH)
 	var line := to_picture(Vector2(picture.x, y)).y
 	if picture.y >= line:
@@ -87,6 +107,16 @@ static func to_world(picture: Vector2) -> Vector2:
 ## to look, for example a chair on a lift.
 static func is_hidden(world: Vector2, lift_px := 0.0) -> bool:
 	var line := to_picture(world, lift_px).y - 2.0
+	if from_behind:
+		var first := BackSide.start_y(world.x)
+		if world.y < first:
+			return true
+		var near := world.y - 5.0
+		while near >= first and BACK_TOP + (DEPTH - near) * TILT - MAX_HEIGHT < line:
+			if to_picture(Vector2(world.x, near)).y < line:
+				return true
+			near -= 5.0
+		return to_picture(Vector2(world.x, first)).y < line
 	var y := world.y + 5.0
 	# Ground this far forward would need to be taller than MAX_HEIGHT.
 	while y < DEPTH and PICTURE_TOP + y * TILT - MAX_HEIGHT < line:
@@ -94,6 +124,33 @@ static func is_hidden(world: Vector2, lift_px := 0.0) -> bool:
 			return true
 		y += 5.0
 	return false
+
+
+## How much of a straight line over the ground is out of sight, in art pixels.
+static func hidden_between(a: Vector2, b: Vector2) -> float:
+	var steps := ceili(a.distance_to(b) / 5.0)
+	var hidden := 0
+	for i in range(1, steps):
+		hidden += int(is_hidden(a.lerp(b, float(i) / steps)))
+	return hidden * 5.0
+
+
+static func _to_world_from_behind(picture: Vector2) -> Vector2:
+	var x := -picture.x
+	var y := BackSide.start_y(x)
+	var line := to_picture(Vector2(x, y)).y
+	if picture.y > line + 2.0:     # is_hidden allows the same 2 pixels.
+		return Vector2.INF         # In the clouds at the bottom.
+	if picture.y >= line:
+		return Vector2(x, y)
+	while y < DEPTH:
+		var next_y := minf(DEPTH, y + 2.0)
+		var next_line := to_picture(Vector2(x, next_y)).y
+		if next_line <= picture.y:
+			return Vector2(x, lerpf(y, next_y, inverse_lerp(line, next_line, picture.y)))
+		y = next_y
+		line = next_line
+	return Vector2.INF
 
 
 ## Heights for one strip, stored column by column (ROWS values per column).
