@@ -7,6 +7,7 @@ const NO_RUN := "No open run starts at the top"
 var resort: WeakRef
 var _shape := []      ## the runs and lifts the maps below were worked out for
 var from_lift := {}   ## lift id -> [{run, idx}]       runs you can ski from its top
+var onto := {}        ## lift id -> [lift ids]          lifts that start a short walk from its top
 var exits := {}       ## run id  -> [{lift, idx}]      lifts you can reach from it
 var links := {}       ## run id  -> [{run, at, idx}]   leave at `at`, join the other run at `idx`
 var shut := {}        ## id -> project name            closed by construction
@@ -39,6 +40,7 @@ func forget() -> void:
 ## Works out what touches what. Slow at a big resort, so it only runs when something is built or removed.
 func _join(r: Resort) -> void:
 	from_lift = {}
+	onto = {}
 	exits = {}
 	links = {}
 	for run in r.runs:
@@ -46,6 +48,10 @@ func _join(r: Resort) -> void:
 		links[run.id] = []
 	for l in r.lifts:
 		from_lift[l.id] = []
+		onto[l.id] = []
+		for next in r.lifts:
+			if next.id != l.id and can_walk(r.terrain, l.top, next.bottom):
+				onto[l.id].append(next.id)
 		for run in r.runs:
 			var i := near(run.path, l.top)
 			if i >= 0 and i < run.path.size() - 8:
@@ -151,7 +157,7 @@ func _open(r: Resort) -> void:
 				problems[id] = "Doesn't lead back to an open lift"
 				again = true
 		for id: int in ready_lifts.keys():
-			if not from_lift[id].any(func(e: Dictionary) -> bool: return good.has(e.run)):
+			if _ways_down(id, good, ready_lifts, {}).is_empty():
 				ready_lifts.erase(id)
 				problems[id] = NO_RUN
 				again = true
@@ -171,6 +177,8 @@ func _open(r: Resort) -> void:
 				add_lift.call(l.id)
 	while not todo.is_empty():
 		var l: int = todo.pop_back()
+		for next: int in onto[l]:
+			add_lift.call(next)
 		var walk: Array[int] = []
 		for e: Dictionary in from_lift[l]:
 			walk.append(e.run)
@@ -197,13 +205,35 @@ func _open(r: Resort) -> void:
 static func can_walk(terrain: Object, from: Vector2, to: Vector2) -> bool:
 	return from.distance_to(to) <= Balance.WALK and terrain.height_at(to) - terrain.height_at(from) <= Balance.WALK_CLIMB
 
+## The open runs people ski after riding a lift: those from its top, or if there are none, from the lifts they step onto there.
+func runs_after(id: int) -> Array:
+	var runs := {}
+	for run in open_runs:
+		runs[run.id] = run
+	var lifts := {}
+	for l in open_lifts:
+		lifts[l.id] = l
+	return _ways_down(id, runs, lifts, {})
+
+func _ways_down(id: int, runs: Dictionary, lifts: Dictionary, seen: Dictionary) -> Array:
+	seen[id] = true
+	var out: Array = from_lift[id].filter(func(e: Dictionary) -> bool: return runs.has(e.run))
+	if out.is_empty():
+		for next: int in onto[id]:
+			if lifts.has(next) and not seen.has(next):
+				out.append_array(_ways_down(next, runs, lifts, seen))
+	return out
+
 ## Why nobody can get to a lift that is otherwise ready.
 func _no_way_in(r: Resort, id: int) -> String:
 	for run in r.runs:
 		var own: bool = from_lift[id].any(func(e: Dictionary) -> bool: return e.run == run.id)
 		if not own and exits[run.id].any(func(e: Dictionary) -> bool: return e.lift == id):
 			return "Can't be reached until %s opens" % run.name
-	return "Too far to walk from a chalet, and no run leads here"
+	for l in r.lifts:
+		if onto[l.id].has(id):
+			return "Can't be reached until %s opens" % l.name
+	return "Too far to walk from a chalet, and no run or lift leads here"
 
 func _leads_out(id: int, good: Dictionary, ready_lifts: Dictionary, seen: Dictionary) -> bool:
 	if seen.has(id):

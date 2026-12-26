@@ -504,7 +504,7 @@ func _show_plan() -> void:
 			rows.append(["Carries", "%s riders an hour" % Resort.coins(Balance.LIFTS[item.kind].per_hour)])
 			rows.append(["Running cost", "%d a day" % Balance.LIFTS[item.kind].daily])
 			if not resort.buildings_near(item.bottom):
-				rows.append("Too far to walk from a chalet, so it can only open once skiers can ski down to it from another lift.")
+				rows.append("Too far to walk from a chalet, so it can only open once another open lift gets skiers here, by dropping them off nearby or with a run down to it.")
 		"building":
 			rows.append(["Running cost", "%d a day" % Balance.BUILDINGS[item.kind].daily])
 			if item.kind == "chalet":

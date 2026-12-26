@@ -313,6 +313,34 @@ func test_way_in(land: Object) -> void:
 	check(not r.net.is_open(900) and r.net.problems[900].contains("Link"), "and says which run it waits for: " + r.net.problems.get(900, ""))
 	r.set_enabled(tow, false)
 	check(not r.today.open, "closing the way in closes everything above it")
+	r.set_enabled(tow, true)
+	# The same lift starting where the first one drops people off, then a third on top of that.
+	var start: Vector2 = tow.top
+	for step: Array in [[upper, loop], [upper.duplicate(true), loop.duplicate(true)]]:
+		var top := start + Vector2(0, -100)
+		step[0].merge({"bottom": start, "top": top}, true)
+		step[1].path = RunShape.even(PackedVector2Array([top, start]), 4.0)
+		start = top
+		if step[0] != upper:
+			step[0].id = 903
+			step[1].id = 904
+			step[1].name = "High loop"
+			r.lifts.append(step[0])
+			r.runs.append(step[1])
+	r.runs.erase(link)
+	r.net.forget()
+	r.refresh()
+	check(r.net.is_open(900) and r.net.is_open(903), "lifts that start where another drops people off open, one after the other")
+	check(r.today.lift_share[903] > 0.0, "and people ride them")
+	loop.depth = 0.0
+	r.refresh()
+	check(r.net.is_open(900) and r.net.is_open(903) and r.today.lift_share[900] > 0.0, "a lift with no open run of its own still carries people to the next one")
+	r.runs[-1].depth = 0.0
+	r.refresh()
+	check(not r.net.is_open(900) and not r.net.is_open(903), "but not when nothing above has enough snow")
+	r.runs[-1].depth = 40.0
+	r.set_enabled(tow, false)
+	check(r.net.problems[900].contains(tow.name), "and it names the lift it waits for: " + r.net.problems[900])
 
 func test_upgrades(land: Object) -> void:
 	var r := opened(land)
