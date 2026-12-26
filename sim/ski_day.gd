@@ -23,14 +23,12 @@ static func play(r: Resort) -> Dictionary:
 	out.costs = _costs(r, out)
 	var w := r.weather.today()
 
-	# How well the open runs suit each kind of skier, and how much of it there is.
-	var match_ := {}
+	# Whether each kind of skier has something to ski at all, and how much there is.
 	var suit := 0.0
 	for level: String in Balance.MIX:
 		var best := 0.0
 		for run in r.net.open_runs:
 			best = maxf(best, Balance.SUITS[level][run.rating])
-		match_[level] = best
 		suit += best * Balance.MIX[level]
 	var feet := 0.0
 	var surface := 0.0
@@ -38,7 +36,7 @@ static func play(r: Resort) -> Dictionary:
 		feet += run.length_ft
 		surface += run.surface * run.length_ft
 	surface /= feet
-	out.fits = match_
+	out.fits = tastes(r.net.open_runs)
 	var size := 1.0 - exp(-feet / 14000.0)
 	var comfort := 0.0
 	for l in r.net.open_lifts:
@@ -47,7 +45,7 @@ static func play(r: Resort) -> Dictionary:
 	out.fair = roundi(22.0 + 24.0 * quality)
 
 	var visitors: float = r.market * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
-	visitors *= weather_pull(w) * quality * (0.7 + 0.5 * surface) * (0.45 + r.buzz / 110.0) * price_pull(r.ticket, out.fair)
+	visitors *= weather_pull(w) * quality * (0.7 + 0.5 * surface) * fame_pull(r.buzz) * price_pull(r.ticket, out.fair)
 	visitors *= 1.0 - clampf(_menu_over(r) * 0.18, 0.0, 0.4)
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
 	var room := Balance.ROADSIDE_SKIERS
@@ -81,7 +79,7 @@ static func play(r: Resort) -> Dictionary:
 	out.losses = {
 		"lines": minf(40.0, maxf(0.0, wait - 1.0) * 2.4),
 		"snow": (1.0 - surface) * 24.0,
-		"terrain": (1.0 - suit) * 26.0,
+		"terrain": (1.0 - choice(out.fits)) * 26.0,
 		"crowds": clampf(crowd - 0.6, 0.0, 1.0) * 20.0,
 		"food": (1.0 - fed) * 10.0,
 		"menu": clampf(_menu_over(r) * 16.0, 0.0, 20.0),
@@ -93,6 +91,7 @@ static func play(r: Resort) -> Dictionary:
 	for k: String in out.losses:
 		happy -= out.losses[k]
 	out.happy = clampf(happy, 0.0, 100.0)
+	out.care = clampf(happy + out.losses.terrain, 0.0, 100.0)   ## how well it is run, whatever its size
 	out.income.tickets = out.visitors * r.ticket
 	out.costs.services = int(out.visitors * Balance.SERVICES * out.visitors / (out.visitors + Balance.SERVICES_HALF))
 	_sell_lunch(r, out, seats)
@@ -130,6 +129,37 @@ static func capacity(r: Resort) -> Dictionary:
 			lifts += _lift_room(l, _cycle(r, l))
 	var runs := _run_room(r.runs.filter(func(run: Dictionary) -> bool: return run.enabled))
 	return {"lifts": int(lifts), "runs": int(runs), "total": int(minf(lifts, runs))}
+
+## How pleased each kind of skier is with a set of runs, 0 to 1. Runs of their own color count most,
+## each one adds less than the last, and the others are only a change of scene.
+static func tastes(runs: Array) -> Dictionary:
+	var out := {}
+	for level: String in Balance.WANTS:
+		var want: Array = Balance.WANTS[level]
+		var own := 0.0
+		var others := 0.0
+		for run: Dictionary in runs:
+			var size := clampf(run.length_ft / Balance.FULL_RUN, 0.2, 1.0)
+			if run.rating == want[0]:
+				own += size
+			else:
+				others += size * Balance.SUITS[level][run.rating]
+		out[level] = 1.0 - (1.0 - _enough(own, want[1])) * (1.0 - 0.35 * _enough(others, want[1]))
+	return out
+
+static func _enough(n: float, want: float) -> float:
+	return minf(1.0, log(1.0 + 2.0 * n) / log(1.0 + 2.0 * want))
+
+## The same for all skiers together.
+static func choice(fits: Dictionary) -> float:
+	var sum := 0.0
+	for level: String in fits:
+		sum += fits[level] * Balance.MIX[level]
+	return sum
+
+## How many more people come for a good name. 1.2 for an unknown resort, 1.6 for a legend.
+static func fame_pull(fame: float) -> float:
+	return 0.5 + 0.7 * sqrt(fame / Balance.UNKNOWN)
 
 static func no_income() -> Dictionary:
 	return {"tickets": 0, "food": 0, "drink": 0, "parking": 0}

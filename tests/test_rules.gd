@@ -26,6 +26,7 @@ func _init() -> void:
 	test_circles(land)
 	test_way_in(land)
 	test_upgrades(land)
+	test_reputation(land)
 	test_growth()
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
@@ -369,6 +370,59 @@ func big_resort(lifts: int, runs_each: int) -> Resort:
 	r.winter_on = true
 	r.refresh()
 	return r
+
+func runs_of(counts: Dictionary, feet := 2500) -> Array:
+	var out := []
+	for color: String in counts:
+		for i in counts[color]:
+			out.append({"rating": color, "length_ft": feet})
+	return out
+
+func test_reputation(land: Object) -> void:
+	var none: float = SkiDay.tastes(runs_of({"green": 3, "blue": 6})).expert
+	var one: float = SkiDay.tastes(runs_of({"green": 3, "blue": 6, "black": 1})).expert
+	var ten: float = SkiDay.tastes(runs_of({"green": 3, "blue": 6, "black": 10})).expert
+	var fifty: float = SkiDay.tastes(runs_of({"black": 50})).expert
+	print("experts with 0, 1, 10 and 50 black runs: %.2f %.2f %.2f %.2f" % [none, one, ten, fifty])
+	check(one > none * 1.8 and one < 0.6, "one black run helps experts a lot but is far from enough")
+	check(ten > one and ten < 0.9 and fifty > 0.99, "it takes 50 to satisfy them")
+	check(SkiDay.tastes(runs_of({"black": 50}, 300)).expert < 0.85, "tiny runs don't count in full")
+	var r := opened(land)
+	check(r.buzz == 40.0, "a new resort is unknown")
+	Autopilot.run_days(r, Balance.YEAR)
+	print("after one winter: reputation %d, limit %d, happiness %d, profit %d" % [r.buzz, r.fame_limit(), r.last_season.happy, r.last_season.profit])
+	check(r.buzz > 30.0 and r.buzz < 48.0, "and a small one stays near 40")
+	var limits := []
+	for size: Array in [[1, 6], [3, 5], [5, 6], [10, 6], [20, 7]]:
+		var b := big_resort(size[0], size[1])
+		for run in b.runs:
+			run.skied = b.day
+		limits.append("%d runs: %d" % [b.runs.size(), b.fame_limit()])
+	print("best reputation by size: ", limits)
+	var giant := big_resort(26, 6)
+	for i in giant.runs.size():
+		giant.runs[i].rating = "green" if i < 40 else "blue" if i < 98 else "black"
+	giant.buzz = 90.0
+	giant.refresh()
+	giant.next_day()
+	check(giant.fame_limit() > 99.0 and giant.buzz > 90.0, "a giant with plenty of everything can climb to the top")
+	for run in giant.runs:
+		run.surface = 0.0
+		run.care = "light"
+	giant.ticket = 200
+	giant.refresh()
+	giant.next_day()
+	check(giant.fame_target(giant.last_day.care) < 75.0, "but not if it is run badly")
+	var f := FileAccess.open("res://tests/version_5.save", FileAccess.READ)
+	var old: Dictionary = f.get_var()
+	r = Resort.new(land, 1)
+	check(r.restore(old), "a save from the fifth release loads")
+	print("old save: reputation %d is now %d, visitors %d" % [old.buzz, r.buzz, r.today.visitors])
+	check(r.buzz < old.buzz and r.buzz > 35.0 and r.notice != "", "its reputation is scored the new way, and the player is told")
+	check(r.today.visitors > 0, "and skiers still come")
+	var again := Resort.new(land, 1)
+	again.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(again.notice == "" and again.buzz == r.buzz, "only once")
 
 func test_growth() -> void:
 	var small := big_resort(1, 6)
