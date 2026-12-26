@@ -10,6 +10,8 @@ Made with [Godot 4.8](https://godotengine.org/download) (the standard version, n
 3. Pick the unzipped folder, choose `project.godot`, and click **Import** again.
 4. Press the **Play** button at the top right (or Command+B).
 
+After pulling an update with Godot open, choose **Project > Reload Current Project** before you press Play. Otherwise Godot can mix old and new scripts and show errors.
+
 ## Playing
 
 1. Tap a plot by the valley road and buy it. Rocky land is cheaper, but boulders cost money to clear.
