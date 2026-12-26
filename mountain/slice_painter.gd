@@ -194,6 +194,8 @@ static func _paint_ground(index: int, ground: PackedFloat32Array, tone: PackedFl
 					if floori(h / CONTOUR) != floori(nearer / CONTOUR):
 						shade = mini(4, shade + 1)
 				var color := palette[far * 5 + shade]
+				if lowest == HEIGHT:
+					color = _snow[1]     # The strip in front of the last row of ground.
 				for line in range(top, lowest):
 					out[line * WIDTH + lx] = color
 				lowest = top
