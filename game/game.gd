@@ -5,12 +5,14 @@ extends Node2D
 const SAVE_PATH := "user://resort.save"
 const TAP_SLOP := 6.0
 
-@export var mountain: Node
+@export var mountain: MountainView
+@export var back_of_mountain: MountainView
 
 var resort: Resort
 var crowd: Crowd
 var world := WorldView.new()
 var hud := GameHud.new()
+var back := BackView.new()
 var speed := 1
 var part := 0.0          ## how much of today has passed
 var skipping := false
@@ -29,6 +31,8 @@ var _save_soon := false
 func _ready() -> void:
 	add_child(world)
 	add_child(hud)
+	add_child(back)
+	back.setup(self)
 	hud.tool_picked.connect(pick_tool)
 	hud.speed_picked.connect(func(s: int) -> void:
 		speed = s
@@ -98,6 +102,7 @@ func _clear(tiles: Array) -> void:
 	t.assign(tiles)
 	if mountain and t:
 		mountain.set_cleared(t)
+		back_of_mountain.set_cleared(t)
 
 func _changed() -> void:
 	crowd.rebuild()
@@ -200,7 +205,7 @@ func next_step() -> String:
 	if resort.plots.is_empty():
 		return "Buy your first plot of land. Tap one to see what it's like."
 	if tool == "run":
-		return "Press and drag to draw a run. Curves are fine. Start near the top of a lift."
+		return "Press and drag to draw a run. Downhill is toward you here too." if Terrain.from_behind else "Press and drag to draw a run. Curves are fine. Start near the top of a lift."
 	if tool in ["tow", "double"]:
 		var spec: Dictionary = Balance.LIFTS[tool]
 		return "Drag from the bottom of the lift to the top. %s coins a foot, up to %s ft." % [spec.per_ft, Resort.coins(spec.max_ft)]
@@ -251,6 +256,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_ESCAPE:
+				if tool == "" and not hud.card.visible and not hud.office.visible:
+					back.turn(Vector2.INF)
 				pick_tool("")
 				hud.close_card()
 				hud.office.close()
@@ -343,6 +350,12 @@ func _pen_move(at: Vector2) -> void:
 		return
 	if _stroke[-1].distance_to(p) < 5.0:
 		return
+	if _drops_out_of_sight(_stroke[-1], p):
+		# Without this the line would leap from the ridge to the next slope you can see.
+		back.hidden_edge = Vector2.INF if Terrain.from_behind else _stroke[-1]
+		hud.show_tip("The ground is hidden past here.\n" + _other_side(), at, Look.GOLD)
+		return
+	back.hidden_edge = Vector2.INF
 	_stroke.append(p)
 	_pen_at = at
 	if Time.get_ticks_msec() - _read_at < 60 or _stroke.size() < 3:
@@ -351,6 +364,24 @@ func _pen_move(at: Vector2) -> void:
 		world.draft.pen = pen
 	else:
 		_read_drawn()
+
+## True if a line would cross hidden ground that the other side shows.
+func _drops_out_of_sight(a: Vector2, b: Vector2) -> bool:
+	return Terrain.hidden_between(a, b) >= 40.0 and maxf(a.y, b.y) > BackSide.start_y(b.x)
+
+func _other_side() -> String:
+	return "Let go and press Back to front view." if Terrain.from_behind else "Let go and press Show back runs."
+
+func is_drawing() -> bool:
+	return _drawing
+
+## The mountain is now seen from the other side. A half-drawn run or lift stays,
+## so you can draw to a ridge, turn, and carry on.
+func view_turned() -> void:
+	world.turned()
+	if world.draft.has("trace"):
+		world.draft.trace = world.path_of(world.draft.item)
+	_refresh_bar()
 
 ## Works out the slope, length and price of the run so far.
 func _read_drawn() -> void:
@@ -371,14 +402,20 @@ func _pen_up(at: Vector2) -> void:
 	_press = Vector2.INF
 	hud.tip.visible = false
 	if tool == "run":
+		var edge := back.hidden_edge
 		if _stroke.size() < 3:
 			if not world.draft.has("item"):
 				hud.say("Press and drag to draw the run.")
 				_forget_drawing()
 				world.draft = {}
-			return
-		plan = resort.plan_run(_stroke)
-		_show_plan()
+		else:
+			plan = resort.plan_run(_stroke)
+			_show_plan()
+		if edge != Vector2.INF and not plan:
+			# Only a stub was drawn before the ridge, so point to the other side instead.
+			back.hidden_edge = edge
+			world.draft = {}
+			hud.say("The ground behind this ridge is hidden. Press Show back runs to draw there.")
 	elif world.draft.get("pts", []).size() == 2 and (_drag >= TAP_SLOP or _picked_first(at)):
 		_finish_lift()
 
@@ -432,6 +469,7 @@ func _show_drawn(look: Dictionary) -> void:
 
 func _forget_drawing() -> void:
 	_drawing = false
+	back.hidden_edge = Vector2.INF
 	_stroke = PackedVector2Array()
 	hud.tip.visible = false
 

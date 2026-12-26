@@ -11,6 +11,7 @@ const KEEP := 8              ## Slices to keep beyond each edge of the screen.
 const MAX_JOBS := 6
 
 @export var camera: MapCamera
+@export var behind := false  ## Paints the mountain as seen from the back.
 
 var _shown := {}             ## index -> Sprite2D
 var _surveys := {}           ## index -> SlicePainter.Slice, for quick repaints
@@ -28,7 +29,21 @@ func set_cleared(tiles: Array[Vector2i]) -> void:
 	for tile in tiles:
 		# A tree near an edge is also painted by the slice next door.
 		for col in [tile.x - 1, tile.x + 1]:
-			_stale[floori(float(col * LandCover.TILE) / SlicePainter.WIDTH)] = true
+			var x := float(col * LandCover.TILE)
+			_stale[floori((-x - 1.0 if behind else x) / SlicePainter.WIDTH)] = true
+
+
+## Only the side being looked at paints. The other keeps its pictures for later.
+func show_side(on: bool) -> void:
+	visible = on
+	set_process(on)
+
+
+## True once everything on screen has been painted.
+func is_painted() -> bool:
+	var view := camera.view_rect()
+	return range(floori(view.position.x / SlicePainter.WIDTH), floori(view.end.x / SlicePainter.WIDTH) + 1).all(
+		func(i: int) -> bool: return _shown.has(i) and not _stale.has(i))
 
 
 func is_busy() -> bool:
@@ -68,7 +83,7 @@ func _start_jobs(first: int, last: int) -> void:
 
 func _paint(index: int, survey: SlicePainter.Slice, cleared: Dictionary) -> void:
 	if survey == null:
-		survey = SlicePainter.survey(index)
+		survey = SlicePainter.survey(index, behind)
 	var img := SlicePainter.compose(survey, cleared)
 	_lock.lock()
 	_done.append([index, survey, img])

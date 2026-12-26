@@ -17,9 +17,16 @@ script = ExtResource("3")
 script = ExtResource("2")
 camera = NodePath("../Camera")
 
-[node name="Game" type="Node2D" parent="." node_paths=PackedStringArray("mountain")]
+[node name="BackOfMountain" type="Node2D" parent="." node_paths=PackedStringArray("camera")]
+visible = false
+script = ExtResource("2")
+camera = NodePath("../Camera")
+behind = true
+
+[node name="Game" type="Node2D" parent="." node_paths=PackedStringArray("mountain", "back_of_mountain")]
 script = ExtResource("6")
 mountain = NodePath("../Mountain")
+back_of_mountain = NodePath("../BackOfMountain")
 
 [node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("camera", "mountain")]
 script = ExtResource("4")

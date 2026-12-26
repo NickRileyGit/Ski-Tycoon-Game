@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_test_land_is_repeatable()
 	_test_slices_join_up()
 	_test_clearing()
+	_test_from_behind()
 	await _test_camera()
 	print("FAILED: %d" % _failed if _failed else "All mountain checks passed")
 	quit(1 if _failed else 0)
@@ -70,6 +71,47 @@ func _test_clearing() -> void:
 	_check(LandCover.boulders(boulder) == 0, "boulder cleared")
 	LandCover.cleared = {}
 	_check(LandCover.has_trees(tree), "trees come back when nothing is cleared")
+
+
+func _test_from_behind() -> void:
+	Terrain.from_behind = true
+	var seen := 0
+	for i in 300:
+		var world := Vector2(Terrain.chance(i, 0, 9) * 12000 - 6000, 300 + Terrain.chance(i, 1, 9) * 900)
+		# The first few pixels are under the edge of the cloud.
+		if Terrain.is_hidden(world) or world.y < BackSide.start_y(world.x) + 15.0:
+			continue
+		seen += 1
+		var picked := Terrain.to_world(Terrain.to_picture(world))
+		_check(Terrain.to_picture(picked).distance_to(Terrain.to_picture(world)) < 1.0, "from behind, pick at %s gave %s" % [world, picked])
+	_check(seen > 100, "plenty of ground shows from behind (%d of 300)" % seen)
+	_check(Terrain.to_world(Vector2(0, Terrain.BACK_HEIGHT - 1)) == Vector2.INF, "cloud is not ground")
+
+	# The point of the view: back slopes hidden from the front show here, foot to ridge.
+	var tops := BackSide.peaks(-8000, 8000)
+	var shown := 0
+	var hidden_in_front := 0
+	var total := 0
+	for top in tops:
+		var valley := BackSide.fold(int(top.x) / BackSide.COLUMN).x
+		for y in range(int(valley), int(top.y), 10):
+			total += 1
+			Terrain.from_behind = true
+			shown += int(not Terrain.is_hidden(Vector2(top.x, y)))
+			Terrain.from_behind = false
+			hidden_in_front += int(Terrain.is_hidden(Vector2(top.x, y)))
+	print("%d ridges: back slopes %d%% hidden from the front, %d%% shown from behind" % [tops.size(), 100 * hidden_in_front / total, 100 * shown / total])
+	_check(tops.size() > 10 and shown > total * 0.95, "back slopes show from behind")
+
+	# The painted trees stand where the rules say they do.
+	Terrain.from_behind = true
+	var slice := SlicePainter.survey(-5, true)
+	_check(slice.sprites.size() > 100, "trees are painted from behind")
+	for i in slice.sprites.size():
+		var foot := Terrain.to_picture(LandCover.spot(slice.tiles[i])) + Vector2(5 * SlicePainter.WIDTH, 0)
+		var drawn := Vector2(slice.corners[i]) + Vector2(slice.sprites[i].get_width() / 2, slice.sprites[i].get_height() - 1)
+		_check(foot.distance_to(drawn) < 2.5, "tree on %s at %s, painted at %s" % [slice.tiles[i], foot, drawn])
+	Terrain.from_behind = false
 
 
 func _test_camera() -> void:
