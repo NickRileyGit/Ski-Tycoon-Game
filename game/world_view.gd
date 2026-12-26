@@ -19,6 +19,7 @@ var _static := Node2D.new()
 var _moving := Node2D.new()
 var _paths := {}          ## item id -> {pic, hid}
 var _surveys := {}
+var _some_snow := false
 
 func setup(r: Resort, c: Crowd) -> void:
 	resort = r
@@ -75,6 +76,7 @@ func _draw_static() -> void:
 		return
 	var c := _static
 	_draw_land(c)
+	_some_snow = resort.average_snow() > 0.0
 	for run in resort.runs:
 		_draw_run(c, run, false)
 	for p in resort.projects:
@@ -127,26 +129,46 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 	for side: String in ["left", "right"]:
 		_trace(c, p, side, col, 1.0, 3 if building or shut else 0)
 
-## Fresh snow on a run, lit from the left like the mountain.
+## Fresh snow on a run, lit from the left like the mountain. The shapes are kept until
+## a part of the run turns thin or gets covered again, because big resorts have hundreds of them.
 func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
+	var thin := PackedByteArray()
+	for d: float in run.sections:
+		thin.append(1 if _some_snow and d < Balance.MIN_DEPTH else 0)
+	if p.get("thin") != thin:
+		p.thin = thin
+		_shape_snow(run, p)
+	if p.corners:
+		RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(), p.order, p.corners, p.colors)
+
+func _shape_snow(run: Dictionary, p: Dictionary) -> void:
 	const TONES := [Color("ffffff"), Color("eef4fd"), Color("d6e4f7"), Color("b4cbec")]
 	var pts: PackedVector2Array = run.path
+	var corners := PackedVector2Array()
+	var colors := PackedColorArray()
+	var specks := []   ## [rect, colour], on top of the snow
 	for i in range(1, pts.size()):
 		if p.hid[i]:
 			continue
 		var dx := (Terrain.height_at(pts[i] + Vector2(4, 0)) - Terrain.height_at(pts[i] - Vector2(4, 0))) / 8.0
 		var dark := clampi(roundi(0.4 - dx * 2.0), 0, 2)
-		var a: Vector2 = p.left[i - 1]
-		var b: Vector2 = p.right[i - 1]
-		var e: Vector2 = p.right[i]
-		var d: Vector2 = p.left[i]
-		c.draw_primitive(PackedVector2Array([a, b, e]), PackedColorArray([TONES[dark], TONES[dark], TONES[dark]]), PackedVector2Array())
-		c.draw_primitive(PackedVector2Array([a, e, d]), PackedColorArray([TONES[dark], TONES[dark], TONES[dark]]), PackedVector2Array())
+		corners.append_array(PackedVector2Array([p.left[i - 1], p.right[i - 1], p.right[i], p.left[i]]))
+		for k in 4:
+			colors.append(TONES[dark])
 		# Grass pokes through where a run is still too thin to ski.
-		var thin: bool = resort.average_snow() > 0.0 and run.sections[mini(i / Balance.SECTION, run.sections.size() - 1)] < Balance.MIN_DEPTH
-		for k in 9 if thin else 3:
-			var spot := a.lerp(e, 0.12 + 0.76 * (hash(Vector2i(i, k)) % 100) / 100.0)
-			c.draw_rect(Rect2(spot.round(), Vector2.ONE * (2.0 if thin and k % 2 else 1.0)), Color("a08a5a") if thin else TONES[dark + 1])
+		var bare: bool = p.thin[mini(i / Balance.SECTION, p.thin.size() - 1)] == 1
+		for k in 9 if bare else 3:
+			var spot: Vector2 = p.left[i - 1].lerp(p.right[i], 0.12 + 0.76 * (hash(Vector2i(i, k)) % 100) / 100.0)
+			specks.append([Rect2(spot.round(), Vector2.ONE * (2.0 if bare and k % 2 else 1.0)), Color("a08a5a") if bare else TONES[dark + 1]])
+	for s: Array in specks:
+		var r: Rect2 = s[0]
+		corners.append_array(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
+		for k in 4:
+			colors.append(s[1])
+	var order := PackedInt32Array()
+	for q in range(0, corners.size(), 4):
+		order.append_array(PackedInt32Array([q, q + 1, q + 2, q, q + 2, q + 3]))
+	p.merge({"corners": corners, "colors": colors, "order": order}, true)
 
 ## Skiers wait in a winding line below the lift.
 func _line_spot(bottom: Vector2, i: int) -> Vector2:
@@ -186,7 +208,7 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 	var col := Color.WHITE if made else Color(1, 1, 1, 0.55)
 	match what:
 		"station":
-			var t: Texture2D = {"tow": Sprites.tow_shed, "double": Sprites.hut, "quad": Sprites.big_hut}[item.kind]
+			var t: Texture2D = {"tow": Sprites.tow_shed, "double": Sprites.hut, "quad": Sprites.big_hut, "six": Sprites.fast_hut}[item.kind]
 			c.draw_texture(t, q - Vector2(t.get_width() / 2, t.get_height() - 2), col)
 		"tower":
 			if not made:
@@ -380,7 +402,7 @@ func _draw_people(c: Node2D) -> void:
 			if Terrain.is_hidden(w, CABLE):
 				continue
 			var q := Terrain.to_picture(w, CABLE) + side * (-5.0 if up else 5.0)
-			var t: Texture2D = (Sprites.quads if l.kind == "quad" else Sprites.chairs)[slot.riders.size() if up else 0]
+			var t: Texture2D = ({"double": Sprites.chairs, "quad": Sprites.quads, "six": Sprites.sixes}[l.kind])[slot.riders.size() if up else 0]
 			c.draw_texture(t, (q - Vector2(t.get_width() / 2, 0)).round())
 
 ## Snow drifting out of the machines that ran last night.

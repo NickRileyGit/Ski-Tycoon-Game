@@ -46,7 +46,7 @@ static func play(r: Resort) -> Dictionary:
 	var quality := (0.5 + 0.5 * suit) * (0.35 + 0.75 * size) + comfort
 	out.fair = roundi(22.0 + 24.0 * quality)
 
-	var visitors: float = Balance.MARKET * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
+	var visitors: float = r.market * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
 	visitors *= weather_pull(w) * quality * (0.7 + 0.5 * surface) * (0.45 + r.buzz / 110.0) * price_pull(r.ticket, out.fair)
 	visitors *= 1.0 - clampf(_menu_over(r) * 0.18, 0.0, 0.4)
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
@@ -94,6 +94,7 @@ static func play(r: Resort) -> Dictionary:
 		happy -= out.losses[k]
 	out.happy = clampf(happy, 0.0, 100.0)
 	out.income.tickets = out.visitors * r.ticket
+	out.costs.services = int(out.visitors * Balance.SERVICES * out.visitors / (out.visitors + Balance.SERVICES_HALF))
 	_sell_lunch(r, out, seats)
 	_park(r, out)
 	out.limits = _limits(r, out, room, seats)
@@ -102,13 +103,33 @@ static func play(r: Resort) -> Dictionary:
 ## About how many skiers a day each part of the resort can take. Parking is a hard limit.
 ## Past the others people still come, but lines, crowds and hunger make them unhappy.
 static func _limits(r: Resort, out: Dictionary, room: int, seats: int) -> Dictionary:
-	var riding := 0.0
+	var lifts := 0.0
 	for l in r.net.open_lifts:
-		riding += per_hour(l) * (out.cycle[l.id] + 3.0) / 60.0
+		lifts += _lift_room(l, out.cycle[l.id])
+	return {"parking": room, "food": int(seats * Balance.SEATINGS), "lifts": int(lifts), "runs": int(_run_room(r.net.open_runs))}
+
+## Skiers a day before a lift's line gets long. About 62% are out on the hill at once.
+static func _lift_room(l: Dictionary, cycle: float) -> float:
+	return per_hour(l) * (cycle + 3.0) / 60.0 / 0.62
+
+static func _run_room(runs: Array) -> float:
+	return runs.reduce(func(n: float, run: Dictionary) -> float: return n + run.length_ft, 0.0) / 55.0 * 0.6 / 0.27
+
+## Minutes for a ride up and the longest run back down.
+static func _cycle(r: Resort, l: Dictionary) -> float:
 	var feet := 0.0
-	for run in r.net.open_runs:
-		feet += run.length_ft
-	return {"parking": room, "food": int(seats * Balance.SEATINGS), "lifts": int(riding / 0.62), "runs": int(feet / 55.0 * 0.6 / 0.27)}
+	for e: Dictionary in r.net.from_lift[l.id]:
+		feet = maxf(feet, r.find(e.run).length_ft)
+	return l.length_ft / Balance.LIFTS[l.kind].ft_per_min + feet / 900.0 + 1.5
+
+## How big the whole resort is, in skiers a day it could take in comfort: lifts, runs, and the smaller of the two.
+static func capacity(r: Resort) -> Dictionary:
+	var lifts := 0.0
+	for l in r.lifts:
+		if l.enabled:
+			lifts += _lift_room(l, _cycle(r, l))
+	var runs := _run_room(r.runs.filter(func(run: Dictionary) -> bool: return run.enabled))
+	return {"lifts": int(lifts), "runs": int(runs), "total": int(minf(lifts, runs))}
 
 static func no_income() -> Dictionary:
 	return {"tickets": 0, "food": 0, "drink": 0, "parking": 0}

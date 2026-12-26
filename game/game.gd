@@ -680,7 +680,7 @@ func show_item(item: Dictionary) -> void:
 			details = [["Steepest part", "%d%%" % (item.steepest * 100)], ["Length", "%s ft" % Resort.coins(item.length_ft)],
 				["Top to bottom", "%s ft" % Resort.coins(item.drop_ft)], ["Skiers this winter", Resort.coins(s.get("skiers", 0))],
 				["Care this winter", Resort.coins(-s.get("cost", 0))]]
-		"tow", "double", "quad":
+		"tow", "double", "quad", "six":
 			var most := SkiDay.per_hour(item)
 			if t:
 				rows.append(["Average wait", "%d min" % roundi(resort.today.waits.get(item.id, 0.0))])
@@ -833,7 +833,15 @@ func show_reputation() -> void:
 	var rows := [["Reputation", "%d out of 100" % roundi(resort.buzz)]]
 	if resort.in_season() and resort.today.get("open", false):
 		rows.append(["Happiness today", "%d out of 100" % resort.today.happy, Look.GOOD if resort.today.happy >= resort.buzz else Look.BAD])
-	rows.append("It drifts toward how happy skiers leave each day. A better reputation brings more skiers.")
+	rows.append("It drifts toward how happy skiers leave each day. A better reputation brings more skiers, and word spreads faster.")
+	var size := SkiDay.capacity(resort)
+	var goal := resort.market_target()
+	rows.append(["Resort size", resort.size_name()])
+	rows.append(["Comfortable with", "%s skiers a day" % Resort.coins(size.total)])
+	rows.append(["Would come on a typical day", Resort.coins(int(resort.market))])
+	rows.append("That is growing toward %s as word spreads." % Resort.coins(int(goal)) if goal > resort.market * 1.03 else "That is about right for your size. Build more to draw more people.")
+	if size.total > 0:
+		rows.append("Runs are what limits your size. Cut more of them." if size.runs < size.lifts else "Lifts are what limits your size. Add or upgrade one.")
 	hud.show_card("Your reputation", rows)
 
 func show_ticket() -> void:
