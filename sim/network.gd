@@ -2,13 +2,14 @@ class_name Network
 extends RefCounted
 ## Works out which lifts reach which runs, what is roped off, and what skiers can get to.
 
-const WALK := 220.0   ## px from the chalet or parking to a lift
+const NO_RUN := "No open run starts at the top"
 
 var resort: WeakRef
 var from_lift := {}   ## lift id -> [{run, idx}]       runs you can ski from its top
 var exits := {}       ## run id  -> [{lift, idx}]      lifts you can reach from it
 var links := {}       ## run id  -> [{run, at, idx}]   leave at `at`, join the other run at `idx`
 var shut := {}        ## id -> project name            closed by construction
+var walk_lifts := {}  ## id -> true                    lifts people can walk to from an open chalet
 var open_lifts: Array[Dictionary] = []
 var open_runs: Array[Dictionary] = []
 var problems := {}    ## id -> why it isn't open
@@ -66,6 +67,8 @@ func closed_by(project: Dictionary) -> Array[Dictionary]:
 	var r: Resort = resort.get_ref()
 	var out: Array[Dictionary] = []
 	var item: Dictionary = project.item
+	if project.has("to"):
+		return [item]
 	var zone: PackedVector2Array = project.zone
 	var reach := Balance.ZONE + Balance.RUN_HALF_WIDTH
 	# Joining a run or a lift at the ends of a new run is fine; cutting across it is not.
@@ -110,7 +113,7 @@ func _open(r: Resort) -> void:
 		elif not run.enabled:
 			problems[run.id] = "You closed it"
 		elif run.depth < Balance.MIN_DEPTH:
-			problems[run.id] = "Needs %d inches of snow, has %d" % [Balance.MIN_DEPTH, run.depth]
+			problems[run.id] = "Needs %d in of snow, thinnest part has %d" % [Balance.MIN_DEPTH, run.depth]
 		else:
 			ready_runs[run.id] = run
 	var wind: float = r.weather.today().wind
@@ -123,7 +126,7 @@ func _open(r: Resort) -> void:
 			problems[l.id] = "Too windy today"
 		else:
 			ready_lifts[l.id] = l
-	# Drop runs that dead-end, until nothing changes.
+	# Drop runs that dead-end and lifts with no way down, until nothing changes.
 	var good := ready_runs.duplicate()
 	var again := true
 	while again:
@@ -135,7 +138,12 @@ func _open(r: Resort) -> void:
 				good.erase(id)
 				problems[id] = "Doesn't lead back to an open lift"
 				again = true
-	# Walk outward from the lifts next to the chalet or parking.
+		for id: int in ready_lifts.keys():
+			if not from_lift[id].any(func(e: Dictionary) -> bool: return good.has(e.run)):
+				ready_lifts.erase(id)
+				problems[id] = NO_RUN
+				again = true
+	# Walk outward from the lifts people can walk to from a chalet.
 	var seen_lifts := {}
 	var seen_runs := {}
 	var todo: Array[int] = []
@@ -143,10 +151,12 @@ func _open(r: Resort) -> void:
 		if ready_lifts.has(id) and not seen_lifts.has(id):
 			seen_lifts[id] = true
 			todo.append(id)
-	for id: int in ready_lifts:
-		for b in r.buildings:
-			if b.at.distance_to(ready_lifts[id].bottom) < WALK:
-				add_lift.call(id)
+	walk_lifts = {}
+	for l in r.lifts:
+		for b in r.open_buildings():
+			if b.kind == "chalet" and can_walk(r.terrain, b.at, l.bottom):
+				walk_lifts[l.id] = true
+				add_lift.call(l.id)
 	while not todo.is_empty():
 		var l: int = todo.pop_back()
 		var walk: Array[int] = []
@@ -168,11 +178,20 @@ func _open(r: Resort) -> void:
 			problems[id] = "No open lift reaches the top"
 	for id: int in ready_lifts:
 		if not seen_lifts.has(id):
-			problems[id] = "Too far from the chalet and parking"
-		elif not from_lift[id].any(func(e: Dictionary) -> bool: return seen_runs.has(e.run)):
-			problems[id] = "No open run starts at the top"
+			problems[id] = _no_way_in(r, id)
 		else:
 			open_lifts.append(ready_lifts[id])
+
+static func can_walk(terrain: Object, from: Vector2, to: Vector2) -> bool:
+	return from.distance_to(to) <= Balance.WALK and terrain.height_at(to) - terrain.height_at(from) <= Balance.WALK_CLIMB
+
+## Why nobody can get to a lift that is otherwise ready.
+func _no_way_in(r: Resort, id: int) -> String:
+	for run in r.runs:
+		var own: bool = from_lift[id].any(func(e: Dictionary) -> bool: return e.run == run.id)
+		if not own and exits[run.id].any(func(e: Dictionary) -> bool: return e.lift == id):
+			return "Can't be reached until %s opens" % run.name
+	return "Too far to walk from a chalet, and no run leads here"
 
 func _leads_out(id: int, good: Dictionary, ready_lifts: Dictionary, seen: Dictionary) -> bool:
 	if seen.has(id):

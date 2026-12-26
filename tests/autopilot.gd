@@ -58,7 +58,7 @@ static func best_lift(r: Resort, plot: Vector2i, kind: String) -> Dictionary:
 
 static func place(r: Resort, kind: String, near: Vector2) -> String:
 	var why := "no room"
-	for ring in range(3, 22, 2):
+	for ring in range(3, 12):
 		for k in 16:
 			var p := r.plan_building(kind, near + Vector2.from_angle(k * TAU / 16.0) * ring * 8.0)
 			if p.ok and p.closes.is_empty():
@@ -66,22 +66,24 @@ static func place(r: Resort, kind: String, near: Vector2) -> String:
 			why = p.why
 	return why
 
-## Puts n snowmakers along the first runs, one run after another.
+## Buys snowmakers until the first n runs are covered from top to bottom.
 static func add_snowmakers(r: Resort, n: int) -> String:
 	var runs := r.all_of("run")
 	runs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
-	for i in n:
-		var run: Dictionary = runs[i % runs.size()]
-		var why := "no room"
-		for part: float in [0.3, 0.6, 0.15, 0.8, 0.45]:
-			var k := int(run.path.size() * part)
+	for run: Dictionary in runs.slice(0, n):
+		for i in range(10, run.path.size() + 12, 20):
+			var k := mini(i, run.path.size() - 6)
 			var side: Vector2 = (run.path[k + 1] - run.path[k]).orthogonal().normalized() * 9.0
-			for s: float in [1.0, -1.0]:
-				var p := r.plan_snowmaker(run.path[k] + side * s)
-				if why and p.ok and p.run == run:
-					why = r.build(p)
-		if why:
-			return why
+			var why := "no room"
+			for nudge: int in [0, -3, 3]:
+				for s: float in [1.0, -1.0]:
+					var p := r.plan_snowmaker(run.path[k + nudge] + side * s, run)
+					if why:
+						why = r.build(p) if p.ok else p.why
+			if why:
+				return why
+			if r.share_covered(run) == 1.0:
+				break
 	return ""
 
 static func run_days(r: Resort, n: int) -> void:

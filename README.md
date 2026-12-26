@@ -10,6 +10,8 @@ Made with [Godot 4.8](https://godotengine.org/download) (the standard version, n
 3. Pick the unzipped folder, choose `project.godot`, and click **Import** again.
 4. Press the **Play** button at the top right (or Command+B).
 
+After pulling an update with Godot open, choose **Project > Reload Current Project** before you press Play. Otherwise Godot can mix old and new scripts and show errors.
+
 ## Playing
 
 1. Tap a plot by the valley road and buy it. Rocky land is cheaper, but boulders cost money to clear.
@@ -19,7 +21,9 @@ Made with [Godot 4.8](https://godotengine.org/download) (the standard version, n
 
 Point at a build button to see its price and limits. Drag from bottom to top for a lift. Draw runs freehand: the line turns green, blue or black as you go, and red where skiers would have to climb. To carry on a drawn run, press on its loose end.
 
-**Snowmakers** go beside a run. They only work when the wet bulb temperature (temperature and dryness together) is 28°F or colder, and make more as it gets colder. The resort opens as soon as a run has 12 inches, from Oct 15, or on Nov 15 at the latest. After Apr 15 it stays open while the snow lasts, or until you close for summer.
+**Getting around.** A lift opens only if skiers can walk to it from a chalet (1,000 ft) or ski down to it from another open lift. Click a lift, chalet or parking lot to upgrade it.
+
+**Snowmakers** go beside a run and cover the yellow circle around them, so long runs need several. They only work when the wet bulb temperature (temperature and dryness together) is 28°F or colder, and make more as it gets colder. The resort opens as soon as a run has 12 inches from top to bottom, from Oct 15, or on Nov 15 at the latest. After Apr 15 it stays open while the snow lasts, or until you close for summer.
 
 **Office** shows how happy skiers are, how many come, and each stream of income and expenses. Click a chalet, parking lot, lift or run to see its numbers and change its prices, speed or care. The game saves by itself.
 

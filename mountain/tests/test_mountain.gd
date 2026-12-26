@@ -91,7 +91,7 @@ func _test_camera() -> void:
 	camera.scroll_by(Vector2(0, 1e6))
 	_check(is_zero_approx(camera.view_rect().position.y), "stops at the sky")
 	camera.scroll_by(Vector2(0, -1e6))
-	_check(is_equal_approx(camera.view_rect().end.y, Terrain.PICTURE_HEIGHT), "stops at the valley floor")
+	_check(is_equal_approx(camera.view_rect().end.y - camera.covered_below / camera.zoom.y, Terrain.PICTURE_HEIGHT), "stops at the valley floor")
 	camera.scroll_by(Vector2(-60000, 0))
 	_check(camera.position.x > 30000, "no limit sideways")
 	camera.position.x = 1400

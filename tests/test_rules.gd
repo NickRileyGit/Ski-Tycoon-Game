@@ -23,6 +23,9 @@ func _init() -> void:
 	test_old_save(land)
 	test_wet_bulb()
 	test_snowmaking(land)
+	test_circles(land)
+	test_way_in(land)
+	test_upgrades(land)
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
 
@@ -147,6 +150,7 @@ func test_drawn_runs(land: Object) -> void:
 	check(r.plan_run(line).item.path[0] == plan.item.path[0], "it can be drawn from the bottom up")
 	var hop := PackedVector2Array([b, a, b, a])
 	check(not r.plan_run(hop).ok, "a run that climbs back up is refused")
+	check(r.plan_run(hop).why.contains("uphill"), "and says it is too much uphill")
 	check(not r.plan_run(PackedVector2Array([b, b + Vector2(-900, 0)])).ok, "a run can't leave your land")
 
 func test_prices(land: Object) -> void:
@@ -194,6 +198,20 @@ func test_old_save(land: Object) -> void:
 	check(r.in_season() and Autopilot.add_snowmakers(r, 1) == "", "snowmakers can be added to it")
 	Autopilot.run_days(r, Balance.YEAR)
 	check(not r.over and r.last_season.days_open > 100, "and it plays through the next winter")
+	f = FileAccess.open("res://tests/version_3.save", FileAccess.READ)
+	var old: Dictionary = f.get_var()
+	r = Resort.new(land, 1)
+	check(r.restore(old), "a save from the third release loads")
+	check(r.today.open and r.cash == old.cash, "still open, with the same coins")
+	for run in r.runs:
+		var had: bool = old.snowmakers.any(func(m: Dictionary) -> bool: return m.run == run.id)
+		check(not had or r.share_covered(run) == 1.0, "runs that had a snowmaker are still fully covered")
+	check(r.snowmakers.size() > old.snowmakers.size(), "with free ones added")
+	var again := Resort.new(land, 2)
+	again.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(again.snowmakers.size() == r.snowmakers.size(), "but only once")
+	Autopilot.run_days(r, Balance.YEAR)
+	check(not r.over and r.last_season.days_open > 100, "and it plays through the next winter")
 
 ## Published examples: 32 F at 25% is 24 F wet bulb, 35.6 F at 30% is 27 F, and 32 F at 90% is too warm.
 func test_wet_bulb() -> void:
@@ -210,7 +228,7 @@ func test_snowmaking(land: Object) -> void:
 	var opens := {}
 	var closes := {}
 	var skied := {}
-	for guns: int in [0, 2, 4]:
+	for guns: int in [0, 1, 3]:
 		opens[guns] = 0
 		closes[guns] = 0
 		skied[guns] = 0
@@ -236,6 +254,87 @@ func test_snowmaking(land: Object) -> void:
 			if guns:
 				check(r.last_season.costs.snowmaking > 0, "snowmaking costs money")
 	for guns: int in opens:
-		print("%d snowmakers: opens %s, closes %s, %d days open" % [guns, none.date_text(roundi(opens[guns])), none.date_text(roundi(closes[guns])), skied[guns]])
-	check(opens[4] < opens[0] - 7.0, "snowmakers open the season earlier")
-	check(closes[4] > closes[0] + 7.0, "and keep it going later")
+		print("%d runs with snowmakers: opens %s, closes %s, %d days open" % [guns, none.date_text(roundi(opens[guns])), none.date_text(roundi(closes[guns])), skied[guns]])
+	check(opens[3] < opens[0] - 7.0, "snowmakers open the season earlier")
+	check(closes[3] > closes[0] + 7.0, "and keep it going later")
+
+func test_circles(land: Object) -> void:
+	var r := opened(land)
+	Autopilot.run_days(r, 60)
+	r.cash += 500_000
+	var run := r.runs[0]
+	for x in r.runs:
+		run = x if x.length_ft > run.length_ft else run
+	var plan := r.plan_snowmaker(run.path[8] + Vector2(6, 0), run)
+	check(r.build(plan) == "", "a snowmaker can go at the top of a run")
+	check(r.share_covered(run) > 0.1 and r.share_covered(run) < 0.8, "it covers part of a long run")
+	while r.snowmakers.is_empty() or r.snowmakers[0].made == 0.0:
+		r.next_day()
+	check(run.sections[0] > run.sections[-1] and run.depth < run.mean, "snow piles up only inside the circle")
+	check(not r.net.is_open(run.id), "and the run waits for its thinnest part")
+
+func test_way_in(land: Object) -> void:
+	var r := opened(land)
+	Autopilot.run_days(r, Balance.SEASON_START + 1)
+	check(r.today.open and r.net.walk_lifts.size() == 1, "the first lift is a walk from the chalet")
+	var chalet: Dictionary = r.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "chalet")[0]
+	var tow := r.lifts[0]
+	var home: Vector2 = chalet.at
+	chalet.at = tow.bottom + Vector2(160, 0)
+	r.refresh()
+	check(not r.today.open and r.today.why.contains("chalet"), "a chalet too far away can't open the resort: " + r.today.why)
+	chalet.at = home
+	# A second lift up the hill, reached only by skiing down from the first.
+	var upper := tow.duplicate(true)
+	var far: Vector2 = tow.top + Vector2(0, -400)
+	upper.merge({"id": 900, "name": "Upper", "bottom": far, "top": far + Vector2(0, -100)}, true)
+	var loop := r.runs[0].duplicate(true)
+	loop.merge({"id": 901, "name": "Loop", "path": RunShape.even(PackedVector2Array([upper.top, far]), 4.0)}, true)
+	r.lifts.append(upper)
+	r.runs.append(loop)
+	r.refresh()
+	check(not r.net.is_open(900) and r.net.is_open(tow.id), "a lift nobody can get to stays shut: " + r.net.problems.get(900, ""))
+	var link := r.runs[0].duplicate(true)
+	link.merge({"id": 902, "name": "Link", "path": RunShape.even(PackedVector2Array([tow.top, far]), 4.0)}, true)
+	r.runs.append(link)
+	r.refresh()
+	check(r.net.is_open(900), "it opens once a run leads there")
+	link.enabled = false
+	r.refresh()
+	check(not r.net.is_open(900) and r.net.problems[900].contains("Link"), "and says which run it waits for: " + r.net.problems.get(900, ""))
+	r.set_enabled(tow, false)
+	check(not r.today.open, "closing the way in closes everything above it")
+
+func test_upgrades(land: Object) -> void:
+	var r := opened(land)
+	Autopilot.run_days(r, 60)
+	r.cash = 5_000_000
+	var tow := r.lifts[0]
+	var chalet: Dictionary = r.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "chalet")[0]
+	var lot: Dictionary = r.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "parking")[0]
+	var before := r.cash
+	var price: int = r.plan_upgrade(chalet).cost
+	check(r.upgrade(chalet) == "" and r.cash == before - price, "a chalet can be upgraded")
+	check(r.upgrade(chalet) != "", "but not twice at once")
+	check(r.all_of("building").size() == 2, "it isn't counted twice during the work")
+	r.next_day()
+	check(not r.has_chalet(), "it closes during the work")
+	var bytes := var_to_bytes(r.save())
+	var copy := Resort.new(land, 9)
+	copy.restore(bytes_to_var(bytes))
+	Autopilot.run_days(copy, 60)
+	check(copy.buildings.any(func(b: Dictionary) -> bool: return b.level == 1), "saving during the work keeps it going")
+	Autopilot.run_days(r, 30)
+	check(chalet.level == 1 and chalet.name == "Lodge" and r.has_chalet(), "it becomes a lodge")
+	check(r.upgrade(lot) == "" and r.upgrade(chalet) == "", "lots and lodges go further")
+	if tow.length_ft >= 600:
+		check(r.upgrade(tow) == "", "a rope tow can become a chairlift")
+		Autopilot.run_days(r, 50)
+		check(tow.kind == "double" and r.upgrade(tow) == "", "and then a quad")
+	Autopilot.run_days(r, 50)
+	check(tow.kind == "quad" and tow.name == "Quad chair 1" and r.plan_upgrade(tow).is_empty(), "which is as far as it goes")
+	check(chalet.level == 2 and lot.level == 1, "everything finishes")
+	Autopilot.run_days(r, 60)
+	while not r.today.open:
+		r.next_day()
+	check(r.today.limits.parking == 390 and r.today.limits.food == 748, "and there is room for more skiers")

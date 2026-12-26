@@ -13,6 +13,8 @@ static func play(r: Resort) -> Dictionary:
 		"losses": {}, "fits": {}, "turned_away": 0, "waits": {}, "lift_share": {}, "run_load": {}, "cycle": {}, "fair": 0}
 	if not r.buildings.any(func(b: Dictionary) -> bool: return b.kind == "chalet"):
 		out.why = "You need a chalet to open"
+	elif not r.has_chalet():
+		out.why = "Your only chalet is closed for work"
 	elif r.net.open_lifts.is_empty() or r.net.open_runs.is_empty():
 		out.why = _why_closed(r)
 	if out.why:
@@ -50,9 +52,12 @@ static func play(r: Resort) -> Dictionary:
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
 	var room := Balance.ROADSIDE_SKIERS
 	var seats := 0
-	for b in r.buildings:
-		room += Balance.BUILDINGS[b.kind].get("skiers", 0)
-		seats += Balance.BUILDINGS[b.kind].get("seats", 0)
+	var charm := 0.0
+	for b in r.open_buildings():
+		var spec := Balance.building(b)
+		room += spec.get("skiers", 0)
+		seats += spec.get("seats", 0)
+		charm = maxf(charm, spec.get("charm", 0.0))
 	out.turned_away = maxi(0, int(visitors) - room)
 	out.visitors = mini(int(visitors), room)
 
@@ -84,14 +89,26 @@ static func play(r: Resort) -> Dictionary:
 		"price": clampf((r.ticket / float(out.fair) - 1.0) * 45.0, 0.0, 25.0),
 	}
 	# Cheap food makes people a little happier than fair food.
-	var happy := 97.0 + comfort * 30.0 + clampf(-_menu_over(r) * 6.0, 0.0, 3.0)
+	var happy := 97.0 + comfort * 30.0 + charm + clampf(-_menu_over(r) * 6.0, 0.0, 3.0)
 	for k: String in out.losses:
 		happy -= out.losses[k]
 	out.happy = clampf(happy, 0.0, 100.0)
 	out.income.tickets = out.visitors * r.ticket
 	_sell_lunch(r, out, seats)
 	_park(r, out)
+	out.limits = _limits(r, out, room, seats)
 	return out
+
+## About how many skiers a day each part of the resort can take. Parking is a hard limit.
+## Past the others people still come, but lines, crowds and hunger make them unhappy.
+static func _limits(r: Resort, out: Dictionary, room: int, seats: int) -> Dictionary:
+	var riding := 0.0
+	for l in r.net.open_lifts:
+		riding += per_hour(l) * (out.cycle[l.id] + 3.0) / 60.0
+	var feet := 0.0
+	for run in r.net.open_runs:
+		feet += run.length_ft
+	return {"parking": room, "food": int(seats * Balance.SEATINGS), "lifts": int(riding / 0.62), "runs": int(feet / 55.0 * 0.6 / 0.27)}
 
 static func no_income() -> Dictionary:
 	return {"tickets": 0, "food": 0, "drink": 0, "parking": 0}
@@ -112,8 +129,8 @@ static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 	for run in r.net.open_runs:
 		c.runs += Balance.RUN_CARE[run.care].cost
 		out.items[run.id] = {"cost": Balance.RUN_CARE[run.care].cost}
-	for b in r.buildings:
-		var cost: int = Balance.BUILDINGS[b.kind].daily
+	for b in r.open_buildings():
+		var cost: int = Balance.building(b).daily
 		c[b.kind] += cost
 		out.items[b.id] = {"cost": cost}
 	return c
@@ -130,10 +147,10 @@ static func buyers(what: String, price: int) -> float:
 	return clampf(m.buyers * (1.9 - 0.9 * price / float(m.fair)), 0.0, 1.0)
 
 static func _sell_lunch(r: Resort, out: Dictionary, seats: int) -> void:
-	for b in r.buildings:
+	for b in r.open_buildings():
 		if b.kind != "chalet":
 			continue
-		var room: float = Balance.BUILDINGS.chalet.seats
+		var room: float = Balance.building(b).seats
 		var guests: float = minf(out.visitors * room / seats, room * Balance.SEATINGS)
 		var it: Dictionary = out.items[b.id]
 		it.guests = int(guests)
@@ -148,9 +165,9 @@ static func _sell_lunch(r: Resort, out: Dictionary, seats: int) -> void:
 static func _park(r: Resort, out: Dictionary) -> void:
 	# The free road fills up last.
 	var left: int = out.visitors
-	for b in r.buildings:
+	for b in r.open_buildings():
 		if b.kind == "parking":
-			var here := mini(left, Balance.BUILDINGS.parking.skiers)
+			var here := mini(left, Balance.building(b).skiers)
 			left -= here
 			var cars := ceili(here / Balance.PER_CAR)
 			out.items[b.id].cars = cars
@@ -161,7 +178,7 @@ static func _park(r: Resort, out: Dictionary) -> void:
 static func _menu_over(r: Resort) -> float:
 	var over := 0.0
 	var n := 0
-	for b in r.buildings:
+	for b in r.open_buildings():
 		if b.kind == "chalet":
 			over += (b.prices.food / float(Balance.MENU.food.fair) - 1.0) * 0.65 + (b.prices.drink / float(Balance.MENU.drink.fair) - 1.0) * 0.35
 			n += 1
@@ -170,7 +187,7 @@ static func _menu_over(r: Resort) -> float:
 static func _fee(r: Resort) -> float:
 	var sum := 0.0
 	var n := 0
-	for b in r.buildings:
+	for b in r.open_buildings():
 		if b.kind == "parking":
 			sum += b.fee
 			n += 1
@@ -225,9 +242,15 @@ static func _why_closed(r: Resort) -> String:
 		return "You need a lift to open"
 	if r.runs.is_empty():
 		return "You need a run to open"
-	for x: Dictionary in r.runs + r.lifts:
-		if r.net.problems.has(x.id):
-			return "%s: %s" % [x.name, r.net.problems[x.id]]
+	if r.net.walk_lifts.is_empty():
+		return "No lift starts within %s ft of a chalet" % Resort.coins(int(Balance.WALK * Balance.FT_PER_PX))
+	# What stops the first lift people can walk to: the lift itself, or the runs from its top.
+	for id: int in r.net.walk_lifts:
+		var lift := r.find(id)
+		if r.net.problems.get(id, "") == Network.NO_RUN and not r.net.from_lift[id].is_empty():
+			var run := r.find(r.net.from_lift[id][0].run)
+			return "%s: %s" % [run.name, r.net.problems.get(run.id, "")]
+		return "%s: %s" % [lift.name, r.net.problems.get(id, "")]
 	return "Nothing is open"
 
 static func season_curve(r: Resort) -> float:

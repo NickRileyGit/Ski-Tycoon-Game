@@ -14,10 +14,13 @@ static var skiers: Array[Texture2D] = []
 static var boarders: Array[Texture2D] = []  ## two for each outfit: carving left, carving right
 static var snowmaker: Texture2D
 static var chairs: Array[Texture2D] = []   ## 0 empty, 1 one rider, 2 two riders
-static var chalet: Texture2D
+static var quads: Array[Texture2D] = []    ## by riders, 0 to 4
+static var chalets: Array[Texture2D] = []  ## by level
+static var cars: Array[Texture2D] = []
 static var hut: Texture2D
 static var tow_shed: Texture2D
-static var parking: Texture2D
+static var parkings: Array[Texture2D] = []  ## by level
+static var big_hut: Texture2D
 static var works: Texture2D
 
 static func load_all() -> void:
@@ -36,27 +39,44 @@ static func load_all() -> void:
 		skiers.append(_tex(im))
 		boarders.append_array(_boarder(p, Color(BOARDS[boarders.size() / 2])))
 	for n in 3:
-		var im := _new(11, 11)
-		var c := INK if n else Color("50557a")
-		_r(im, c, 5, 0, 1, 4)
-		_r(im, c, 0, 3, 11, 1)
-		_r(im, c, 0, 3, 1, 6)
-		_r(im, c, 10, 3, 1, 6)
-		for k in n:
-			var p: Array = OUTFITS[k * 2]
-			var x := 1 + k * 5
-			_r(im, Color(p[0]), x, 3, 4, 3)
-			_r(im, Color(p[2]), x, 6, 4, 2)
-			_r(im, Color(p[4]), x + 1, 9, 1, 2)
-			_r(im, Color(p[4]), x + 3, 9, 1, 2)
-		_r(im, Color("c8322a") if n else c, 0, 8, 11, 1)
-		chairs.append(_tex(im))
-	chalet = _chalet()
+		chairs.append(_chair(n, 2))
+	for n in 5:
+		quads.append(_chair(n, 4))
+	for paint: String in ["e8413a", "2b6fdb", "f2b71f", "ffffff", "35b35a", "7a4fd0"]:
+		var im := _new(9, 6)
+		_r(im, INK, 0, 1, 9, 5)
+		_r(im, INK, 2, 0, 5, 1)
+		_r(im, Color(paint), 1, 2, 7, 2)
+		_r(im, Color("bfe6f7"), 3, 1, 3, 1)
+		_r(im, Color("8a90ac"), 1, 5, 2, 1)
+		_r(im, Color("8a90ac"), 6, 5, 2, 1)
+		cars.append(_tex(im))
+	for level in 3:
+		chalets.append(_chalet(level))
 	hut = _hut(16, 11, Color("c8322a"))
+	big_hut = _hut(20, 12, Color("2b6fdb"))
 	tow_shed = _hut(12, 9, Color("2b8f88"))
-	parking = _parking()
+	parkings = [_parking(), _deck()]
 	works = _works()
 	snowmaker = _snowmaker()
+
+static func _chair(n: int, seats: int) -> Texture2D:
+	var w := seats * 5 + 1
+	var im := _new(w, 11)
+	var c := INK if n else Color("50557a")
+	_r(im, c, w / 2, 0, 1, 4)
+	_r(im, c, 0, 3, w, 1)
+	_r(im, c, 0, 3, 1, 6)
+	_r(im, c, w - 1, 3, 1, 6)
+	for k in n:
+		var p: Array = OUTFITS[(k * 2) % 5]
+		var x := 1 + k * 5
+		_r(im, Color(p[0]), x, 3, 4, 3)
+		_r(im, Color(p[2]), x, 6, 4, 2)
+		_r(im, Color(p[4]), x + 1, 9, 1, 2)
+		_r(im, Color(p[4]), x + 3, 9, 1, 2)
+	_r(im, Color("c8322a") if n else c, 0, 8, w, 1)
+	return _tex(im)
 
 ## Sideways on, arms out, on one tilted board.
 static func _boarder(p: Array, board: Color) -> Array[Texture2D]:
@@ -90,13 +110,14 @@ static func _snowmaker() -> Texture2D:
 	_r(im, Color("d9e6f7"), 1, 2, 1, 5)
 	return _tex(im)
 
-static func _chalet() -> Texture2D:
-	var w := 38
-	var h := 27
+## Each level is a floor taller. The best one has stone at the bottom and flags on the roof.
+static func _chalet(level: int) -> Texture2D:
+	var w := 38 + level * 2
+	var h := 27 + level * 9
 	var im := _new(w + 10, h + 5)
 	var ox := 4
 	var base := h + 3
-	var wall := 12
+	var wall := 12 + level * 9
 	var mid := ox + w / 2
 	_r(im, Color("8fabd4"), ox - 2, base, w + 8, 2)
 	_r(im, INK, ox, base - wall, w, wall)
@@ -111,8 +132,17 @@ static func _chalet() -> Texture2D:
 		_r(im, Color.WHITE, mid + half - 3, base - wall - i - 1, 4, 2)
 	_r(im, Color("ffd76a"), mid - 4, base - wall - 5, 8, 5)
 	_r(im, INK, mid, base - wall - 5, 1, 5)
-	for f: float in [0.08, 0.26, 0.64, 0.82]:
-		_r(im, Color("ffd76a"), ox + int(w * f), base - wall + 4, 5, 4)
+	for floor_ in level + 1:
+		for f: float in ([0.08, 0.26, 0.64, 0.82] if floor_ == level else [0.08, 0.26, 0.45, 0.64, 0.82]):
+			_r(im, Color("ffd76a"), ox + int(w * f), base - wall + 4 + floor_ * 9, 5, 4)
+	if level:
+		for i in level:
+			_r(im, Color("e9eef8"), ox + 1, base - 10 - i * 9, w - 2, 1)
+	if level == 2:
+		_r(im, Color("8a8399"), ox + 1, base - 3, w - 2, 3)
+		for x: int in [ox + 7, ox + w - 8]:
+			_r(im, INK, x, base - wall - 13, 1, 9)
+			_r(im, Color("e8413a"), x + 1, base - wall - 13, 4, 3)
 	_r(im, Color("c8322a"), mid - 2, base - 6, 4, 6)
 	return _tex(im)
 
@@ -139,6 +169,18 @@ static func _parking() -> Texture2D:
 			_r(im, INK, x, y, 5, 7)
 			_r(im, Color(paint[(i * 5 + row) % 6]), x + 1, y, 3, 6)
 			_r(im, Color("bfe6f7"), x + 1, y + 2, 3, 1)
+	return _tex(im)
+
+## Two floors of parking with a ramp.
+static func _deck() -> Texture2D:
+	var im := _new(72, 32)
+	var lot := _parking().get_image()
+	im.blit_rect(lot, Rect2i(0, 0, 72, 22), Vector2i(0, 0))
+	_r(im, INK, 0, 21, 72, 11)
+	_r(im, Color("a9afc8"), 0, 21, 72, 2)
+	for x in range(2, 70, 10):
+		_r(im, Color("3b4164"), x, 24, 8, 7)
+		_r(im, Color(["e8413a", "2b6fdb", "f2b71f", "ffffff"][x / 10 % 4]), x + 2, 27, 4, 3)
 	return _tex(im)
 
 static func _works() -> Texture2D:

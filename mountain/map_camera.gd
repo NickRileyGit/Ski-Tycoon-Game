@@ -9,6 +9,7 @@ const KEY_SPEED := 900.0     ## Screen points per second.
 const WHEEL_STEP := 1.15
 const PAN_SPEED := 12.0      ## Screen points per unit of trackpad scroll.
 
+var covered_below := 0.0     ## Screen points at the bottom hidden by menus. The view can scroll that much lower.
 var _fingers := {}           ## Finger number -> position.
 var _dragging := false
 var _glide_target := 0.0     ## Zoom level a button asked for, or 0.
@@ -122,10 +123,11 @@ func _drag_finger(finger: int, to: Vector2) -> void:
 func _fix() -> void:
 	zoom = Vector2.ONE * clampf(zoom.x, min_zoom(), MAX_ZOOM)
 	var half := _screen().y / zoom.y / 2
+	var below := covered_below / zoom.y
 	if half * 2 < Terrain.PICTURE_HEIGHT:
-		position.y = clampf(position.y, half, Terrain.PICTURE_HEIGHT - half)
+		position.y = clampf(position.y, half, Terrain.PICTURE_HEIGHT - half + below)
 	else:
-		position.y = Terrain.PICTURE_HEIGHT - half
+		position.y = Terrain.PICTURE_HEIGHT - half + below
 
 
 func _screen() -> Vector2:

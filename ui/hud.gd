@@ -15,6 +15,9 @@ var money := Button.new()
 var date := Label.new()
 var sky := Button.new()
 var guests := Button.new()
+var snow := Button.new()
+var fame := Button.new()
+var bottom_bar := PanelContainer.new()
 var hint := Label.new()
 var hint_box := PanelContainer.new()
 var skip := Button.new()
@@ -61,8 +64,8 @@ func _build_top() -> void:
 	bar.add_child(row)
 	money.add_theme_font_size_override("font_size", 30)
 	date.add_theme_color_override("font_color", Color.WHITE)
-	date.custom_minimum_size.x = 190
-	for b: Control in [money, date, sky, guests]:
+	date.custom_minimum_size.x = 176
+	for b: Control in [money, date, sky, snow, guests, fame]:
 		row.add_child(b)
 		if b is Button:
 			b.focus_mode = Control.FOCUS_NONE
@@ -91,7 +94,7 @@ func _build_top() -> void:
 	root.add_child(hint_box)
 
 func _build_bottom() -> void:
-	var bar := PanelContainer.new()
+	var bar := bottom_bar
 	bar.add_theme_stylebox_override("panel", Look.bar())
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN

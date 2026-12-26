@@ -3,16 +3,21 @@ extends RefCounted
 ## The skiers you can see. The rules decide how many are here and how long lines are;
 ## this moves them around at a speed that is nice to watch.
 
-const LIFT_SPEED := {"tow": 22.0, "double": 26.0}      ## px a second
+const LIFT_SPEED := {"tow": 22.0, "double": 26.0, "quad": 26.0}      ## px a second
 const SKI_SPEED := {"green": 22.0, "blue": 30.0, "black": 38.0}
-const GAP := {"tow": 9.0, "double": 30.0}              ## px between riders or chairs
+const GAP := {"tow": 9.0, "double": 30.0, "quad": 34.0}              ## px between riders or chairs
 const MOST := 500
+const SEATS := {"tow": 1, "double": 2, "quad": 4}
+const CAR_SPEED := 60.0
+const MOST_CARS := 14
 
 var resort: Resort
 var skiers: Array[Dictionary] = []
 var slots := {}    ## lift id -> [{f, riders}]   f runs 0..1 up, 1..2 back down
 var lines := {}    ## lift id -> [skier]
+var cars: Array[Dictionary] = []   ## {x, y, lot, way, look}: way is 1 to the right, -1 to the left
 var clock := 0.0
+var _car_in := 0.0
 var _arrive := 0.0
 
 func _init(r: Resort) -> void:
@@ -22,13 +27,16 @@ func rebuild() -> void:
 	var keep := {}
 	for l in resort.lifts:
 		keep[l.id] = true
-		if not slots.has(l.id):
+		if not slots.has(l.id) or slots[l.id][0].kind != l.kind:
+			for s: Dictionary in slots.get(l.id, []):
+				for rider: Dictionary in s.riders:
+					skiers.erase(rider)
 			var n := maxi(4, roundi(l.bottom.distance_to(l.top) * 2.0 / GAP[l.kind]))
 			var s := []
 			for i in n:
-				s.append({"f": i * 2.0 / n, "riders": []})
+				s.append({"f": i * 2.0 / n, "riders": [], "kind": l.kind})
 			slots[l.id] = s
-			lines[l.id] = []
+			lines.get_or_add(l.id, [])
 	for id: int in slots.keys():
 		if not keep.has(id):
 			slots.erase(id)
@@ -51,6 +59,7 @@ func target(day_part: float) -> int:
 
 func step(dt: float, day_part: float) -> void:
 	clock += dt
+	_step_cars(dt, day_part)
 	var want := target(day_part)
 	_arrive += dt * maxf(2.0, want * 0.12)
 	while _arrive > 1.0:
@@ -83,10 +92,12 @@ func _welcome() -> void:
 	skiers.append(s)
 	lines[id].append(s)
 
+## New arrivals start at a lift they can walk to. They ski to the others.
 func _pick_lift() -> int:
-	var x := randf()
 	var share: Dictionary = resort.today.get("lift_share", {})
-	for id: int in share:
+	var near := share.keys().filter(func(id: int) -> bool: return resort.net.walk_lifts.has(id))
+	var x: float = randf() * near.reduce(func(n: float, id: int) -> float: return n + share[id], 0.0)
+	for id: int in near:
 		x -= share[id]
 		if x <= 0.0 and lines.has(id):
 			return id
@@ -109,7 +120,7 @@ func _step_lift(l: Dictionary, dt: float, want: int) -> void:
 		skiers.erase(line.pop_back())
 	var length: float = l.bottom.distance_to(l.top)
 	var hoped := _hoped(l.id, want)
-	var seats := 1 if l.kind == "tow" else 2
+	var seats: int = SEATS[l.kind]
 	for slot: Dictionary in slots[l.id]:
 		var was: float = slot.f
 		slot.f += dt * LIFT_SPEED[l.kind] / length
@@ -147,6 +158,36 @@ func _send_down(s: Dictionary, l: Dictionary) -> bool:
 			s.i = float(p[0].idx)
 			return true
 	return false
+
+## Cars drive along the valley road. In the morning they turn up to a parking lot, and later they leave.
+func _step_cars(dt: float, day_part: float) -> void:
+	var lots := resort.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "parking")
+	if resort.plots.is_empty():
+		return
+	var open: bool = resort.in_season() and resort.today.get("open", false)
+	_car_in -= dt
+	if _car_in <= 0.0 and cars.size() < MOST_CARS:
+		_car_in = randf_range(0.5, 1.6) if open else randf_range(3.0, 7.0)
+		var way := 1.0 if randf() < 0.5 else -1.0
+		var middle: float = lots.pick_random().at.x if lots else Land.rect(resort.plots.keys()[0]).get_center().x * 8.0
+		var lot: Dictionary = lots.pick_random() if lots and open and randf() < 0.75 else {}
+		var car := {"x": middle - way * 520.0, "y": lane(way), "way": way, "look": randi() % 6, "lot": lot, "out": false}
+		if lot and day_part > 0.6:
+			car.merge({"x": lot.at.x, "y": lot.at.y + 14.0, "out": true}, true)
+		car.end = middle + way * 520.0
+		cars.append(car)
+	for car in cars:
+		if car.out and car.y < lane(car.way):
+			car.y = minf(lane(car.way), car.y + dt * CAR_SPEED * 0.6)
+		elif car.lot and not car.out and absf(car.x - car.lot.at.x) < 2.0:
+			car.y -= dt * CAR_SPEED * 0.6
+		else:
+			car.x += dt * CAR_SPEED * car.way
+	cars = cars.filter(func(car: Dictionary) -> bool:
+		return (car.end - car.x) * car.way > 0.0 and (car.lot.is_empty() or car.out or car.y > car.lot.at.y + 12.0))
+
+static func lane(way: float) -> float:
+	return (Terrain.ROAD.x + Terrain.ROAD.y) / 2.0 + way * 6.0
 
 ## False when the skier leaves.
 func _step_run(s: Dictionary, dt: float, want: int) -> bool:

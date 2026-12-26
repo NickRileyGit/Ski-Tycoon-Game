@@ -10,7 +10,7 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 const HISTORY_DAYS := 400
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
@@ -159,7 +159,7 @@ func plan_run(drawn: PackedVector2Array, quick := false) -> Dictionary:
 	var tiles := _tiles_along(path, Balance.RUN_HALF_WIDTH)
 	var item := {"type": "run", "path": path, "tiles": tiles, "rating": Land.rating(shape.steepest), "steepest": shape.steepest,
 		"length_ft": int(RunShape.length(path) * Balance.FT_PER_PX),
-		"drop_ft": int(shape.drop * Balance.SLOPE_SCALE * Balance.FT_PER_PX), "depth": 0.0, "surface": 0.6, "enabled": true, "care": "normal"}
+		"drop_ft": int(shape.drop * Balance.SLOPE_SCALE * Balance.FT_PER_PX), "depth": 0.0, "mean": 0.0, "sections": _sections(path, 0.0), "surface": 0.6, "enabled": true, "care": "normal"}
 	item.name = _run_name(item.rating)
 	var lines := _clearing_lines(tiles)
 	lines.append(["Shape the run", tiles.size() * Balance.GRADE_COST])
@@ -168,7 +168,9 @@ func plan_run(drawn: PackedVector2Array, quick := false) -> Dictionary:
 	plan.joins = _run_joins(path)
 	var why := ""
 	if shape.climb > RunShape.MAX_CLIMB:
-		why = "Skiers would have to climb. Redraw the red parts so they go downhill."
+		why = "Too much uphill: %d ft in all, and skiers can only coast up %d. Redraw the red parts so they go downhill." % [_feet_up(shape.climb), _feet_up(RunShape.MAX_CLIMB)]
+	plan.uphill = _feet_up(shape.climb) if shape.marks.has("up") else 0
+	plan.uphill_limit = _feet_up(RunShape.MAX_CLIMB)
 	for i in path.size():
 		if not owns(path[i]):
 			why = "Runs have to stay on your land."
@@ -180,6 +182,15 @@ func plan_run(drawn: PackedVector2Array, quick := false) -> Dictionary:
 		plan.ok = false
 		plan.why = why
 	return plan
+
+static func _feet_up(px: float) -> int:
+	return int(px * Balance.SLOPE_SCALE * Balance.FT_PER_PX)
+
+static func _sections(path: PackedVector2Array, depth: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(ceili(path.size() / float(Balance.SECTION)))
+	out.fill(depth)
+	return out
 
 ## What a run's two ends connect to. Empty when that end is loose.
 func _run_joins(path: PackedVector2Array) -> Dictionary:
@@ -257,7 +268,7 @@ func plan_building(kind: String, at: Vector2) -> Dictionary:
 				return _no("Something is already there.")
 	if steep > 0.3:
 		return _no("Too steep to build on. Find flatter ground.")
-	var item := {"type": "building", "kind": kind, "tiles": tiles, "corner": corner,
+	var item := {"type": "building", "kind": kind, "tiles": tiles, "corner": corner, "level": 0,
 		"at": (Vector2(corner) + Vector2(size) * 0.5) * Balance.TILE, "name": spec.name}
 	if kind == "chalet":
 		item.prices = {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}
@@ -268,8 +279,8 @@ func plan_building(kind: String, at: Vector2) -> Dictionary:
 	return _plan(item, lines, spec.days, pts)
 
 ## Sets a snowmaker beside the run nearest to `at`.
-func plan_snowmaker(at: Vector2) -> Dictionary:
-	var run := run_beside(at)
+func plan_snowmaker(at: Vector2, beside := {}) -> Dictionary:
+	var run: Dictionary = beside if beside else run_beside(at)
 	if run.is_empty():
 		return _no("Put it beside a run." if all_of("run") else "Build a run first, then put it alongside.")
 	var path: PackedVector2Array = run.path
@@ -284,19 +295,19 @@ func plan_snowmaker(at: Vector2) -> Dictionary:
 	var t := Land.tile_of(at)
 	if not owns(at):
 		return _no("That has to go on your land.")
-	if _building_at(t):
-		return _no("%s is in the way." % _building_at(t).name)
+	if _building_at(t, true):
+		return _no("%s is in the way." % _building_at(t, true).name)
 	var spec: Dictionary = Balance.SNOWMAKER
 	var tiles: Array[Vector2i] = [t]
-	var item := {"type": "snowmaker", "kind": "snowmaker", "at": at, "run": run.id, "tiles": tiles, "target": "deep", "made": 0.0, "cost": 0, "why": "",
+	var item := {"type": "snowmaker", "kind": "snowmaker", "at": at, "tiles": tiles, "target": "deep", "made": 0.0, "cost": 0, "why": "",
 		"name": "%s %d" % [spec.name, 1 + all_of("snowmaker").size()]}
 	var lines := _clearing_lines(tiles)
 	lines.append([spec.name, spec.cost])
 	var plan := _plan(item, lines, spec.days, PackedVector2Array([at]), true)
-	plan.run = run
+	plan.runs = covered_by(at).map(func(c: Array) -> String: return c[0].name)
 	return plan
 
-## The run a snowmaker at this spot covers.
+## The run nearest to a spot, if it is close enough for a snowmaker.
 func run_beside(at: Vector2) -> Dictionary:
 	var best := Balance.SNOWMAKER_REACH
 	var out := {}
@@ -307,12 +318,31 @@ func run_beside(at: Vector2) -> Dictionary:
 				out = r
 	return out
 
-## The run a snowmaker was bought for, or the nearest one if that is gone.
-func run_of(m: Dictionary) -> Dictionary:
+## The parts of runs inside a snowmaker's circle: [run, section numbers] for each run.
+func covered_by(at: Vector2) -> Array:
+	var out := []
 	for r: Dictionary in all_of("run"):
-		if r.id == m.run:
-			return r
-	return run_beside(m.at)
+		var parts := []
+		for k in r.sections.size():
+			var mid: Vector2 = r.path[mini(k * Balance.SECTION + Balance.SECTION / 2, r.path.size() - 1)]
+			if mid.distance_to(at) <= Balance.SNOWMAKER.radius:
+				parts.append(k)
+		if parts:
+			out.append([r, parts])
+	return out
+
+## How much of a run has a snowmaker, 0 to 1.
+func share_covered(run: Dictionary) -> float:
+	return _covered_parts(run).size() / float(run.sections.size())
+
+func _covered_parts(run: Dictionary) -> Dictionary:
+	var seen := {}
+	for m: Dictionary in all_of("snowmaker"):
+		for c: Array in covered_by(m.at):
+			if c[0].id == run.id:
+				for k: int in c[1]:
+					seen[k] = true
+	return seen
 
 ## Wet bulb temperature at a spot on a night. Higher ground is colder.
 func wet_bulb_at(at: Vector2, d: Dictionary) -> float:
@@ -328,9 +358,10 @@ static func snow_output(wet_bulb: float) -> float:
 		return 0.0
 	return lerpf(s.least, 1.0, clampf((s.warmest - wet_bulb) / (s.warmest - s.best), 0.0, 1.0))
 
-## Inches one snowmaker adds to a whole run in a night. Long runs take longer to cover.
-static func inches_made(run: Dictionary, wet_bulb: float) -> float:
-	return Balance.SNOWMAKER.feet * snow_output(wet_bulb) / (run.length_ft * Balance.RUN_HALF_WIDTH * 2.0 * Balance.FT_PER_PX) * 12.0
+## Inches one snowmaker adds in a night when it is spread over this many sections of run.
+static func inches_made(sections: int, wet_bulb: float) -> float:
+	var length := sections * Balance.SECTION * RunShape.STEP * Balance.FT_PER_PX
+	return Balance.SNOWMAKER.feet * snow_output(wet_bulb) / (length * Balance.RUN_HALF_WIDTH * 2.0 * Balance.FT_PER_PX) * 12.0
 
 func _plan(item: Dictionary, lines: Array, days: int, zone: PackedVector2Array, quick := false) -> Dictionary:
 	var cost := 0
@@ -369,7 +400,7 @@ func snap_run_end(p: Vector2) -> Vector2:
 func all_of(type: String) -> Array:
 	var out: Array = {"run": runs, "lift": lifts, "building": buildings, "snowmaker": snowmakers}[type].duplicate()
 	for p in projects:
-		if p.item.type == type:
+		if p.item.type == type and not p.has("to"):
 			out.append(p.item)
 	return out
 
@@ -390,6 +421,63 @@ func build(plan: Dictionary) -> String:
 	refresh()
 	return ""
 
+## What the next step up would be and cost. Empty when there is nothing better to build.
+func plan_upgrade(item: Dictionary) -> Dictionary:
+	var out := {}
+	if item.type == "lift" and Balance.LIFT_UPGRADES.has(item.kind):
+		var kind: String = Balance.LIFT_UPGRADES[item.kind]
+		var old: Dictionary = Balance.LIFTS[item.kind]
+		var spec: Dictionary = Balance.LIFTS[kind]
+		var cost: int = spec.base + spec.per_ft * item.length_ft - int((old.base + old.per_ft * item.length_ft) * Balance.TRADE_IN)
+		out = {"to": kind, "spec": spec, "cost": cost, "days": spec.days, "ok": true, "why": ""}
+		if item.length_ft < spec.min_ft:
+			out.ok = false
+			out.why = "Too short. A %s needs at least %d ft." % [spec.name.to_lower(), spec.min_ft]
+	elif item.type == "building" and item.level < Balance.BUILDING_UPGRADES[item.kind].size():
+		var spec := Balance.building(item, item.level + 1)
+		out = {"to": item.level + 1, "spec": spec, "cost": spec.cost, "days": spec.days, "ok": true, "why": ""}
+	if out and out.ok and out.cost > cash:
+		out.ok = false
+		out.why = "You are %s coins short." % coins(out.cost - cash)
+	return out
+
+## Starts the work. The lift or building is closed until it is done.
+func upgrade(item: Dictionary) -> String:
+	var up := plan_upgrade(item)
+	if up.is_empty() or projects.any(func(p: Dictionary) -> bool: return p.item == item):
+		return "There is nothing to upgrade."
+	if not up.ok:
+		return up.why
+	cash -= up.cost
+	season.building += up.cost
+	var zone := PackedVector2Array([item.at] if item.type == "building" else [item.bottom, item.top])
+	projects.append({"id": next_id, "item": item, "to": up.to, "cost": up.cost, "days": up.days, "days_left": up.days, "zone": zone, "started": false})
+	next_id += 1
+	refresh()
+	return ""
+
+func _finish_upgrade(p: Dictionary) -> void:
+	var item: Dictionary = p.item
+	var was: String = item.name
+	if item.type == "lift":
+		item.name = ""
+		item.kind = p.to
+		var n := 1
+		while lifts.any(func(l: Dictionary) -> bool: return l.name == "%s %d" % [Balance.LIFTS[p.to].name, n]):
+			n += 1
+		item.name = "%s %d" % [Balance.LIFTS[p.to].name, n]
+	else:
+		item.level = p.to
+		item.name = Balance.building(item).name
+	item.paid += p.cost
+	news.emit("%s is now %s." % [was, item.name if item.type == "lift" else "a " + item.name.to_lower()])
+
+func open_buildings() -> Array[Dictionary]:
+	return buildings.filter(func(b: Dictionary) -> bool: return not net.shut.has(b.id))
+
+func has_chalet() -> bool:
+	return open_buildings().any(func(b: Dictionary) -> bool: return b.kind == "chalet")
+
 func cancel_refund(project: Dictionary) -> int:
 	return int(project.cost * (Balance.CANCEL_REFUND if project.started else 1.0))
 
@@ -405,6 +493,7 @@ func salvage(item: Dictionary) -> int:
 func remove(item: Dictionary) -> void:
 	cash += salvage(item)
 	season.building -= salvage(item)
+	projects = projects.filter(func(p: Dictionary) -> bool: return p.item != item)
 	runs.erase(item)
 	lifts.erase(item)
 	buildings.erase(item)
@@ -476,8 +565,9 @@ func _taken(t: Vector2i) -> bool:
 				return true
 	return false
 
-func _building_at(t: Vector2i) -> Dictionary:
-	for b: Dictionary in all_of("building") + all_of("snowmaker"):
+## Snowmakers are small enough to work around, so runs and lifts can go past them.
+func _building_at(t: Vector2i, snowmakers_too := false) -> Dictionary:
+	for b: Dictionary in all_of("building") + (all_of("snowmaker") if snowmakers_too else []):
 		if b.tiles.has(t):
 			return b
 	return {}
@@ -531,8 +621,15 @@ func _turn_season() -> void:
 		winter_on = true
 		idle_days = 0
 
+## Can people walk from any chalet to a lift starting here?
+func buildings_near(bottom: Vector2) -> bool:
+	return all_of("building").any(func(b: Dictionary) -> bool: return b.kind == "chalet" and Network.can_walk(terrain, b.at, bottom))
+
+func lifts_near(at: Vector2) -> Array:
+	return all_of("lift").filter(func(l: Dictionary) -> bool: return Network.can_walk(terrain, at, l.bottom)).map(func(l: Dictionary) -> String: return l.name)
+
 func can_ski() -> bool:
-	return net.open_lifts.size() > 0 and net.open_runs.size() > 0 and buildings.any(func(b: Dictionary) -> bool: return b.kind == "chalet")
+	return net.open_lifts.size() > 0 and net.open_runs.size() > 0 and has_chalet()
 
 func _close_out() -> Dictionary:
 	var skiing: bool = in_season() and today.get("open", false)
@@ -600,17 +697,18 @@ func _overnight_snow() -> void:
 		m.why = "Waiting for October"
 	if day_of_year() < Balance.SNOW_START or day_of_year() > Balance.SEASON_END and not winter_on:
 		for r in runs:
-			r.depth = 0.0
+			r.sections.fill(0.0)
+			_measure(r)
 		return
 	var sun := smoothstep(273.0, 335.0, day_of_year())   ## Mar 1 to May 1
 	for r in runs:
 		var mid: Vector2 = r.path[r.path.size() / 2]
 		var temp: float = w.temp - lapse(mid)
 		var fresh: float = w.snow
-		r.depth += fresh * 0.75
 		var melt: float = maxf(0.0, temp - 33.0) * lerpf(Balance.MELT, Balance.SPRING_MELT, sun) + w.rain * 1.2
 		var traffic: float = last_day.get("run_load", {}).get(r.id, 0.0)
-		r.depth = maxf(0.0, r.depth - melt - 0.06 - traffic * 0.0012)
+		for k in r.sections.size():
+			r.sections[k] = maxf(0.0, r.sections[k] + fresh * 0.75 - melt - 0.06 - traffic * 0.0012)
 		if fresh >= 1.0:
 			r.surface = minf(1.0, maxf(r.surface, 0.55) + fresh * 0.09)
 		elif temp > 37.0 or w.rain > 0.05:
@@ -619,25 +717,50 @@ func _overnight_snow() -> void:
 			r.surface = lerpf(r.surface, Balance.RUN_CARE[r.care].rest, 0.18) - minf(0.05, traffic * 0.0002)
 	for m in snowmakers:
 		_run_snowmaker(m)
+	for r in runs:
+		_measure(r)
+
+## depth is the thinnest part, which decides if a run can open. mean is the average.
+static func _measure(run: Dictionary) -> void:
+	run.depth = INF
+	run.mean = 0.0
+	for d: float in run.sections:
+		run.depth = minf(run.depth, d)
+		run.mean += d / run.sections.size()
+
+## Average inches over every run, counting long runs for more.
+func average_snow() -> float:
+	var deep := 0.0
+	var feet := 0.0
+	for r in runs:
+		deep += r.mean * r.length_ft
+		feet += r.length_ft
+	return deep / maxf(1.0, feet)
 
 func _run_snowmaker(m: Dictionary) -> void:
-	var run := run_of(m)
 	var target: float = Balance.SNOW_TARGETS[m.target].depth
 	var wet := wet_bulb_at(m.at, weather.today())
+	var covered := covered_by(m.at).filter(func(c: Array) -> bool: return find(c[0].id).size() > 0)
+	var thin := []   ## [run, section] for every part that still needs snow
+	for c: Array in covered:
+		for k: int in c[1]:
+			if c[0].sections[k] < target:
+				thin.append([c[0], k])
 	if m.target == "off":
 		m.why = "Switched off"
-	elif run.is_empty() or not runs.has(run):
-		m.why = "No finished run beside it"
-	elif run.depth >= target:
-		m.why = "The run is deep enough"
+	elif covered.is_empty():
+		m.why = "No finished run in its circle"
+	elif thin.is_empty():
+		m.why = "The snow is deep enough"
 	elif snow_output(wet) == 0.0:
 		m.why = "Too warm last night"
 	else:
 		m.why = ""
-		m.made = minf(inches_made(run, wet), target - run.depth)
+		m.made = inches_made(thin.size(), wet)
 		m.cost = Balance.SNOWMAKER.nightly
-		run.depth += m.made
-		run.surface = maxf(run.surface, 0.55)
+		for t: Array in thin:
+			t[0].sections[t[1]] = minf(target, t[0].sections[t[1]] + m.made)
+			t[0].surface = maxf(t[0].surface, 0.55)
 
 func _work_on_projects() -> void:
 	for p: Dictionary in projects.duplicate():
@@ -651,11 +774,15 @@ func _work_on_projects() -> void:
 		if p.days_left > 0:
 			continue
 		projects.erase(p)
+		if p.has("to"):
+			_finish_upgrade(p)
+			continue
 		match p.item.type:
 			"run":
 				# A fresh cut catches up with the snow around it.
 				for r in runs:
-					p.item.depth = maxf(p.item.depth, r.depth * 0.8)
+					p.item.sections.fill(maxf(p.item.sections[0], r.depth * 0.8))
+				_measure(p.item)
 				runs.append(p.item)
 			"lift": lifts.append(p.item)
 			"building": buildings.append(p.item)
@@ -698,6 +825,9 @@ func restore(d: Dictionary) -> bool:
 		d = _from_version_1(d)
 	if d.get("version", 0) == 2:
 		d = _from_version_2(d)
+	var whole_run_guns: bool = d.get("version", 0) == 3
+	if whole_run_guns:
+		d = _from_version_3(d)
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -706,6 +836,12 @@ func restore(d: Dictionary) -> bool:
 			get(k).assign(d[k])
 		else:
 			set(k, d[k])
+	# Loading makes copies, so point each upgrade back at the thing it is for.
+	for p in projects:
+		if p.has("to"):
+			p.item = find(p.item.id)
+	if whole_run_guns:
+		_spread_snowmakers()
 	refresh()
 	return true
 
@@ -747,6 +883,66 @@ func _from_version_2(old: Dictionary) -> Dictionary:
 			d.season.first_day = date_text(h.day)
 			break
 	return d
+
+## Runs had one depth from top to bottom, and buildings couldn't be upgraded.
+func _from_version_3(old: Dictionary) -> Dictionary:
+	var d := old.duplicate(true)
+	d.version = 4
+	var things: Array = d.runs + d.buildings
+	for p: Dictionary in d.projects:
+		things.append(p.item)
+	for i: Dictionary in things:
+		if i.type == "run":
+			i.sections = _sections(i.path, i.depth)
+			i.mean = i.depth
+		elif i.type == "building":
+			i.level = 0
+	return d
+
+## A snowmaker used to cover its whole run. This adds free ones along the way, so nobody loses cover they paid for.
+func _spread_snowmakers() -> void:
+	var paid_for := {}
+	for m: Dictionary in all_of("snowmaker"):
+		paid_for[m.run] = true
+		m.erase("run")
+	for run: Dictionary in all_of("run"):
+		if paid_for.has(run.id):
+			cover_run(run)
+
+## Sets free snowmakers along a run until every part has one.
+func cover_run(run: Dictionary) -> void:
+	for tries in 40:
+		var bare := _first_bare(run)
+		if bare < 0:
+			return
+		# A little further on, so the circle reaches back to the bare part.
+		var i := mini((bare + 2) * Balance.SECTION, run.path.size() - 2)
+		var side: Vector2 = (run.path[i + 1] - run.path[i]).orthogonal().normalized() * 9.0
+		var set_down := false
+		for back in range(0, 3):
+			for s: float in [1.0, -1.0]:
+				var p := plan_snowmaker(run.path[maxi(0, i - back * Balance.SECTION)] + side * s, run)
+				if set_down or not p.has("item"):
+					continue
+				p.item.id = next_id
+				p.item.paid = 0
+				next_id += 1
+				snowmakers.append(p.item)
+				for t: Vector2i in p.item.tiles:
+					cleared[t] = true
+				if _first_bare(run) == bare:
+					snowmakers.erase(p.item)
+				else:
+					set_down = true
+		if not set_down:
+			return
+
+func _first_bare(run: Dictionary) -> int:
+	var seen := _covered_parts(run)
+	for k in run.sections.size():
+		if not seen.has(k):
+			return k
+	return -1
 
 func _saved() -> Array[String]:
 	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz",
