@@ -35,7 +35,7 @@ func forecast() -> Array[Dictionary]:
 	for i in range(1, 4):
 		var d := days[i]
 		out.append({"temp": roundi(d.temp + d.guess_temp * i), "snow": maxf(0.0, d.snow * (1.0 + d.guess_snow * i)),
-			"rain": d.rain, "wind": d.wind, "sure": 1.0 - i * 0.2})
+			"rain": d.rain, "wind": d.wind, "humid": d.humid, "sure": 1.0 - i * 0.2})
 	return out
 
 func _roll(day: int) -> Dictionary:
@@ -55,8 +55,21 @@ func _roll(day: int) -> Dictionary:
 		temp -= 2.0
 	var snowy := clampf((36.0 - temp) / 5.0, 0.0, 1.0)
 	var wind := maxf(2.0, rng.randfn(12.0, 6.0) + (9.0 if wet > 0.0 else 0.0))
-	return {"day": day, "temp": roundi(temp), "snow": snappedf(wet * snowy, 0.5), "rain": snappedf(wet * (1.0 - snowy) * 0.1, 0.01),
+	# Colorado nights are dry unless something is falling.
+	var humid := clampf(rng.randfn(90.0, 4.0) if wet > 0.0 else rng.randfn(50.0, 14.0), 20.0, 100.0)
+	return {"day": day, "humid": roundi(humid), "temp": roundi(temp), "snow": snappedf(wet * snowy, 0.5), "rain": snappedf(wet * (1.0 - snowy) * 0.1, 0.01),
 		"wind": roundi(wind), "guess_temp": rng.randfn(0.0, 1.6), "guess_snow": rng.randf_range(-0.25, 0.25)}
+
+## How cold it gets overnight. Dry, clear nights cool off the most.
+static func night_low(d: Dictionary) -> float:
+	return d.temp - lerpf(15.0, 5.0, clampf((d.humid - 35.0) / 55.0, 0.0, 1.0))
+
+## The temperature a drop of water cools to in the air, from Stull's 2011 formula. Degrees F, humidity in percent.
+static func wet_bulb(temp: float, humid: float) -> float:
+	var c := (temp - 32.0) / 1.8
+	var w := c * atan(0.151977 * sqrt(humid + 8.313659)) + atan(c + humid) - atan(humid - 1.676331) \
+		+ 0.00391838 * pow(humid, 1.5) * atan(0.023101 * humid) - 4.686035
+	return w * 1.8 + 32.0
 
 func save() -> Dictionary:
 	return {"seed": rng.seed, "state": rng.state, "drift": drift, "storm_days": storm_days,
@@ -70,3 +83,6 @@ func restore(d: Dictionary) -> void:
 	storm_power = d.storm_power
 	winter = d.winter
 	days.assign(d.days)
+	for x in days:
+		# Saves from before snowmaking have no humidity.
+		x.get_or_add("humid", 90 if x.snow + x.rain > 0.0 else 50)
