@@ -11,6 +11,7 @@ func _initialize() -> void:
 	_test_slices_join_up()
 	_test_clearing()
 	_test_from_behind()
+	_test_from_above()
 	await _test_camera()
 	print("FAILED: %d" % _failed if _failed else "All mountain checks passed")
 	quit(1 if _failed else 0)
@@ -112,6 +113,22 @@ func _test_from_behind() -> void:
 		var drawn := Vector2(slice.corners[i]) + Vector2(slice.sprites[i].get_width() / 2, slice.sprites[i].get_height() - 1)
 		_check(foot.distance_to(drawn) < 2.5, "tree on %s at %s, painted at %s" % [slice.tiles[i], foot, drawn])
 	Terrain.from_behind = false
+
+
+func _test_from_above() -> void:
+	Terrain.from_above = true
+	var hidden := 0
+	for i in 600:
+		var world := Vector2(Terrain.chance(i, 0, 9) * 12000 - 6000, 40 + Terrain.chance(i, 1, 9) * 1440)
+		hidden += int(Terrain.is_hidden(world))
+		_check(Terrain.to_world(Terrain.to_picture(world)).distance_to(world) < 3.0, "from above, pick at %s" % world)
+	_check(hidden == 0, "no ridge hides anything from above (%d of 600 hidden)" % hidden)
+	var slice := SlicePainter.survey(4, false, true)
+	for i in slice.sprites.size():
+		var foot := Terrain.to_picture(LandCover.spot(slice.tiles[i])) - Vector2(4 * SlicePainter.WIDTH, 0)
+		var drawn := Vector2(slice.corners[i]) + Vector2(slice.sprites[i].get_width() / 2, slice.sprites[i].get_height() - 1)
+		_check(foot.distance_to(drawn) < 2.5, "from above, tree on %s stands on its spot" % slice.tiles[i])
+	Terrain.from_above = false
 
 
 func _test_camera() -> void:

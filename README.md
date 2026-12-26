@@ -31,6 +31,8 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **Behind a ridge.** Point at a ridge top for a **Show back runs** button (they all show while a build tool is picked). It turns the view round so you can build on the back slopes. It is the same resort, so a run can start on the front and end on the back.
 
+**From one side to the other.** **View from above** shows both sides of every ridge at once, with arrows pointing downhill while you draw. Or start a lift or run on one side, change the view, and finish it on the other.
+
 ## Moving around
 
 | | Scroll | Zoom |

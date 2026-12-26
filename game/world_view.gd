@@ -9,6 +9,7 @@ var resort: Resort
 var crowd: Crowd
 var show_ratings := false
 var show_land := false
+var show_falls := false    ## while drawing a run or lift from above
 var hover_plot := Vector2i(9999, 9999)
 var picked := {}          ## the thing or plot whose card is open
 var show_circles := false  ## while placing a snowmaker, everyone's circle shows
@@ -397,6 +398,8 @@ func _draw_moving() -> void:
 		_draw_cars(c)
 		_draw_people(c)
 		_draw_snowmaking(c)
+	if show_falls and Terrain.from_above:
+		_draw_falls(c)
 	if not draft.is_empty():
 		_draw_draft(c)
 
@@ -460,6 +463,52 @@ func _person(c: Node2D, s: Dictionary, q: Vector2) -> void:
 func _sway(s: Dictionary) -> float:
 	return crowd.clock * (1.4 if s.board else 2.0) + s.wob
 
+## Small arrows down the slope, colored like the runs. From above the land looks flat, so
+## these show which way it falls and where the valleys are.
+func _draw_falls(c: Node2D) -> void:
+	const GAP := 42
+	var cam := get_viewport().get_camera_2d() as MapCamera
+	var view := cam.view_rect().grow(GAP)
+	var low := maxi(0, floori((view.position.y - Terrain.ABOVE_TOP) / GAP))
+	var high := mini(Terrain.DEPTH / GAP, ceili((view.end.y - Terrain.ABOVE_TOP + 260.0) / GAP))
+	var k := maxf(1.3, 1.2 / zoom)
+	for col in range(floori(view.position.x / GAP), ceili(view.end.x / GAP) + 1):
+		for row in range(low, high):
+			var w := Vector2(col + (0.5 if row % 2 else 0.0), row + 0.5) * GAP
+			var fall := -Vector2(Terrain.height_at(w + Vector2(8, 0)) - Terrain.height_at(w - Vector2(8, 0)),
+				Terrain.height_at(w + Vector2(0, 8)) - Terrain.height_at(w - Vector2(0, 8))) / 16.0
+			if fall.length() < 0.1 or not resort.owns(w):
+				continue
+			var way := fall.normalized()
+			var tip := Terrain.to_picture(w) + way * 4.0 * k
+			var wing := way.orthogonal() * 4.0 * k
+			var back := tip - way * 6.0 * k
+			var col_: Color = Sprites.RATING[Land.rating(Balance.SLOPE_SCALE * fall.length())]
+			for pass_ in 2:
+				c.draw_polyline(PackedVector2Array([back + wing, tip, back - wing]), Color.WHITE if pass_ == 0 else col_, (4.0 if pass_ == 0 else 2.0) * k)
+
+func _dot(c: Node2D, q: Vector2, col: Color, size: float) -> void:
+	c.draw_circle(q, 5.0 * size / minf(zoom, 1.0), Sprites.INK)
+	c.draw_circle(q, 3.5 * size / minf(zoom, 1.0), col)
+
+func _note(c: Node2D, q: Vector2, text: String) -> void:
+	var font := ThemeDB.fallback_font if not Look.font else Look.font
+	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	c.draw_set_transform(q, 0.0, Vector2.ONE / zoom)
+	c.draw_rect(Rect2(-wide / 2 - 8, 14, wide + 16, 28), Sprites.INK)
+	c.draw_rect(Rect2(-wide / 2 - 6, 16, wide + 12, 24), Color.WHITE)
+	c.draw_string(font, Vector2(-wide / 2, 35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Sprites.INK)
+	c.draw_set_transform(Vector2.ZERO)
+
+## The picture point for a spot, or for the closest ground in sight in line with it.
+func nearest_seen(w: Vector2) -> Vector2:
+	for step in 60:
+		for way: float in [1.0, -1.0]:
+			var near := Vector2(w.x, w.y + step * 5.0 * way)
+			if near.y >= 0.0 and near.y < Terrain.DEPTH and not Terrain.is_hidden(near):
+				return Terrain.to_picture(near)
+	return Terrain.to_picture(w)
+
 func _draw_draft(c: Node2D) -> void:
 	var col := Color("ffd23f") if draft.get("ok", true) else Color("ff5a4f")
 	var w := maxf(2.0, 2.0 / zoom)
@@ -469,7 +518,13 @@ func _draw_draft(c: Node2D) -> void:
 			_trace(c, draft.trace, "pic", Color.WHITE, 9.0)
 			for i in range(1, draft.trace.pic.size()):
 				var mark: String = draft.marks[i]
-				c.draw_line(draft.trace.pic[i - 1], draft.trace.pic[i], Look.BAD if mark == "up" else Sprites.RATING[mark], w * 1.8)
+				if not draft.trace.hid[i]:
+					c.draw_line(draft.trace.pic[i - 1], draft.trace.pic[i], Look.BAD if mark == "up" else Sprites.RATING[mark], w * 1.8)
+				elif i % 4 < 2:
+					# Behind a ridge: dashes, so it doesn't look like it lies on this side.
+					c.draw_line(draft.trace.pic[i - 1], draft.trace.pic[i], Color(1, 1, 1, 0.8), w)
+			if draft.has("end"):
+				_dot(c, nearest_seen(draft.end), Color("ffd23f"), 1.5)
 		elif item.type != "lift":
 			_draw_thing(c, item.type, item, item.at)
 			for t: Vector2i in item.tiles:
@@ -488,14 +543,16 @@ func _draw_draft(c: Node2D) -> void:
 		var last := Vector2.INF
 		for i in 25:
 			var q := Terrain.to_picture(pts[0].lerp(pts[1], i / 24.0))
-			if last != Vector2.INF:
+			var out_of_sight := Terrain.is_hidden(pts[0].lerp(pts[1], i / 24.0), CABLE)
+			if last != Vector2.INF and not (out_of_sight and i % 2):
 				c.draw_line(last, q, Sprites.INK, w * 2.0)
-				c.draw_line(last, q, col, w)
+				c.draw_line(last, q, Color.WHITE if out_of_sight else col, w)
 			last = q
 	for p: Vector2 in pts:
-		var q := Terrain.to_picture(p)
-		c.draw_circle(q, 5.0 / minf(zoom, 1.0), Sprites.INK)
-		c.draw_circle(q, 3.5 / minf(zoom, 1.0), col)
+		var lost := Terrain.is_hidden(p, CABLE)
+		_dot(c, Terrain.to_picture(p), Color.WHITE if lost else col, 1.0)
+		if lost:
+			_note(c, Terrain.to_picture(p), "Start, behind the ridge" if not Terrain.from_behind else "Start, on the other side")
 
 # ---------------------------------------------------------------- tapping
 
