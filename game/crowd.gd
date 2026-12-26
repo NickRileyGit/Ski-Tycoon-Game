@@ -92,7 +92,7 @@ func _welcome() -> void:
 	skiers.append(s)
 	lines[id].append(s)
 
-## New arrivals start at a lift they can walk to. They ski to the others.
+## New arrivals start at a lift they can walk to. They ski or ride to the others.
 func _pick_lift() -> int:
 	var share: Dictionary = resort.today.get("lift_share", {})
 	var near := share.keys().filter(func(id: int) -> bool: return resort.net.walk_lifts.has(id))
@@ -149,6 +149,13 @@ func _send_down(s: Dictionary, l: Dictionary) -> bool:
 			var like: float = 0.05 + Balance.SUITS[s.level][resort.find(e.run).rating]
 			picks.append([e, like])
 			total += like
+	# Some step straight onto the next lift up. Everyone does when no run starts here.
+	var next: Array = resort.net.onto[l.id].filter(func(id: int) -> bool: return lines.has(id) and resort.net.is_open(id))
+	if next and (picks.is_empty() or randf() < 0.35):
+		s.on = "line"
+		s.id = next.pick_random()
+		lines[s.id].append(s)
+		return true
 	var x := randf() * total
 	for p: Array in picks:
 		x -= p[1]

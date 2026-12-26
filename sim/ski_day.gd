@@ -253,10 +253,8 @@ static func _spread(r: Resort, out: Dictionary) -> void:
 		var spec: Dictionary = Balance.LIFTS[l.kind]
 		var reach := 0.0
 		var feet := 0.0
-		for e: Dictionary in r.net.from_lift[l.id]:
+		for e: Dictionary in r.net.runs_after(l.id):
 			var run := r.find(e.run)
-			if not r.net.is_open(e.run):
-				continue
 			reach += run.length_ft * (0.5 + run.surface)
 			feet = maxf(feet, run.length_ft)
 		pull[l.id] = (1.0 - exp(-reach / 5000.0)) * (1.0 + spec.comfort * 3.0)
@@ -277,14 +275,13 @@ static func _spread(r: Resort, out: Dictionary) -> void:
 	for id: int in pull:
 		var picks := {}
 		var sum := 0.0
-		for e: Dictionary in r.net.from_lift[id]:
-			if r.net.is_open(e.run):
-				var run := r.find(e.run)
-				var like := 0.0
-				for level: String in Balance.MIX:
-					like += Balance.MIX[level] * Balance.SUITS[level][run.rating]
-				picks[e.run] = like
-				sum += like
+		for e: Dictionary in r.net.runs_after(id):
+			var run := r.find(e.run)
+			var like := 0.0
+			for level: String in Balance.MIX:
+				like += Balance.MIX[level] * Balance.SUITS[level][run.rating]
+			picks[e.run] = like
+			sum += like
 		for k: int in picks:
 			out.run_load[k] += out.visitors * out.lift_share[id] * picks[k] / sum
 
