@@ -47,7 +47,7 @@ static func spot(tile: Vector2i) -> Vector2:
 static func natural(tile: Vector2i, at: Vector2, height: float) -> int:
 	var x := at.x
 	var y := at.y
-	if y < 12.0 or y > Terrain.DEPTH - 8:
+	if y < 12.0 or y > Terrain.ROAD.x - 6.0:   # Nothing on the road or in front of it.
 		return NOTHING
 	var roll := Terrain.chance(tile.x, tile.y, 3)
 	var rockiness := rock_amount(at)

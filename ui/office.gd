@@ -154,6 +154,10 @@ func _skiers() -> void:
 	for l: String in t.fits:
 		_cells(right, [l.capitalize() + "s", "Great" if t.fits[l] > 0.9 else "Okay" if t.fits[l] >= 0.5 else "Poorly"])
 	_cells(right, ["Turned away, no parking", str(t.turned_away)])
+	var room := _grid(4)
+	_cells(room, ["Skiers a day you have room for", "", "", ""], Look.SOFT)
+	_cells(room, ["Parking (a firm limit)", Resort.coins(t.limits.parking), "   Lifts, before lines get long", Resort.coins(t.limits.lifts)])
+	_cells(room, ["Chalet seats", Resort.coins(t.limits.food), "   Runs, before they get crowded", Resort.coins(t.limits.runs)])
 	_body.add_child(_label(headline(), 21, Look.SOFT, true))
 
 func _money() -> void:

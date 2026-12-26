@@ -9,6 +9,7 @@ const DEPTH := 1500          ## Summit ridge to valley floor.
 const PICTURE_TOP := 560     ## Where height 0 at y 0 lands in the picture.
 const PICTURE_HEIGHT := 1312
 const TILT := 0.5            ## How much the angled view squashes y.
+const ROAD := Vector2(1444, 1476) ## The valley road runs between these two y values.
 const MAX_HEIGHT := 470.0    ## Nothing is taller than this.
 
 ## Heights are exaggerated for looks. This turns them back into real slopes.

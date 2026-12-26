@@ -16,6 +16,9 @@ const SKY := ["#4a90e2", "#5b9fe8", "#70b0ee", "#8ac3f3", "#a8d6f7"]
 const SKY_ROWS := 640        ## Below this the ground always covers the sky.
 const DITHER := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 const TREE_LINE := 372.0
+const ROAD_EDGE := "#f4f7fc"
+const ROAD_TAR := "#5b6080"
+const ROAD_LINE := "#ffd23f"
 const CONTOUR := 12.0        ## A faint line every this much height.
 
 static var _snow := _with_haze(SNOW)
@@ -194,12 +197,23 @@ static func _paint_ground(index: int, ground: PackedFloat32Array, tone: PackedFl
 					if floori(h / CONTOUR) != floori(nearer / CONTOUR):
 						shade = mini(4, shade + 1)
 				var color := palette[far * 5 + shade]
+				if y >= Terrain.ROAD.x and y <= Terrain.ROAD.y:
+					color = _road(x, y)
 				if lowest == HEIGHT:
 					color = _snow[1]     # The strip in front of the last row of ground.
 				for line in range(top, lowest):
 					out[line * WIDTH + lx] = color
 				lowest = top
 			nearer = h
+
+
+## Tar with a ploughed bank on each side and a dashed line down the middle.
+static func _road(x: int, y: int) -> int:
+	if y < Terrain.ROAD.x + 4 or y > Terrain.ROAD.y - 4:
+		return Color(ROAD_EDGE).to_abgr32()
+	if absf(y - (Terrain.ROAD.x + Terrain.ROAD.y) / 2.0) <= 1.0 and posmod(x, 14) < 8:
+		return Color(ROAD_LINE).to_abgr32()
+	return Color(ROAD_TAR).to_abgr32()
 
 
 static func _place_cover(index: int, ground: PackedFloat32Array, shadow: PackedFloat32Array, slice: Slice) -> void:

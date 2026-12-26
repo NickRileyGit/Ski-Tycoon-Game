@@ -11,6 +11,7 @@ var show_ratings := false
 var show_land := false
 var hover_plot := Vector2i(9999, 9999)
 var picked := {}          ## the thing or plot whose card is open
+var show_circles := false  ## while placing a snowmaker, everyone's circle shows
 var draft := {}           ## what a build tool is lining up: {pts, item, ok}
 var zoom := 1.0
 
@@ -85,7 +86,7 @@ func _draw_static() -> void:
 	for l in resort.all_of("lift"):
 		things.append([l.bottom.y, "station", l, l.bottom])
 		things.append([l.top.y, "station", l, l.top])
-		var n := maxi(2, roundi(l.bottom.distance_to(l.top) / (85.0 if l.kind == "double" else 40.0)))
+		var n := maxi(2, roundi(l.bottom.distance_to(l.top) / (40.0 if l.kind == "tow" else 85.0)))
 		for i in range(1, n):
 			var p: Vector2 = l.bottom.lerp(l.top, i / float(n))
 			things.append([p.y, "tower", l, p])
@@ -93,6 +94,9 @@ func _draw_static() -> void:
 		things.append([b.at.y, "building", b, b.at])
 	for m in resort.all_of("snowmaker"):
 		things.append([m.at.y, "snowmaker", m, m.at])
+	for b in resort.buildings:
+		if b.kind == "parking":
+			_draw_driveway(c, b)
 	things.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for l in resort.lifts:
 		_draw_cable(c, l)
@@ -138,9 +142,11 @@ func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
 		var d: Vector2 = p.left[i]
 		c.draw_primitive(PackedVector2Array([a, b, e]), PackedColorArray([TONES[dark], TONES[dark], TONES[dark]]), PackedVector2Array())
 		c.draw_primitive(PackedVector2Array([a, e, d]), PackedColorArray([TONES[dark], TONES[dark], TONES[dark]]), PackedVector2Array())
-		for k in 3:
-			var spot := a.lerp(b, 0.12 + 0.76 * (hash(Vector2i(i, k)) % 100) / 100.0)
-			c.draw_rect(Rect2(spot.round(), Vector2.ONE), TONES[dark + 1])
+		# Grass pokes through where a run is still too thin to ski.
+		var thin: bool = resort.average_snow() > 0.0 and run.sections[mini(i / Balance.SECTION, run.sections.size() - 1)] < Balance.MIN_DEPTH
+		for k in 9 if thin else 3:
+			var spot := a.lerp(e, 0.12 + 0.76 * (hash(Vector2i(i, k)) % 100) / 100.0)
+			c.draw_rect(Rect2(spot.round(), Vector2.ONE * (2.0 if thin and k % 2 else 1.0)), Color("a08a5a") if thin else TONES[dark + 1])
 
 ## Skiers wait in a winding line below the lift.
 func _line_spot(bottom: Vector2, i: int) -> Vector2:
@@ -180,7 +186,7 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 	var col := Color.WHITE if made else Color(1, 1, 1, 0.55)
 	match what:
 		"station":
-			var t := Sprites.hut if item.kind == "double" else Sprites.tow_shed
+			var t: Texture2D = {"tow": Sprites.tow_shed, "double": Sprites.hut, "quad": Sprites.big_hut}[item.kind]
 			c.draw_texture(t, q - Vector2(t.get_width() / 2, t.get_height() - 2), col)
 		"tower":
 			if not made:
@@ -192,16 +198,53 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 				var s := _side(item) * 6.0
 				c.draw_line(q - Vector2(0, CABLE) - s, q - Vector2(0, CABLE) + s, Sprites.INK, 2.0)
 		"building":
-			var t := Sprites.chalet if item.kind == "chalet" else Sprites.parking
-			var drop := t.get_height() - 8 if item.kind == "chalet" else t.get_height() / 2
+			var t: Texture2D = (Sprites.chalets if item.kind == "chalet" else Sprites.parkings)[item.level]
+			var drop := t.get_height() - 8 if item.kind == "chalet" else 11
 			c.draw_texture(t, q - Vector2(t.get_width() / 2, drop), col)
 		"snowmaker":
 			var t := Sprites.snowmaker
 			var flip := _facing(item) > 0.0
 			c.draw_texture_rect(t, Rect2(q - Vector2(6, 11), t.get_size() * Vector2(-1 if flip else 1, 1)), false, col)
 
+## A ploughed lane from a parking lot down to the valley road.
+func _draw_driveway(c: Node2D, b: Dictionary) -> void:
+	var last := Vector2.INF
+	for i in 21:
+		var q := Terrain.to_picture(Vector2(b.at.x, lerpf(b.at.y, Terrain.ROAD.x + 5.0, i / 20.0)))
+		if last != Vector2.INF:
+			c.draw_line(last, q, Color("f4f7fc"), 13.0)
+		last = q
+	for i in 20:
+		var a := Terrain.to_picture(Vector2(b.at.x, lerpf(b.at.y, Terrain.ROAD.x + 5.0, i / 20.0)))
+		var e := Terrain.to_picture(Vector2(b.at.x, lerpf(b.at.y, Terrain.ROAD.x + 5.0, (i + 1) / 20.0)))
+		c.draw_line(a, e, Color("5b6080"), 9.0)
+
+func _draw_cars(c: Node2D) -> void:
+	for car in crowd.cars:
+		var t: Texture2D = Sprites.cars[car.look]
+		c.draw_texture(t, (Terrain.to_picture(Vector2(car.x, car.y)) - Vector2(4, 5)).round())
+
+## The yellow circle a snowmaker covers, lying on the ground, with the parts of runs it reaches in gold.
+func _draw_circle(c: Node2D, at: Vector2, strong: bool) -> void:
+	var wide := maxf(1.0, 1.6 / zoom)
+	var last := Vector2.INF
+	for i in 49:
+		var w := at + Vector2.from_angle(i * TAU / 48.0) * Balance.SNOWMAKER.radius
+		var q := Terrain.to_picture(w)
+		if last != Vector2.INF and not Terrain.is_hidden(w):
+			if strong:
+				c.draw_line(last, q, Sprites.INK, wide * 2.2)
+			c.draw_line(last, q, Color("ffd23f", 1.0 if strong else 0.65), wide)
+		last = q
+	for part: Array in resort.covered_by(at):
+		var p := path_of(part[0])
+		for k: int in part[1]:
+			for i in range(k * Balance.SECTION, mini((k + 1) * Balance.SECTION, p.pic.size() - 1)):
+				if not p.hid[i]:
+					c.draw_line(p.pic[i], p.pic[i + 1], Color("ffd23f", 0.6 if strong else 0.3), 6.0)
+
 func _facing(m: Dictionary) -> float:
-	var path: PackedVector2Array = resort.run_of(m).get("path", PackedVector2Array())
+	var path: PackedVector2Array = resort.run_beside(m.at).get("path", PackedVector2Array())
 	var best := Vector2.INF
 	for p in path:
 		if p.distance_to(m.at) < best.distance_to(m.at):
@@ -248,7 +291,7 @@ func _draw_land(c: Node2D) -> void:
 			_outline(c, p, col, (3.0 if on else 1.6) / minf(zoom, 1.5))
 			_plot_label(c, p, mine)
 		else:
-			_outline(c, p, Color(col, 0.6 if mine else 0.42), 1.0 / minf(zoom, 1.5), 0.3 if mine else 0.2)
+			_outline(c, p, Color(col, 0.95 if mine else 0.8), (2.4 if mine else 1.7) / minf(zoom, 1.5), 0.55 if mine else 0.4)
 
 func _outline(c: Node2D, plot: Vector2i, col: Color, width: float, ink := 1.0) -> void:
 	var r := Rect2(Land.rect(plot).position * 8, Land.rect(plot).size * 8).grow(-3)
@@ -292,7 +335,15 @@ func _draw_moving() -> void:
 	if not resort:
 		return
 	var c := _moving
+	if show_circles:
+		for m in resort.all_of("snowmaker"):
+			_draw_circle(c, m.at, false)
+	if picked.get("item", {}).get("type", "") == "snowmaker":
+		_draw_circle(c, picked.item.at, true)
+	if draft.has("item") and draft.item.type == "snowmaker":
+		_draw_circle(c, draft.item.at, true)
 	if zoom >= 0.45:
+		_draw_cars(c)
 		_draw_people(c)
 		_draw_snowmaking(c)
 	if not draft.is_empty():
@@ -329,7 +380,8 @@ func _draw_people(c: Node2D) -> void:
 			if Terrain.is_hidden(w, CABLE):
 				continue
 			var q := Terrain.to_picture(w, CABLE) + side * (-5.0 if up else 5.0)
-			c.draw_texture(Sprites.chairs[slot.riders.size() if up else 0], (q - Vector2(5, 0)).round())
+			var t: Texture2D = (Sprites.quads if l.kind == "quad" else Sprites.chairs)[slot.riders.size() if up else 0]
+			c.draw_texture(t, (q - Vector2(t.get_width() / 2, 0)).round())
 
 ## Snow drifting out of the machines that ran last night.
 func _draw_snowmaking(c: Node2D) -> void:
@@ -402,7 +454,8 @@ func pick(at: Vector2) -> Dictionary:
 	var out := {}
 	for b in resort.all_of("building"):
 		var q := Terrain.to_picture(b.at) - Vector2(0, 8 if b.kind == "chalet" else 0)
-		if absf(at.x - q.x) < (22.0 if b.kind == "chalet" else 36.0) and absf(at.y - q.y) < 14.0:
+		var up: float = 14.0 + (b.level * 9.0 if b.kind == "chalet" else 0.0)
+		if absf(at.x - q.x) < (22.0 if b.kind == "chalet" else 36.0) and at.y < q.y + 14.0 and at.y > q.y - up:
 			return b
 	for m in resort.all_of("snowmaker"):
 		if at.distance_to(Terrain.to_picture(m.at) - Vector2(0, 6)) < maxf(8.0, 10.0 / zoom):
