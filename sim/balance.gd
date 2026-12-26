@@ -40,8 +40,10 @@ const LIFTS := {
 		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 35, "daily": 1150, "comfort": 0.12, "wind": 38.0},
 	"quad": {"name": "Quad chair", "base": 420_000, "per_ft": 130, "per_hour": 2000, "ft_per_min": 450.0,
 		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 30, "daily": 1700, "comfort": 0.17, "wind": 40.0},
+	"six": {"name": "Fast six chair", "base": 900_000, "per_ft": 240, "per_hour": 3400, "ft_per_min": 900.0,
+		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 40, "daily": 3200, "comfort": 0.22, "wind": 40.0},
 }
-const LIFT_UPGRADES := {"tow": "double", "double": "quad"}
+const LIFT_UPGRADES := {"tow": "double", "double": "quad", "quad": "six"}
 const TRADE_IN := 0.5        ## of the old lift's list price, off the new one
 const BUILDINGS := {
 	"chalet": {"name": "Chalet", "cost": 90_000, "size": Vector2i(5, 3), "days": 20, "daily": 420, "seats": 60, "charm": 0.0},
@@ -60,9 +62,12 @@ const SECTION := 5             ## points of a run that share one snow depth, 200
 const BUILDING_UPGRADES := {
 	"chalet": [
 		{"name": "Lodge", "cost": 140_000, "days": 25, "daily": 900, "seats": 150, "charm": 2.0},
-		{"name": "Grand lodge", "cost": 320_000, "days": 40, "daily": 1900, "seats": 340, "charm": 4.0}],
+		{"name": "Grand lodge", "cost": 320_000, "days": 40, "daily": 1900, "seats": 340, "charm": 4.0},
+		{"name": "Alpine village", "cost": 850_000, "days": 60, "daily": 4600, "seats": 900, "charm": 6.0}],
 	"parking": [
-		{"name": "Parking deck", "cost": 60_000, "days": 15, "daily": 140, "skiers": 350}],
+		{"name": "Parking deck", "cost": 60_000, "days": 15, "daily": 140, "skiers": 350},
+		{"name": "Parking garage", "cost": 220_000, "days": 30, "daily": 360, "skiers": 900},
+		{"name": "Bus terminal", "cost": 650_000, "days": 45, "daily": 1500, "skiers": 2500}],
 }
 
 const LAND_DAILY := 60       ## tax per plot, all year
@@ -70,7 +75,17 @@ const OFFICE_DAILY := 260    ## insurance and bookkeeping, once something is bui
 const ROADSIDE_SKIERS := 40  ## who can park along the road with no lot
 
 # --- Skiers ---
-const MARKET := 250.0
+## How many would come on an ordinary day. It follows the size of the resort with no ceiling.
+## Copper Mountain is comfortable with 12,230 skiers a day and averages about 5,900, so the pool
+## is a bit under half of what the lifts and runs can take. Snowmass is near 12,500 and Vail 23,260.
+const MARKET := 250.0        ## when you first open
+const MARKET_BASE := 200.0
+const MARKET_SHARE := 0.4   ## weekends and storms bring well over this
+const WORD_SPREADS := 0.01   ## of the gap closed each open day, at a reputation of 80
+const SERVICES := 26.0       ## patrol, tickets and cleaning per skier at a giant resort. Small ones need far less
+const SERVICES_HALF := 3000.0
+const SIZES := [[0, "Local hill"], [600, "Town mountain"], [2000, "Regional favorite"], [4300, "Famous mountain"],
+	[12000, "World-class resort"], [23000, "Giant of the ski world"], [35000, "Bigger than anywhere real"]]
 
 ## What people think is fair, how many buy at that price, and what each sale costs you.
 const MENU := {

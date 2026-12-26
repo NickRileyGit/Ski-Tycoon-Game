@@ -10,7 +10,7 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const HISTORY_DAYS := 400
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
@@ -31,6 +31,7 @@ var snowmakers: Array[Dictionary] = []
 var projects: Array[Dictionary] = []
 var next_id := 1
 var buzz := 62.0                     ## slow average of how happy skiers leave
+var market := Balance.MARKET         ## people who would come on an ordinary day
 var broke_days := 0
 var winter_on := false               ## the ski season is under way
 var idle_days := 0                   ## closed days in a row
@@ -42,6 +43,9 @@ var last_day := {}
 var seasons: Array[Dictionary] = []
 var history: Array[Dictionary] = []  ## one short line per ski day, for the charts
 var net: Network
+var _by_id := {}
+var _cover := {}                     ## snowmaker id -> covered_by, until runs change
+var _cover_for := []
 
 func _init(terrain_: Object, seed_value := 0) -> void:
 	terrain = terrain_
@@ -331,6 +335,16 @@ func covered_by(at: Vector2) -> Array:
 			out.append([r, parts])
 	return out
 
+## The same for a snowmaker you own, remembered so a hundred of them stay quick.
+func cover_of(m: Dictionary) -> Array:
+	var ids := all_of("run").map(func(r: Dictionary) -> int: return r.id)
+	if ids != _cover_for:
+		_cover = {}
+		_cover_for = ids
+	if not _cover.has(m.id):
+		_cover[m.id] = covered_by(m.at)
+	return _cover[m.id]
+
 ## How much of a run has a snowmaker, 0 to 1.
 func share_covered(run: Dictionary) -> float:
 	return _covered_parts(run).size() / float(run.sections.size())
@@ -519,12 +533,17 @@ func set_ticket(price: int) -> void:
 	changed.emit()
 
 func find(id: int) -> Dictionary:
+	if _by_id.has(id):
+		return _by_id[id]
 	for i: Dictionary in runs + lifts + buildings + snowmakers:
 		if i.id == id:
 			return i
 	return {}
 
 func refresh() -> void:
+	_by_id = {}
+	for i: Dictionary in runs + lifts + buildings + snowmakers:
+		_by_id[i.id] = i
 	net.rebuild()
 	if in_season():
 		today = SkiDay.play(self)
@@ -628,6 +647,18 @@ func buildings_near(bottom: Vector2) -> bool:
 func lifts_near(at: Vector2) -> Array:
 	return all_of("lift").filter(func(l: Dictionary) -> bool: return Network.can_walk(terrain, at, l.bottom)).map(func(l: Dictionary) -> String: return l.name)
 
+## Where the pool of skiers is heading at the resort's present size.
+func market_target() -> float:
+	return Balance.MARKET_BASE + Balance.MARKET_SHARE * SkiDay.capacity(self).total
+
+func size_name() -> String:
+	var total: int = SkiDay.capacity(self).total
+	var out := ""
+	for s: Array in Balance.SIZES:
+		if total >= s[0]:
+			out = s[1]
+	return out
+
 func can_ski() -> bool:
 	return net.open_lifts.size() > 0 and net.open_runs.size() > 0 and has_chalet()
 
@@ -660,6 +691,7 @@ func _close_out() -> Dictionary:
 		season.happy_sum += r.happy * r.visitors
 		season.turned_away += r.turned_away
 		buzz = lerpf(buzz, r.happy, 0.06)
+		market = lerpf(market, market_target(), Balance.WORD_SPREADS * buzz / 80.0)
 		if r.visitors > season.best_day:
 			season.best_day = r.visitors
 			season.best_date = date_text()
@@ -740,7 +772,7 @@ func average_snow() -> float:
 func _run_snowmaker(m: Dictionary) -> void:
 	var target: float = Balance.SNOW_TARGETS[m.target].depth
 	var wet := wet_bulb_at(m.at, weather.today())
-	var covered := covered_by(m.at).filter(func(c: Array) -> bool: return find(c[0].id).size() > 0)
+	var covered := cover_of(m).filter(func(c: Array) -> bool: return find(c[0].id).size() > 0)
 	var thin := []   ## [run, section] for every part that still needs snow
 	for c: Array in covered:
 		for k: int in c[1]:
@@ -828,6 +860,11 @@ func restore(d: Dictionary) -> bool:
 	var whole_run_guns: bool = d.get("version", 0) == 3
 	if whole_run_guns:
 		d = _from_version_3(d)
+	var fixed_market: bool = d.get("version", 0) == 4
+	if fixed_market:
+		d = d.duplicate(true)
+		d.version = 5
+		d.market = Balance.MARKET
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -836,6 +873,9 @@ func restore(d: Dictionary) -> bool:
 			get(k).assign(d[k])
 		else:
 			set(k, d[k])
+	net.forget()
+	_by_id = {}
+	_cover = {}
 	# Loading makes copies, so point each upgrade back at the thing it is for.
 	for p in projects:
 		if p.has("to"):
@@ -843,6 +883,10 @@ func restore(d: Dictionary) -> bool:
 	if whole_run_guns:
 		_spread_snowmakers()
 	refresh()
+	if fixed_market:
+		# The pool used to stay at 250 however big you got. Catch up half way, and word spreads from there.
+		market = lerpf(market, maxf(market, market_target()), 0.5)
+		refresh()
 	return true
 
 ## The first release had no menu prices, lift speeds, run care or separate income streams.
@@ -945,7 +989,7 @@ func _first_bare(run: Dictionary) -> int:
 	return -1
 
 func _saved() -> Array[String]:
-	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz",
+	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz", "market",
 		"broke_days", "winter_on", "idle_days", "over", "season", "last_season", "last_day", "seasons", "history"]
 
 static func coins(n: int) -> String:

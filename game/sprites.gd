@@ -14,6 +14,8 @@ static var skiers: Array[Texture2D] = []
 static var boarders: Array[Texture2D] = []  ## two for each outfit: carving left, carving right
 static var snowmaker: Texture2D
 static var chairs: Array[Texture2D] = []   ## 0 empty, 1 one rider, 2 two riders
+static var sixes: Array[Texture2D] = []    ## by riders, 0 to 6
+static var fast_hut: Texture2D
 static var quads: Array[Texture2D] = []    ## by riders, 0 to 4
 static var chalets: Array[Texture2D] = []  ## by level
 static var cars: Array[Texture2D] = []
@@ -42,6 +44,8 @@ static func load_all() -> void:
 		chairs.append(_chair(n, 2))
 	for n in 5:
 		quads.append(_chair(n, 4))
+	for n in 7:
+		sixes.append(_chair(n, 6))
 	for paint: String in ["e8413a", "2b6fdb", "f2b71f", "ffffff", "35b35a", "7a4fd0"]:
 		var im := _new(9, 6)
 		_r(im, INK, 0, 1, 9, 5)
@@ -51,12 +55,13 @@ static func load_all() -> void:
 		_r(im, Color("8a90ac"), 1, 5, 2, 1)
 		_r(im, Color("8a90ac"), 6, 5, 2, 1)
 		cars.append(_tex(im))
-	for level in 3:
+	for level in 4:
 		chalets.append(_chalet(level))
 	hut = _hut(16, 11, Color("c8322a"))
 	big_hut = _hut(20, 12, Color("2b6fdb"))
+	fast_hut = _hut(26, 14, Color("7a4fd0"))
 	tow_shed = _hut(12, 9, Color("2b8f88"))
-	parkings = [_parking(), _deck()]
+	parkings = [_parking(), _deck(1), _deck(2), _terminal()]
 	works = _works()
 	snowmaker = _snowmaker()
 
@@ -138,7 +143,7 @@ static func _chalet(level: int) -> Texture2D:
 	if level:
 		for i in level:
 			_r(im, Color("e9eef8"), ox + 1, base - 10 - i * 9, w - 2, 1)
-	if level == 2:
+	if level >= 2:
 		_r(im, Color("8a8399"), ox + 1, base - 3, w - 2, 3)
 		for x: int in [ox + 7, ox + w - 8]:
 			_r(im, INK, x, base - wall - 13, 1, 9)
@@ -171,16 +176,35 @@ static func _parking() -> Texture2D:
 			_r(im, Color("bfe6f7"), x + 1, y + 2, 3, 1)
 	return _tex(im)
 
-## Two floors of parking with a ramp.
-static func _deck() -> Texture2D:
-	var im := _new(72, 32)
-	var lot := _parking().get_image()
-	im.blit_rect(lot, Rect2i(0, 0, 72, 22), Vector2i(0, 0))
-	_r(im, INK, 0, 21, 72, 11)
-	_r(im, Color("a9afc8"), 0, 21, 72, 2)
-	for x in range(2, 70, 10):
-		_r(im, Color("3b4164"), x, 24, 8, 7)
-		_r(im, Color(["e8413a", "2b6fdb", "f2b71f", "ffffff"][x / 10 % 4]), x + 2, 27, 4, 3)
+## Parking with covered floors below the open one.
+static func _deck(floors: int) -> Texture2D:
+	var im := _new(72, 22 + floors * 10)
+	im.blit_rect(_parking().get_image(), Rect2i(0, 0, 72, 22), Vector2i.ZERO)
+	for f in floors:
+		var y := 21 + f * 10
+		_r(im, INK, 0, y, 72, 11)
+		_r(im, Color("a9afc8"), 0, y, 72, 2)
+		for x in range(2, 70, 10):
+			_r(im, Color("3b4164"), x, y + 3, 8, 7)
+			_r(im, Color(["e8413a", "2b6fdb", "f2b71f", "ffffff"][(x / 10 + f) % 4]), x + 2, y + 6, 4, 3)
+	return _tex(im)
+
+## A long roof with buses pulled up in front.
+static func _terminal() -> Texture2D:
+	var im := _new(72, 36)
+	_r(im, Color("6d7391"), 0, 14, 72, 22)
+	_r(im, INK, 2, 4, 68, 14)
+	_r(im, Color("2b8f88"), 3, 9, 66, 8)
+	_r(im, Color.WHITE, 1, 2, 70, 4)
+	for x in range(6, 66, 9):
+		_r(im, Color("ffd76a"), x, 11, 5, 4)
+	for k in 3:
+		var x := 4 + k * 23
+		_r(im, INK, x, 22, 19, 10)
+		_r(im, Color(["f2b71f", "e8413a", "2b6fdb"][k]), x + 1, 23, 17, 7)
+		_r(im, Color("bfe6f7"), x + 2, 24, 15, 2)
+		_r(im, Color("50557a"), x + 3, 31, 3, 2)
+		_r(im, Color("50557a"), x + 13, 31, 3, 2)
 	return _tex(im)
 
 static func _works() -> Texture2D:

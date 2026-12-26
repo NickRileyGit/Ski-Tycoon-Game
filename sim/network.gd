@@ -5,6 +5,7 @@ extends RefCounted
 const NO_RUN := "No open run starts at the top"
 
 var resort: WeakRef
+var _shape := []      ## the runs and lifts the maps below were worked out for
 var from_lift := {}   ## lift id -> [{run, idx}]       runs you can ski from its top
 var exits := {}       ## run id  -> [{lift, idx}]      lifts you can reach from it
 var links := {}       ## run id  -> [{run, at, idx}]   leave at `at`, join the other run at `idx`
@@ -19,15 +20,27 @@ func _init(r: Resort) -> void:
 
 func rebuild() -> void:
 	var r: Resort = resort.get_ref()
-	from_lift = {}
-	exits = {}
-	links = {}
 	shut = {}
 	problems = {}
 	for p in r.projects:
 		if p.started:
 			for i: Dictionary in closed_by(p):
 				shut[i.id] = p.item.name
+	var shape := (r.runs + r.lifts).map(func(i: Dictionary) -> int: return i.id)
+	if shape != _shape:
+		_join(r)
+		_shape = shape
+	_open(r)
+
+## Call after loading, when the same numbers can mean different runs.
+func forget() -> void:
+	_shape = []
+
+## Works out what touches what. Slow at a big resort, so it only runs when something is built or removed.
+func _join(r: Resort) -> void:
+	from_lift = {}
+	exits = {}
+	links = {}
 	for run in r.runs:
 		exits[run.id] = []
 		links[run.id] = []
@@ -50,7 +63,6 @@ func rebuild() -> void:
 			i = near(b.path, a.path[-1])
 			if i >= 0 and i < b.path.size() - 8:
 				links[a.id].append({"run": b.id, "at": a.path.size() - 1, "idx": i})
-	_open(r)
 
 static func near(path: PackedVector2Array, p: Vector2) -> int:
 	var best := Balance.JOIN

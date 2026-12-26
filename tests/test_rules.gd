@@ -26,6 +26,7 @@ func _init() -> void:
 	test_circles(land)
 	test_way_in(land)
 	test_upgrades(land)
+	test_growth()
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
 
@@ -210,6 +211,13 @@ func test_old_save(land: Object) -> void:
 	var again := Resort.new(land, 2)
 	again.restore(bytes_to_var(var_to_bytes(r.save())))
 	check(again.snowmakers.size() == r.snowmakers.size(), "but only once")
+	f = FileAccess.open("res://tests/version_4.save", FileAccess.READ)
+	r = Resort.new(land, 1)
+	check(r.restore(f.get_var()) and r.projects.size() == 1, "a save from the fourth release loads")
+	Autopilot.run_days(r, 40)
+	check(r.lifts.any(func(l: Dictionary) -> bool: return l.kind == "quad"), "and its upgrade finishes")
+	r = again
+	check(r.market >= Balance.MARKET, "the pool of skiers starts to grow")
 	Autopilot.run_days(r, Balance.YEAR)
 	check(not r.over and r.last_season.days_open > 100, "and it plays through the next winter")
 
@@ -332,9 +340,63 @@ func test_upgrades(land: Object) -> void:
 		Autopilot.run_days(r, 50)
 		check(tow.kind == "double" and r.upgrade(tow) == "", "and then a quad")
 	Autopilot.run_days(r, 50)
-	check(tow.kind == "quad" and tow.name == "Quad chair 1" and r.plan_upgrade(tow).is_empty(), "which is as far as it goes")
+	check(tow.kind == "quad" and tow.name == "Quad chair 1" and r.upgrade(tow) == "", "and then a fast six")
 	check(chalet.level == 2 and lot.level == 1, "everything finishes")
 	Autopilot.run_days(r, 60)
+	check(tow.kind == "six" and r.plan_upgrade(tow).is_empty(), "which is as far as it goes")
 	while not r.today.open:
 		r.next_day()
 	check(r.today.limits.parking == 390 and r.today.limits.food == 748, "and there is room for more skiers")
+
+## Clones one lift, its runs, a lodge and parking many times over, on ground that is the same everywhere.
+func big_resort(lifts: int, runs_each: int) -> Resort:
+	var r := Resort.new(FakeTerrain.new(), 4)
+	for i in lifts:
+		var x := i * 900.0
+		var id := i * 100 + 1
+		r.lifts.append({"id": id, "type": "lift", "kind": "quad", "name": "L%d" % i, "bottom": Vector2(x, 900), "top": Vector2(x, 540),
+			"tiles": [], "length_ft": 3600, "drop_ft": 900, "enabled": true, "speed": "normal", "paid": 0})
+		for k in runs_each:
+			var out := Vector2(30.0 * (k - runs_each / 2.0), 0)
+			var path := RunShape.even(PackedVector2Array([Vector2(x, 540), Vector2(x, 700) + out, Vector2(x, 900)]), 4.0)
+			r.runs.append({"id": id + 1 + k, "type": "run", "name": "R", "path": path, "tiles": [], "rating": ["green", "blue", "black"][k % 3], "steepest": 0.3,
+				"length_ft": int(RunShape.length(path) * 10), "drop_ft": 900, "depth": 40.0, "mean": 40.0, "sections": Resort._sections(path, 40.0),
+				"surface": 0.7, "enabled": true, "care": "extra"})
+		r.buildings.append({"id": id + 50, "type": "building", "kind": "chalet", "level": 2, "name": "Lodge", "tiles": [], "at": Vector2(x + 20, 900),
+			"prices": {"food": 14, "drink": 5}, "paid": 0})
+		r.buildings.append({"id": id + 51, "type": "building", "kind": "parking", "level": 3, "name": "Bus", "tiles": [], "at": Vector2(x, 960), "fee": 0, "paid": 0})
+	r.day = 225
+	r.winter_on = true
+	r.refresh()
+	return r
+
+func test_growth() -> void:
+	var small := big_resort(1, 6)
+	var large := big_resort(20, 6)
+	check(large.market_target() > small.market_target() * 10.0, "a bigger resort can draw far more people")
+	check(big_resort(60, 6).market_target() > large.market_target() * 2.5, "with no ceiling")
+	for i in 300:
+		large.snowmakers.append({"id": 90_000 + i, "type": "snowmaker", "name": "S", "at": Vector2((i % 20) * 900.0, 560.0 + 20.0 * (i / 20)),
+			"tiles": [], "target": "most", "made": 0.0, "cost": 0, "why": "", "paid": 0})
+	large.next_day()
+	var was := large.market
+	var t := Time.get_ticks_msec()
+	for i in 10:
+		large.next_day()
+	print("a day at a 20-lift, 120-run, 300-snowmaker resort takes %d ms to work out" % ((Time.get_ticks_msec() - t) / 10))
+	check(large.market > was and large.market < large.market_target(), "word spreads day by day")
+	large.market = large.market_target()
+	var sum := 0
+	var most := 0
+	var happy := 0.0
+	var net := 0
+	for i in 28:
+		large.ticket = large.today.fair
+		large.next_day()
+		sum += large.last_day.visitors
+		most = maxi(most, large.last_day.visitors)
+		happy += large.last_day.happy / 28.0
+		net += large.last_day.net
+	print("20 lifts and 120 runs: comfortable with %d, average %d, best day %d, happiness %d, profit a day %d, %s" % [SkiDay.capacity(large).total, sum / 28, most, happy, net / 28, large.size_name()])
+	check(sum / 28 > 3500 and sum / 28 < 12000, "a Copper-sized resort gets Copper-sized crowds")
+	check(happy > 60.0, "and they enjoy it")
