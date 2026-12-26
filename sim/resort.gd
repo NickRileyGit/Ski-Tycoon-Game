@@ -45,6 +45,7 @@ var seasons: Array[Dictionary] = []
 var history: Array[Dictionary] = []  ## one short line per ski day, for the charts
 var net: Network
 var _by_id := {}
+var _surveys := {}
 var _cover := {}                     ## snowmaker id -> covered_by, until runs change
 var _cover_for := []
 
@@ -104,11 +105,27 @@ func can_buy(plot: Vector2i) -> String:
 			return ""
 	return "Only land next to yours is for sale."
 
+func survey(plot: Vector2i) -> Dictionary:
+	if not _surveys.has(plot):
+		_surveys[plot] = Land.survey(terrain, plot)
+	return _surveys[plot]
+
+func land_price(plot: Vector2i) -> int:
+	var s := survey(plot)
+	return int(roundf(s.ground * s.height * land_demand() / 1000.0) * 1000)
+
+## How much more owners ask because of how big and profitable the resort is. 1 for a newcomer.
+func land_demand() -> float:
+	var best := 0
+	for s: Dictionary in seasons.slice(-Balance.LAND_WINTERS):
+		best = maxi(best, s.get("profit", 0))
+	return 1.0 + Balance.LAND_PER_PLOT * plots.size() + Balance.LAND_PROFIT * best / float(Balance.LAND_BASE)
+
 func buy_plot(plot: Vector2i) -> String:
 	var why := can_buy(plot)
 	if why:
 		return why
-	var price: int = Land.survey(terrain, plot).price
+	var price := land_price(plot)
 	if price > cash:
 		return "You are %s coins short." % coins(price - cash)
 	cash -= price

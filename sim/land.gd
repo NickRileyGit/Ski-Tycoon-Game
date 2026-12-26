@@ -35,7 +35,7 @@ static func slope(terrain: Object, p: Vector2) -> float:
 	var dy: float = terrain.height_at(p + Vector2(0, 4)) - terrain.height_at(p - Vector2(0, 4))
 	return Balance.SLOPE_SCALE * Vector2(dx, dy).length() / 8.0
 
-## What the land is like, and what that makes it cost.
+## What the land is like and what the ground alone is worth. Resort.land_price adds height and demand.
 static func survey(terrain: Object, plot: Vector2i) -> Dictionary:
 	var r := rect(plot)
 	var kinds := {"green": 0, "blue": 0, "black": 0}
@@ -65,13 +65,11 @@ static func survey(terrain: Object, plot: Vector2i) -> Dictionary:
 	var drop := (hi - lo) * Balance.SLOPE_SCALE * Balance.FT_PER_PX
 	var drop_score := clampf(drop / 700.0, 0.2, 1.4)
 	var rocky: float = boulders / float(COLS * ROWS)
-	var snow := 1.0 + 0.08 * (BANDS - 1 - plot.y)
-	var access := 1.0 if plot.y == BANDS - 1 else 0.9
-	var price := Balance.LAND_BASE * (0.35 + 0.4 * terrain_score + 0.35 * drop_score) * snow * access
+	var price := Balance.LAND_BASE * (0.35 + 0.4 * terrain_score + 0.35 * drop_score)
 	price *= 1.0 - clampf(rocky * 4.0, 0.0, 0.45)
 	return {
-		"price": int(roundf(price / 1000.0) * 1000), "drop_ft": int(drop), "gentle": gentle, "steady": steady,
-		"steep": steep, "boulders": boulders, "rocky": rocky, "snow": snow, "road": plot.y == BANDS - 1,
+		"ground": int(roundf(price / 1000.0) * 1000), "drop_ft": int(drop), "gentle": gentle, "steady": steady,
+		"steep": steep, "boulders": boulders, "rocky": rocky, "height": Balance.LAND_HEIGHT[plot.y],
 	}
 
 static func rating(s: float) -> String:

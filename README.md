@@ -14,7 +14,7 @@ After pulling an update with Godot open, choose **Project > Reload Current Proje
 
 ## Playing
 
-1. Tap a plot by the valley road and buy it. Rocky land is cheaper, but boulders cost money to clear.
+1. Tap a plot by the valley road and buy it. Rocky land is cheaper, but boulders cost money to clear. Land costs more higher up, and all land costs more as your resort grows and earns.
 2. Build a rope tow, a run back down to its bottom, a chalet and parking. The hint at the top says what's next.
 3. Skip to opening day, set the ticket price, and watch the season. Space pauses.
 4. In spring you get a report. Spend the profit on a chairlift, more runs or the land next door.

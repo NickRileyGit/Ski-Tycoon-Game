@@ -29,6 +29,11 @@ const CANCEL_REFUND := 0.5   ## once work has started
 const BROKE_DAYS := 60       ## ski days in debt before the bank closes the resort
 
 const LAND_BASE := 215_000
+const LAND_HEIGHT := [2.3, 1.8, 1.4, 1.0]   ## price by band, from the summit down to the valley road
+## Owners ask more as you grow, so the next plot always takes a bite out of your savings.
+const LAND_PER_PLOT := 0.1   ## for each plot you own
+const LAND_PROFIT := 0.2     ## of a good winter's profit, for an ordinary valley plot
+const LAND_WINTERS := 3      ## the best of this many past winters counts, so one bad year won't make land cheap
 const TREE_COST := 200       ## per tile
 const BOULDER_COST := 1_800  ## per tile
 const GRADE_COST := 250      ## per tile

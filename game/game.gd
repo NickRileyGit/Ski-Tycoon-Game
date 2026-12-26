@@ -553,7 +553,7 @@ func show_plot(plot: Vector2i) -> void:
 		return
 	world.picked = {"plot": plot}
 	world.redraw()
-	var s := world.survey(plot)
+	var s := resort.survey(plot)
 	var mine := resort.plots.has(plot)
 	var rows := [["Boulders", "Lots" if s.rocky > 0.08 else "Some" if s.rocky > 0.03 else "Few", Look.BAD if s.rocky > 0.08 else Look.INK],
 		["Top to bottom", "%s ft" % Resort.coins(s.drop_ft)], ["Best for", _best_for(s)]]
@@ -570,9 +570,17 @@ func show_plot(plot: Vector2i) -> void:
 			show_plot(plot), why != ""])
 	else:
 		var why := resort.can_buy(plot)
-		if not why and s.price > resort.cash:
-			why = "You are %s coins short." % Resort.coins(s.price - resort.cash)
-		rows.append(["Price", "%s coins" % Resort.coins(s.price)])
+		var price := resort.land_price(plot)
+		if not why and price > resort.cash:
+			why = "You are %s coins short." % Resort.coins(price - resort.cash)
+		rows.append(["The ground itself", Resort.coins(s.ground)])
+		if s.height > 1.0:
+			rows.append(["Higher up the mountain", "x %.1f" % s.height])
+		if resort.land_demand() > 1.0:
+			rows.append(["Your resort's success", "x %.2f" % resort.land_demand()])
+		rows.append(["Price", "%s coins" % Resort.coins(price)])
+		if resort.land_demand() > 1.0:
+			rows.append("Owners ask more as you buy more land and earn more in winter.")
 		if s.rocky > 0.03:
 			rows.append("Boulders make land cheaper, but clearing them costs %s a tile." % Resort.coins(Balance.BOULDER_COST))
 		if why:
