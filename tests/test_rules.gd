@@ -21,6 +21,8 @@ func _init() -> void:
 	test_drawn_runs(land)
 	test_prices(land)
 	test_old_save(land)
+	test_wet_bulb()
+	test_snowmaking(land)
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
 
@@ -172,7 +174,7 @@ func test_prices(land: Object) -> void:
 		var w := opened(land)
 		Autopilot.run_days(w, 40)
 		w.adjust(w.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "chalet")[0], "food", food)
-		Autopilot.run_days(w, Balance.SEASON_END + 1 - 40)
+		Autopilot.run_days(w, Balance.LATEST_CLOSE + 1 - 40)
 		worth[food] = w.last_season.profit
 	print("winter profit by food price: ", worth)
 	check(worth[14] > worth[7] and worth[14] > worth[24], "fair food prices beat silly ones")
@@ -183,3 +185,57 @@ func test_old_save(land: Object) -> void:
 	check(r.restore(f.get_var()), "a save from the first release loads")
 	Autopilot.run_days(r, 200)
 	check(not r.over and r.season.days_open > 0, "and keeps playing")
+	f = FileAccess.open("res://tests/version_2.save", FileAccess.READ)
+	r = Resort.new(land, 1)
+	check(r.restore(f.get_var()), "a save from the second release loads")
+	check(r.in_season() and r.today.open, "in the middle of the same winter")
+	check(r.season.first_day != "", "knowing when that winter opened")
+	Autopilot.run_days(r, 30)
+	check(r.in_season() and Autopilot.add_snowmakers(r, 1) == "", "snowmakers can be added to it")
+	Autopilot.run_days(r, Balance.YEAR)
+	check(not r.over and r.last_season.days_open > 100, "and it plays through the next winter")
+
+## Published examples: 32 F at 25% is 24 F wet bulb, 35.6 F at 30% is 27 F, and 32 F at 90% is too warm.
+func test_wet_bulb() -> void:
+	check(absf(Weather.wet_bulb(32.0, 25.0) - 24.0) < 1.0, "wet bulb of freezing dry air")
+	check(absf(Weather.wet_bulb(35.6, 30.0) - 27.0) < 1.0, "wet bulb of mild dry air")
+	check(Resort.snow_output(Weather.wet_bulb(35.6, 30.0)) > 0.0, "snow can be made just above freezing in dry air")
+	check(Resort.snow_output(Weather.wet_bulb(32.0, 90.0)) == 0.0, "but not at freezing in damp air")
+	check(Resort.snow_output(15.0) == 1.0 and Resort.snow_output(24.0) < 0.5, "colder nights make more")
+
+func test_snowmaking(land: Object) -> void:
+	var none := Resort.new(land, 2)
+	none.buy_plot(Vector2i(3, 3))
+	check(not none.plan_snowmaker(Vector2(1100, 1300)).ok, "a snowmaker needs a run")
+	var opens := {}
+	var closes := {}
+	var skied := {}
+	for guns: int in [0, 2, 4]:
+		opens[guns] = 0
+		closes[guns] = 0
+		skied[guns] = 0
+		for s in range(1, 13):
+			var r := opened(land, s)
+			r.cash += 1_000_000
+			check(Autopilot.add_snowmakers(r, guns) == "", "snowmakers fit beside the runs")
+			for m: Dictionary in r.all_of("snowmaker"):
+				r.adjust(m, "target", "most")
+			var warm := 0
+			while r.last_season.is_empty():
+				if r.day >= Balance.YEAR:
+					check(false, "every winter ends")
+					break
+				if r.in_season() and r.season.days_open == 0 and r.today.open:
+					opens[guns] += r.day_of_year() / 12.0
+				Autopilot.run_days(r, 1)
+				for m in r.snowmakers:
+					warm += int(m.made > 0.0 and r.wet_bulb_at(m.at, r.weather.today()) > 28.0)
+			check(warm == 0, "nothing is made above 28 F wet bulb")
+			closes[guns] += r.day_of_year() / 12.0
+			skied[guns] += r.last_season.days_open / 12.0
+			if guns:
+				check(r.last_season.costs.snowmaking > 0, "snowmaking costs money")
+	for guns: int in opens:
+		print("%d snowmakers: opens %s, closes %s, %d days open" % [guns, none.date_text(roundi(opens[guns])), none.date_text(roundi(closes[guns])), skied[guns]])
+	check(opens[4] < opens[0] - 7.0, "snowmakers open the season earlier")
+	check(closes[4] > closes[0] + 7.0, "and keep it going later")

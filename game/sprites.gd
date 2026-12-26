@@ -9,7 +9,10 @@ const OUTFITS := [
 	["2f3a66", "4fd3e8", "e2453d", "a22b30", "e9eef8"], ["22a08f", "ffd23f", "e86fa8", "ad4279", "3b3f66"],
 	["ffb02e", "4fd3e8", "7a4fd0", "533294", "26304f"], ["3a3d52", "ff5a4f", "35b35a", "1f7d3e", "8a5a34"]]
 
+const BOARDS := ["ffb02e", "e8413a", "35b35a", "7a4fd0", "2b6fdb", "ff5a4f"]
 static var skiers: Array[Texture2D] = []
+static var boarders: Array[Texture2D] = []  ## two for each outfit: carving left, carving right
+static var snowmaker: Texture2D
 static var chairs: Array[Texture2D] = []   ## 0 empty, 1 one rider, 2 two riders
 static var chalet: Texture2D
 static var hut: Texture2D
@@ -31,6 +34,7 @@ static func load_all() -> void:
 		_r(im, INK, 0, 7, 3, 1)
 		_r(im, INK, 4, 7, 3, 1)
 		skiers.append(_tex(im))
+		boarders.append_array(_boarder(p, Color(BOARDS[boarders.size() / 2])))
 	for n in 3:
 		var im := _new(11, 11)
 		var c := INK if n else Color("50557a")
@@ -52,6 +56,39 @@ static func load_all() -> void:
 	tow_shed = _hut(12, 9, Color("2b8f88"))
 	parking = _parking()
 	works = _works()
+	snowmaker = _snowmaker()
+
+## Sideways on, arms out, on one tilted board.
+static func _boarder(p: Array, board: Color) -> Array[Texture2D]:
+	var out: Array[Texture2D] = []
+	var im := _new(9, 9)
+	var rows := ["..HHH..", ".HHHHH.", ".HGGGH.", "J.JJJ.J", ".JJJJJ.", "..JJj..", ".PP.PP."]
+	for y in rows.size():
+		for x in 7:
+			var i := "HGJjP".find(rows[y][x])
+			if i >= 0:
+				im.set_pixel(x + 1, y, Color(p[i]))
+	_r(im, INK, 0, 7, 5, 1)
+	_r(im, INK, 4, 8, 5, 1)
+	_r(im, board, 1, 7, 3, 1)
+	_r(im, board, 5, 8, 3, 1)
+	for k in 2:
+		out.append(_tex(im))
+		im = im.duplicate()
+		im.flip_x()
+	return out
+
+## A fan gun on a stand, pointing left.
+static func _snowmaker() -> Texture2D:
+	var im := _new(12, 13)
+	_r(im, Color("8fabd4"), 2, 12, 9, 1)
+	_r(im, INK, 6, 7, 2, 5)
+	_r(im, INK, 3, 11, 8, 1)
+	_r(im, INK, 0, 1, 11, 7)
+	_r(im, Color("ffb02e"), 2, 2, 8, 5)
+	_r(im, Color("ffd76a"), 2, 2, 8, 1)
+	_r(im, Color("d9e6f7"), 1, 2, 1, 5)
+	return _tex(im)
 
 static func _chalet() -> Texture2D:
 	var w := 38

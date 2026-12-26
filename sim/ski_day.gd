@@ -99,7 +99,8 @@ static func no_income() -> Dictionary:
 ## Owed every day of the year, open or not.
 static func standing_costs(r: Resort) -> Dictionary:
 	var built := r.runs.size() + r.lifts.size() > 0
-	return {"land": r.plots.size() * Balance.LAND_DAILY, "office": Balance.OFFICE_DAILY if built and r.in_season() else 0}
+	return {"land": r.plots.size() * Balance.LAND_DAILY, "office": Balance.OFFICE_DAILY if built and r.in_season() else 0,
+		"snowmaking": r.snowmakers.reduce(func(n: int, m: Dictionary) -> int: return n + m.cost, 0)}
 
 static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 	var c := standing_costs(r)
@@ -231,8 +232,9 @@ static func _why_closed(r: Resort) -> String:
 
 static func season_curve(r: Resort) -> float:
 	var t := r.day_of_year()
-	var pts := [[167, 0.5], [190, 0.75], [215, 1.0], [270, 1.0], [295, 0.8], [318, 0.4]]
-	var s := 0.5
+	# Few resorts are open in October, so the ones that are draw a crowd.
+	var pts := [[136, 0.75], [160, 0.7], [167, 0.5], [190, 0.75], [215, 1.0], [270, 1.0], [295, 0.8], [318, 0.4], [340, 0.25], [357, 0.15]]
+	var s := 0.75
 	for i in pts.size() - 1:
 		if t >= pts[i][0]:
 			s = lerpf(pts[i][1], pts[i + 1][1], clampf((t - pts[i][0]) / float(pts[i + 1][0] - pts[i][0]), 0.0, 1.0))

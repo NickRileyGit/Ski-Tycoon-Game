@@ -36,6 +36,14 @@ func rebuild() -> void:
 	skiers = skiers.filter(func(s: Dictionary) -> bool:
 		return (s.on != "run" or resort.find(s.id)) and (s.on == "run" or keep.has(s.id)))
 
+## Sends everyone home at once.
+func clear() -> void:
+	skiers.clear()
+	for id: int in slots:
+		lines[id].clear()
+		for s: Dictionary in slots[id]:
+			s.riders = []
+
 func target(day_part: float) -> int:
 	if not resort.in_season() or not resort.today.get("open", false):
 		return 0
@@ -71,7 +79,7 @@ func _welcome() -> void:
 		return
 	var r := randf()
 	var level := "beginner" if r < 0.3 else "intermediate" if r < 0.8 else "expert"
-	var s := {"look": randi() % 6, "level": level, "on": "line", "id": id, "i": 0.0, "wob": randf() * TAU, "pace": randf_range(0.8, 1.2)}
+	var s := {"look": randi() % 6, "board": randf() < 0.35, "level": level, "on": "line", "id": id, "i": 0.0, "wob": randf() * TAU, "pace": randf_range(0.8, 1.2)}
 	skiers.append(s)
 	lines[id].append(s)
 

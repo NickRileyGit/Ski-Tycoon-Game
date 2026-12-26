@@ -8,7 +8,7 @@ signal ratings_toggled(on: bool)
 signal card_closed
 signal tool_hovered(tool: String)   ## empty when the pointer leaves
 
-const TOOLS := [["land", "Land"], ["run", "Run"], ["tow", "Rope tow"], ["double", "Chairlift"], ["chalet", "Chalet"], ["parking", "Parking"]]
+const TOOLS := [["land", "Land"], ["run", "Run"], ["tow", "Rope tow"], ["double", "Chairlift"], ["chalet", "Chalet"], ["parking", "Parking"], ["snowmaker", "Snowmaker"]]
 
 var root := Control.new()
 var money := Button.new()
@@ -18,6 +18,7 @@ var guests := Button.new()
 var hint := Label.new()
 var hint_box := PanelContainer.new()
 var skip := Button.new()
+var finish := Button.new()              ## ends a spring season early
 var ticket := Button.new()
 var menu := Button.new()
 var ratings := Button.new()
@@ -69,7 +70,7 @@ func _build_top() -> void:
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(gap)
 	var group := ButtonGroup.new()
-	for s: Array in [[0, "Pause"], [1, "1x"], [2, "2x"], [4, "4x"]]:
+	for s: Array in [[0, "Pause"], [1, "1x"], [2, "2x"], [4, "4x"], [8, "8x"]]:
 		var b := button(s[1], func() -> void: speed_picked.emit(s[0]))
 		b.toggle_mode = true
 		b.button_group = group
@@ -82,6 +83,9 @@ func _build_top() -> void:
 	hint_box.add_child(hint_row)
 	hint_row.add_child(hint)
 	hint_row.add_child(skip)
+	hint_row.add_child(finish)
+	finish.focus_mode = Control.FOCUS_NONE
+	finish.text = "Close for summer"
 	skip.focus_mode = Control.FOCUS_NONE
 	skip.text = "Skip to opening day"
 	root.add_child(hint_box)

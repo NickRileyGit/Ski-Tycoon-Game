@@ -66,6 +66,24 @@ static func place(r: Resort, kind: String, near: Vector2) -> String:
 			why = p.why
 	return why
 
+## Puts n snowmakers along the first runs, one run after another.
+static func add_snowmakers(r: Resort, n: int) -> String:
+	var runs := r.all_of("run")
+	runs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
+	for i in n:
+		var run: Dictionary = runs[i % runs.size()]
+		var why := "no room"
+		for part: float in [0.3, 0.6, 0.15, 0.8, 0.45]:
+			var k := int(run.path.size() * part)
+			var side: Vector2 = (run.path[k + 1] - run.path[k]).orthogonal().normalized() * 9.0
+			for s: float in [1.0, -1.0]:
+				var p := r.plan_snowmaker(run.path[k] + side * s)
+				if why and p.ok and p.run == run:
+					why = r.build(p)
+		if why:
+			return why
+	return ""
+
 static func run_days(r: Resort, n: int) -> void:
 	for i in n:
 		if r.over:

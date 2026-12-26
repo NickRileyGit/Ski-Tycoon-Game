@@ -9,8 +9,14 @@ const SLOPE_SCALE := 0.37    ## heights are exaggerated for looks; this undoes i
 
 # --- Calendar (day 0 is June 1) ---
 const YEAR := 365
-const SEASON_START := 167    ## Nov 15
-const SEASON_END := 318      ## Apr 15, the last ski day
+const SNOW_START := 122      ## Oct 1, when snow can start to stay on the ground
+const EARLIEST_OPEN := 136   ## Oct 15, if there is enough snow
+const SEASON_START := 167    ## Nov 15, when winter starts with or without snow
+const SEASON_END := 318      ## Apr 15. After this the resort stays open as long as the snow lasts
+const LATEST_CLOSE := 357    ## May 24
+const MELT := 0.09            ## inches a day for each degree over 33 F in midwinter
+const SPRING_MELT := 0.30     ## the same by May 1, when the sun is high
+const IDLE_DAYS := 3         ## closed days in a row that end a spring season
 const SKI_DAY_SECONDS := 15.0
 const SUMMER_DAY_SECONDS := 1.5
 
@@ -37,6 +43,14 @@ const BUILDINGS := {
 	"chalet": {"name": "Chalet", "cost": 90_000, "size": Vector2i(5, 3), "days": 20, "daily": 420, "seats": 60},
 	"parking": {"name": "Parking lot", "cost": 20_000, "size": Vector2i(9, 3), "days": 5, "daily": 60, "skiers": 150},
 }
+## A fan gun. Wet bulb is the temperature that counts: air that is dry can be warmer and still work.
+## Real machines start at about 28 F wet bulb and make the most at about 15 F and below.
+const SNOWMAKER := {"name": "Snowmaker", "cost": 28_000, "days": 3, "nightly": 260,
+	"warmest": 28.0, "best": 15.0, "least": 0.15, "feet": 24_000.0}   ## feet: cubic feet of snow on the best night
+const SNOW_TARGETS := {"off": {"name": "Off", "depth": 0.0}, "thin": {"name": "18 in", "depth": 18.0},
+	"deep": {"name": "36 in", "depth": 36.0}, "most": {"name": "60 in", "depth": 60.0}}
+const SNOWMAKER_REACH := 40.0  ## px from a run
+
 const LAND_DAILY := 60       ## tax per plot, all year
 const OFFICE_DAILY := 260    ## insurance and bookkeeping, once something is built
 const ROADSIDE_SKIERS := 40  ## who can park along the road with no lot

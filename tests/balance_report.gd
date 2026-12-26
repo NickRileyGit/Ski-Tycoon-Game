@@ -13,7 +13,7 @@ func _init() -> void:
 			var r := Resort.new(t, seed_value)
 			var why := Autopilot.open_first_hill(r, plot, "tow", second)
 			var left := r.cash
-			Autopilot.run_days(r, Balance.SEASON_END + 1)
+			Autopilot.run_days(r, Balance.LATEST_CLOSE + 1)
 			tell("plot %d %s %s left %d" % [plot.x, "2 runs" if second else "1 run", why, left], r)
 			# Second summer: a chairlift, a run under it, and more parking.
 			var chair := Autopilot.best_lift(r, plot, "double")
@@ -30,5 +30,5 @@ func _init() -> void:
 
 func tell(head: String, r: Resort) -> void:
 	var l := r.last_season
-	print("%s | %s open %d skiers %d best %d away %d happy %d worst %s | profit %d cash %d%s" % [head, l.winter, l.days_open,
+	print("%s | %s open %d skiers %d best %d away %d happy %d worst %s | profit %d cash %d%s" % [head, l.winter + " " + l.first_day + "-" + l.final_day, l.days_open,
 		l.visitors, l.best_day, l.turned_away, l.happy, l.worst, l.profit, r.cash, " BROKE" if r.over else ""])
