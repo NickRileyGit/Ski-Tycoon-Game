@@ -1,0 +1,75 @@
+class_name Autopilot
+extends RefCounted
+## Plays the game by the same rules a person has, so tests can check a whole season.
+
+static func open_first_hill(r: Resort, plot: Vector2i, kind := "tow", second_run := true) -> String:
+	var why := r.buy_plot(plot)
+	if why:
+		return "plot: " + why
+	var lift := best_lift(r, plot, kind)
+	if lift.is_empty():
+		return "lift: no spot"
+	why = r.build(lift)
+	if why:
+		return "lift: " + why
+	var a: Vector2 = lift.item.bottom
+	var b: Vector2 = lift.item.top
+	why = r.build(r.plan_run(b, a, "gentle"))
+	if why:
+		return "run: " + why
+	why = place(r, "chalet", a)
+	if why:
+		return "chalet: " + why
+	why = place(r, "parking", a)
+	if why:
+		return "parking: " + why
+	if second_run:
+		why = "no second run"
+		for reach: float in [45.0, 60.0, 30.0]:
+			for s: float in [1.0, -1.0]:
+				var side := (a - b).orthogonal().normalized() * reach * s
+				var upper := r.plan_run(b, b.lerp(a, 0.55) + side, "steep")
+				if not upper.ok:
+					continue
+				var lower := r.plan_run(upper.item.path[-1], a, "steady")
+				if lower.ok and lower.cost + upper.cost <= r.cash:
+					r.build(upper)
+					return r.build(lower)
+				why = lower.why
+	return why
+
+static func best_lift(r: Resort, plot: Vector2i, kind: String) -> Dictionary:
+	var box := Rect2(Land.rect(plot).position * 8, Land.rect(plot).size * 8).grow(-24)
+	var best := {}
+	var score := 0.0
+	for i in range(0, int(box.size.x), 40):
+		for j in range(80, int(box.size.y), 40):
+			for lean: float in [-0.4, 0.0, 0.4]:
+				for long: float in [90.0, 145.0, 260.0]:
+					var a := box.position + Vector2(i, j)
+					var b := a + Vector2(lean, -1).normalized() * long
+					if not box.has_point(b):
+						continue
+					var p := r.plan_lift(kind, a, b)
+					if p.has("item") and p.item.drop_ft > score and (p.ok or p.cost < r.cash):
+						score = p.item.drop_ft
+						best = p
+	return best
+
+static func place(r: Resort, kind: String, near: Vector2) -> String:
+	var why := "no room"
+	for ring in range(3, 22, 2):
+		for k in 16:
+			var p := r.plan_building(kind, near + Vector2.from_angle(k * TAU / 16.0) * ring * 8.0)
+			if p.ok and p.closes.is_empty():
+				return r.build(p)
+			why = p.why
+	return why
+
+static func run_days(r: Resort, n: int) -> void:
+	for i in n:
+		if r.over:
+			return
+		if r.today.get("open", false):
+			r.ticket = r.today.fair
+		r.next_day()

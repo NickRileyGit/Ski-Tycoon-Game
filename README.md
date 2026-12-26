@@ -10,6 +10,15 @@ Made with [Godot 4.8](https://godotengine.org/download) (the standard version, n
 3. Pick the unzipped folder, choose `project.godot`, and click **Import** again.
 4. Press the **Play** button at the top right (or Command+B).
 
+## Playing
+
+1. Tap a plot by the valley road and buy it. Rocky land is cheaper, but boulders cost money to clear.
+2. Build a rope tow, a run back down to its bottom, a chalet and parking. The hint at the top says what's next.
+3. Skip to opening day, set the ticket price, and watch the season. Space pauses.
+4. In spring you get a report. Spend the profit on a chairlift, more runs or the land next door.
+
+Tap any run, lift, building or number for details. The game saves by itself.
+
 ## Moving around
 
 | | Scroll | Zoom |
@@ -29,10 +38,19 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 - `mountain/slice_painter.gd` and `mountain/mountain_view.gd` draw it, one slice at a time, in the background.
 - `mountain/map_camera.gd` is scrolling and zooming.
 
+- `sim/` is the rules, with no drawing: land, building, weather, skiers, money and saving. `sim/balance.gd` holds every price and number to tune.
+- `game/` runs the clock, handles taps, and draws runs, lifts and skiers on the mountain.
+- `ui/` is the menus.
+
 One tile is 8 by 8 art pixels, about 80 feet. Row 0 is at the summit and row 186 at the valley floor. Columns run left (negative) and right with no limit.
 
 Check the mountain rules with:
 
     godot --headless --script res://mountain/tests/test_mountain.gd
 
-The font is Pixelify Sans, under the SIL Open Font License (`fonts/PIXELIFY_SANS_LICENSE.txt`).
+Check the game rules, or print how two years of money go on different plots:
+
+    godot --headless --script res://tests/test_rules.gd
+    godot --headless --script res://tests/balance_report.gd
+
+The menus use Jersey 10 (`ui/fonts/JERSEY10_LICENSE.txt`). The other font is Pixelify Sans, under the SIL Open Font License (`fonts/PIXELIFY_SANS_LICENSE.txt`).

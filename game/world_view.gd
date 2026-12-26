@@ -1,0 +1,372 @@
+class_name WorldView
+extends Node2D
+## Draws the resort on top of the mountain, in the mountain's own picture space.
+
+const DETAIL_ZOOM := 0.8
+const CABLE := 13.0
+
+var resort: Resort
+var crowd: Crowd
+var show_ratings := false
+var show_land := false
+var hover_plot := Vector2i(9999, 9999)
+var picked := {}          ## the thing or plot whose card is open
+var draft := {}           ## what a build tool is lining up: {pts, item, ok}
+var zoom := 1.0
+
+var _static := Node2D.new()
+var _moving := Node2D.new()
+var _paths := {}          ## item id -> {pic, hid}
+var _surveys := {}
+
+func setup(r: Resort, c: Crowd) -> void:
+	resort = r
+	crowd = c
+	Sprites.load_all()
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if not _static.get_parent():
+		add_child(_static)
+		add_child(_moving)
+		_static.draw.connect(_draw_static)
+		_moving.draw.connect(_draw_moving)
+	_paths = {}
+	redraw()
+
+func redraw() -> void:
+	_static.queue_redraw()
+
+func _process(_dt: float) -> void:
+	var cam := get_viewport().get_camera_2d()
+	if cam and absf(cam.zoom.x / zoom - 1.0) > 0.03:
+		zoom = cam.zoom.x
+		redraw()
+	_moving.queue_redraw()
+
+func survey(plot: Vector2i) -> Dictionary:
+	if not _surveys.has(plot):
+		_surveys[plot] = Land.survey(resort.terrain, plot)
+	return _surveys[plot]
+
+func path_of(item: Dictionary) -> Dictionary:
+	var key: int = item.get("id", -1)
+	if key >= 0 and _paths.has(key):
+		return _paths[key]
+	var pic := PackedVector2Array()
+	var hid := PackedByteArray()
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	var pts: PackedVector2Array = item.path
+	for i in pts.size():
+		var side := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).orthogonal().normalized() * Balance.RUN_HALF_WIDTH
+		pic.append(Terrain.to_picture(pts[i]))
+		left.append(Terrain.to_picture(pts[i] + side))
+		right.append(Terrain.to_picture(pts[i] - side))
+		hid.append(1 if Terrain.is_hidden(pts[i]) else 0)
+	var out := {"pic": pic, "hid": hid, "left": left, "right": right}
+	if key >= 0:
+		_paths[key] = out
+	return out
+
+# ---------------------------------------------------------------- things that rarely change
+
+func _draw_static() -> void:
+	if not resort:
+		return
+	var c := _static
+	if show_land:
+		_draw_land(c)
+	for run in resort.runs:
+		_draw_run(c, run, false)
+	for p in resort.projects:
+		if p.item.type == "run":
+			_draw_run(c, p.item, true)
+	if picked.has("item") and picked.item.type == "run":
+		_trace(c, path_of(picked.item), "pic", Color("ffd23f"), maxf(3.0, 3.0 / zoom))
+	var things := []
+	for l in resort.all_of("lift"):
+		things.append([l.bottom.y, "station", l, l.bottom])
+		things.append([l.top.y, "station", l, l.top])
+		var n := maxi(2, roundi(l.bottom.distance_to(l.top) / (85.0 if l.kind == "double" else 40.0)))
+		for i in range(1, n):
+			var p: Vector2 = l.bottom.lerp(l.top, i / float(n))
+			things.append([p.y, "tower", l, p])
+	for b in resort.all_of("building"):
+		things.append([b.at.y, "building", b, b.at])
+	things.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for l in resort.lifts:
+		_draw_cable(c, l)
+	for t: Array in things:
+		_draw_thing(c, t[1], t[2], t[3])
+	for p in resort.projects:
+		_draw_sign(c, p)
+	if zoom < DETAIL_ZOOM:
+		_draw_far(c)
+
+func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
+	var p := path_of(run)
+	var col: Color = Sprites.RATING[run.rating]
+	var shut := not building and resort.in_season() and not resort.net.is_open(run.id)
+	if not building:
+		_snow(c, run, p)
+	if show_ratings:
+		var tint := col
+		tint.a = 0.75
+		for i in range(1, p.pic.size()):
+			if not p.hid[i]:
+				var quad := PackedVector2Array([p.left[i - 1], p.right[i - 1], p.right[i], p.left[i]])
+				c.draw_line((quad[0] + quad[1]) / 2, (quad[2] + quad[3]) / 2, tint, 8.0)
+	if building:
+		col = Color("ff9d2e")
+	elif shut:
+		col = Color("d0402f")
+	for side: String in ["left", "right"]:
+		_trace(c, p, side, col, 1.0, 3 if building or shut else 0)
+
+## Fresh snow on a run, lit from the left like the mountain.
+func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
+	const TONES := [Color("ffffff"), Color("eef4fd"), Color("d6e4f7"), Color("b4cbec")]
+	var pts: PackedVector2Array = run.path
+	for i in range(1, pts.size()):
+		if p.hid[i]:
+			continue
+		var dx := (Terrain.height_at(pts[i] + Vector2(4, 0)) - Terrain.height_at(pts[i] - Vector2(4, 0))) / 8.0
+		var dark := clampi(roundi(0.4 - dx * 2.0), 0, 2)
+		var a: Vector2 = p.left[i - 1]
+		var b: Vector2 = p.right[i - 1]
+		var e: Vector2 = p.right[i]
+		var d: Vector2 = p.left[i]
+		c.draw_primitive(PackedVector2Array([a, b, e]), PackedColorArray([TONES[dark], TONES[dark], TONES[dark]]), PackedVector2Array())
+		c.draw_primitive(PackedVector2Array([a, e, d]), PackedColorArray([TONES[dark], TONES[dark], TONES[dark]]), PackedVector2Array())
+		for k in 3:
+			var spot := a.lerp(b, 0.12 + 0.76 * (hash(Vector2i(i, k)) % 100) / 100.0)
+			c.draw_rect(Rect2(spot.round(), Vector2.ONE), TONES[dark + 1])
+
+## Skiers wait in a winding line below the lift.
+func _line_spot(bottom: Vector2, i: int) -> Vector2:
+	var row := i / 9
+	var across := i % 9 if row % 2 == 0 else 8 - i % 9
+	return bottom + Vector2(-20.0 + across * 5.0, 5.0 + row * 7.0)
+
+## Follows a line over the ground, skipping parts behind a ridge. dash > 0 breaks it up.
+func _trace(c: Node2D, p: Dictionary, key: String, col: Color, width: float, dash := 0) -> void:
+	var pts: PackedVector2Array = p[key]
+	for i in range(1, pts.size()):
+		if p.hid[i] or (dash and (i / dash) % 2):
+			continue
+		c.draw_line(pts[i - 1], pts[i], col, width)
+
+func _draw_cable(c: Node2D, l: Dictionary) -> void:
+	var up := 5.0 if l.kind == "tow" else CABLE
+	var n := maxi(2, ceili(l.bottom.distance_to(l.top) / 12.0))
+	for side: float in ([0.0] if l.kind == "tow" else [-1.0, 1.0]):
+		var last := Vector2.INF
+		for i in n + 1:
+			var w: Vector2 = l.bottom.lerp(l.top, i / float(n))
+			var q := Terrain.to_picture(w, up) + _side(l) * side * 5.0
+			if last != Vector2.INF and not Terrain.is_hidden(w, up):
+				c.draw_line(last, q, Sprites.INK, 1.0)
+			last = q
+
+func _side(l: Dictionary) -> Vector2:
+	var d := (Terrain.to_picture(l.top) - Terrain.to_picture(l.bottom)).normalized()
+	return Vector2(-d.y, d.x * 0.7)
+
+func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void:
+	if Terrain.is_hidden(at, 8.0):
+		return
+	var q := Terrain.to_picture(at).round()
+	var made := item.has("id") and not resort.find(item.id).is_empty()
+	var col := Color.WHITE if made else Color(1, 1, 1, 0.55)
+	match what:
+		"station":
+			var t := Sprites.hut if item.kind == "double" else Sprites.tow_shed
+			c.draw_texture(t, q - Vector2(t.get_width() / 2, t.get_height() - 2), col)
+		"tower":
+			if not made:
+				return
+			if item.kind == "tow":
+				c.draw_rect(Rect2(q - Vector2(0, 6), Vector2(1, 6)), Sprites.INK)
+			else:
+				c.draw_rect(Rect2(q - Vector2(1, CABLE), Vector2(2, CABLE)), Sprites.INK)
+				var s := _side(item) * 6.0
+				c.draw_line(q - Vector2(0, CABLE) - s, q - Vector2(0, CABLE) + s, Sprites.INK, 2.0)
+		"building":
+			var t := Sprites.chalet if item.kind == "chalet" else Sprites.parking
+			var drop := t.get_height() - 8 if item.kind == "chalet" else t.get_height() / 2
+			c.draw_texture(t, q - Vector2(t.get_width() / 2, drop), col)
+
+func _draw_sign(c: Node2D, p: Dictionary) -> void:
+	var item: Dictionary = p.item
+	var at: Vector2 = item.at if item.type == "building" else item.path[item.path.size() / 2] if item.type == "run" else item.bottom.lerp(item.top, 0.5)
+	var q := Terrain.to_picture(at)
+	var k := maxf(1.0, 1.0 / zoom)
+	c.draw_set_transform(q, 0.0, Vector2(k, k))
+	c.draw_texture(Sprites.works, Vector2(-6, -16))
+	c.draw_set_transform(Vector2.ZERO)
+
+func _draw_far(c: Node2D) -> void:
+	for run in resort.runs:
+		_trace(c, path_of(run), "pic", Sprites.RATING[run.rating], 1.6 / zoom)
+	for l in resort.lifts:
+		var a := Terrain.to_picture(l.bottom)
+		var b := Terrain.to_picture(l.top)
+		c.draw_line(a, b, Color("c8322a"), 2.0 / zoom)
+		for e: Vector2 in [a, b]:
+			c.draw_rect(Rect2(e - Vector2(3, 3) / zoom, Vector2(6, 6) / zoom), Color("c8322a"))
+
+func _draw_land(c: Node2D) -> void:
+	var span := {}
+	if resort.plots.is_empty():
+		var mid := Land.at_world(centre()).x
+		for x in range(mid - 6, mid + 7):
+			span[Vector2i(x, Land.BANDS - 1)] = true
+	else:
+		for p: Vector2i in resort.plots:
+			span[p] = true
+			for n in Land.neighbours(p):
+				span[n] = true
+	for p: Vector2i in span:
+		var mine: bool = resort.plots.has(p)
+		var col := Color("ffd23f") if mine else Color.WHITE
+		var on: bool = p == hover_plot or picked.get("plot", Vector2i(9999, 9999)) == p
+		_outline(c, p, col, (3.0 if on else 1.6) / minf(zoom, 1.5))
+		_plot_label(c, p, mine)
+
+func _outline(c: Node2D, plot: Vector2i, col: Color, width: float) -> void:
+	var r := Rect2(Land.rect(plot).position * 8, Land.rect(plot).size * 8).grow(-3)
+	var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for k in 4:
+		var a: Vector2 = corners[k]
+		var b: Vector2 = corners[(k + 1) % 4]
+		var last := Vector2.INF
+		for i in 33:
+			var w := a.lerp(b, i / 32.0)
+			var q := Terrain.to_picture(w)
+			if last != Vector2.INF and not Terrain.is_hidden(w):
+				c.draw_line(last, q, Sprites.INK, width * 2.2)
+				c.draw_line(last, q, col, width)
+			last = q
+
+func _plot_label(c: Node2D, plot: Vector2i, mine: bool) -> void:
+	var font := ThemeDB.fallback_font if not Look.font else Look.font
+	var text := "Yours" if mine else Resort.coins(survey(plot).price)
+	var r := Land.rect(plot)
+	var q := Terrain.to_picture(Vector2(r.get_center()) * 8.0)
+	var k := 1.0 / zoom
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	c.draw_set_transform(q, 0.0, Vector2(k, k))
+	c.draw_rect(Rect2(-w / 2 - 8, -15, w + 16, 28), Sprites.INK)
+	c.draw_rect(Rect2(-w / 2 - 6, -13, w + 12, 24), Color("ffd23f") if mine else Color.WHITE)
+	c.draw_string(font, Vector2(-w / 2, 6), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Sprites.INK)
+	c.draw_set_transform(Vector2.ZERO)
+
+## The spot on the ground in the middle of the screen.
+func centre() -> Vector2:
+	var cam := get_viewport().get_camera_2d()
+	if not cam:
+		return Vector2(1400, 1300)
+	var w := Terrain.to_world(cam.get_screen_center_position())
+	return w if w != Vector2.INF else Vector2(cam.get_screen_center_position().x, 1300)
+
+# ---------------------------------------------------------------- skiers, chairs and the build tool
+
+func _draw_moving() -> void:
+	if not resort:
+		return
+	var c := _moving
+	if zoom >= 0.45:
+		_draw_people(c)
+	if not draft.is_empty():
+		_draw_draft(c)
+
+func _draw_people(c: Node2D) -> void:
+	for s in crowd.skiers:
+		if s.on != "run":
+			continue
+		var run := resort.find(s.id)
+		if run.is_empty():
+			continue
+		var p := path_of(run)
+		var i := mini(int(s.i), p.pic.size() - 2)
+		if p.hid[i]:
+			continue
+		var q: Vector2 = p.pic[i].lerp(p.pic[i + 1], s.i - i) + Vector2(sin(crowd.clock * 2.0 + s.wob) * 2.6, 0)
+		_person(c, s, q)
+	for l in resort.lifts:
+		var line: Array = crowd.lines.get(l.id, [])
+		for i in mini(line.size(), 60):
+			var w: Vector2 = _line_spot(l.bottom, i)
+			if not Terrain.is_hidden(w):
+				_person(c, line[i], Terrain.to_picture(w))
+		var side := _side(l)
+		for slot: Dictionary in crowd.slots.get(l.id, []):
+			var up: bool = slot.f <= 1.0
+			var f: float = slot.f if up else 2.0 - slot.f
+			var w: Vector2 = l.bottom.lerp(l.top, f)
+			if l.kind == "tow":
+				if up and slot.riders and not Terrain.is_hidden(w):
+					_person(c, slot.riders[0], Terrain.to_picture(w) + Vector2(2, 0))
+				continue
+			if Terrain.is_hidden(w, CABLE):
+				continue
+			var q := Terrain.to_picture(w, CABLE) + side * (-5.0 if up else 5.0)
+			c.draw_texture(Sprites.chairs[slot.riders.size() if up else 0], (q - Vector2(5, 0)).round())
+
+func _person(c: Node2D, s: Dictionary, q: Vector2) -> void:
+	if zoom >= DETAIL_ZOOM:
+		c.draw_texture(Sprites.skiers[s.look], (q - Vector2(3, 7)).round())
+	else:
+		c.draw_rect(Rect2(q - Vector2(1, 2), Vector2(2, 2)), Color(Sprites.OUTFITS[s.look][2]))
+
+func _draw_draft(c: Node2D) -> void:
+	var col := Color("ffd23f") if draft.get("ok", true) else Color("ff5a4f")
+	var w := maxf(2.0, 2.0 / zoom)
+	if draft.has("item"):
+		var item: Dictionary = draft.item
+		if item.type == "run":
+			_trace(c, draft.trace, "pic", Color.WHITE, 9.0)
+			_trace(c, draft.trace, "pic", Sprites.RATING[item.rating], w * 1.5)
+		elif item.type == "building":
+			_draw_thing(c, "building", item, item.at)
+			for t: Vector2i in item.tiles:
+				var q := Terrain.to_picture((Vector2(t) + Vector2(0.5, 0.5)) * 8.0)
+				c.draw_rect(Rect2(q - Vector2(3, 1.5), Vector2(6, 3)), Color(col, 0.55))
+	var pts: Array = draft.get("pts", [])
+	if pts.size() == 2 and not (draft.has("item") and draft.item.type == "run"):
+		var last := Vector2.INF
+		for i in 25:
+			var q := Terrain.to_picture(pts[0].lerp(pts[1], i / 24.0))
+			if last != Vector2.INF:
+				c.draw_line(last, q, Sprites.INK, w * 2.0)
+				c.draw_line(last, q, col, w)
+			last = q
+	for p: Vector2 in pts:
+		var q := Terrain.to_picture(p)
+		c.draw_circle(q, 5.0 / minf(zoom, 1.0), Sprites.INK)
+		c.draw_circle(q, 3.5 / minf(zoom, 1.0), col)
+
+# ---------------------------------------------------------------- tapping
+
+## The run, lift, building or project nearest a spot in the picture.
+func pick(at: Vector2) -> Dictionary:
+	var best := maxf(9.0, 14.0 / zoom)
+	var out := {}
+	for b in resort.all_of("building"):
+		var q := Terrain.to_picture(b.at) - Vector2(0, 8 if b.kind == "chalet" else 0)
+		if absf(at.x - q.x) < (22.0 if b.kind == "chalet" else 36.0) and absf(at.y - q.y) < 14.0:
+			return b
+	for l in resort.all_of("lift"):
+		for i in 41:
+			var w: Vector2 = l.bottom.lerp(l.top, i / 40.0)
+			var d := Terrain.to_picture(w, 6.0).distance_to(at) - 2.0
+			if d < best and not Terrain.is_hidden(w, 6.0):
+				best = d
+				out = l
+	for run in resort.all_of("run"):
+		var p := path_of(run)
+		for i in range(0, p.pic.size(), 2):
+			var d: float = p.pic[i].distance_to(at)
+			if d < best and not p.hid[i]:
+				best = d
+				out = run
+	return out
