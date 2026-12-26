@@ -6,6 +6,7 @@ signal tool_picked(tool: String)
 signal speed_picked(speed: int)
 signal ratings_toggled(on: bool)
 signal card_closed
+signal tool_hovered(tool: String)   ## empty when the pointer leaves
 
 const TOOLS := [["land", "Land"], ["run", "Run"], ["tow", "Rope tow"], ["double", "Chairlift"], ["chalet", "Chalet"], ["parking", "Parking"]]
 
@@ -28,6 +29,13 @@ var card_body := VBoxContainer.new()
 var card_buttons := HFlowContainer.new()
 var toast := Label.new()
 var toast_box := PanelContainer.new()
+var facts := PanelContainer.new()       ## price and limits, above a build button
+var facts_body := VBoxContainer.new()
+var tip := PanelContainer.new()         ## follows the pointer while you draw
+var tip_text := Label.new()
+var office_button := Button.new()
+var office := Office.new()
+var _details_open := false
 var _toast_left := 0.0
 
 func _ready() -> void:
@@ -40,6 +48,7 @@ func _ready() -> void:
 	_build_bottom()
 	_build_card()
 	_build_toast()
+	_build_extras()
 
 func _build_top() -> void:
 	var bar := PanelContainer.new()
@@ -90,6 +99,8 @@ func _build_bottom() -> void:
 		var b := button(t[1], func() -> void: tool_picked.emit(t[0]))
 		b.toggle_mode = true
 		tools[t[0]] = b
+		b.mouse_entered.connect(func() -> void: tool_hovered.emit(t[0]))
+		b.mouse_exited.connect(func() -> void: tool_hovered.emit(""))
 		row.add_child(b)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -98,7 +109,8 @@ func _build_bottom() -> void:
 	ratings.toggle_mode = true
 	ratings.toggled.connect(func(on: bool) -> void: ratings_toggled.emit(on))
 	menu.text = "Menu"
-	for b: Button in [ratings, ticket, menu]:
+	office_button.text = "Office"
+	for b: Button in [office_button, ratings, ticket, menu]:
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size.y = 42
 		row.add_child(b)
@@ -169,12 +181,14 @@ func show_card(title: String, rows: Array, buttons: Array = [], details: Array =
 		card_body.add_child(_row(r))
 	if details:
 		var fold := VBoxContainer.new()
-		fold.visible = false
+		fold.visible = _details_open
 		for r: Variant in details:
 			fold.add_child(_row(r, true))
 		var more := button("Details", func() -> void: pass)
 		more.toggle_mode = true
+		more.set_pressed_no_signal(_details_open)
 		more.toggled.connect(func(on: bool) -> void:
+			_details_open = on
 			fold.visible = on
 			_fit())
 		card_body.add_child(fold)
@@ -186,6 +200,7 @@ func show_card(title: String, rows: Array, buttons: Array = [], details: Array =
 			made.toggle_mode = true
 			made.button_pressed = true
 		card_buttons.add_child(made)
+	facts.visible = false
 	card.visible = true
 	_fit()
 
@@ -200,7 +215,53 @@ func close_card() -> void:
 		card.visible = false
 		card_closed.emit()
 
+func _build_extras() -> void:
+	office.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	office.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	office.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_child(office)
+	for p: PanelContainer in [facts, tip]:
+		p.visible = false
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(p)
+	facts_body.add_theme_constant_override("separation", 1)
+	facts.add_child(facts_body)
+	tip.add_theme_stylebox_override("panel", Look.box(Color.WHITE, Look.INK, 6))
+	tip.add_child(tip_text)
+
+func show_facts(tool: String, title: String, rows: Array) -> void:
+	for c in facts_body.get_children():
+		facts_body.remove_child(c)
+		c.queue_free()
+	var head := Label.new()
+	head.text = title
+	head.add_theme_font_size_override("font_size", 27)
+	facts_body.add_child(head)
+	for r: Variant in rows:
+		facts_body.add_child(_row(r, true))
+	facts.visible = true
+	var b: Button = tools[tool]
+	for i in 2:
+		facts.reset_size()
+		facts.position = Vector2(maxf(8.0, b.global_position.x), b.global_position.y - facts.size.y - 12)
+		await get_tree().process_frame
+
+## A short note beside the pointer. tone colours the box: plain, close to a limit, or not allowed.
+func show_tip(text: String, at: Vector2, tone := Color.WHITE) -> void:
+	tip.add_theme_stylebox_override("panel", Look.box(tone, Look.INK, 6))
+	tip_text.add_theme_color_override("font_color", Color.WHITE if tone == Look.BAD else Look.INK)
+	tip_text.text = text
+	tip.visible = true
+	tip.reset_size()
+	var room := root.size - tip.size - Vector2(8, 70)
+	var p := at + Vector2(22, -tip.size.y - 14)
+	tip.position = Vector2(p.x if p.x < room.x else at.x - tip.size.x - 22, clampf(p.y, 72, room.y))
+
+## r is a sentence, [label, value, colour], or one of the controls:
+## {step, value, down, up} for a price, {pick, options, now, set} for a choice.
 func _row(r: Variant, small := false) -> Control:
+	if r is Dictionary:
+		return _control_row(r)
 	if r is String:
 		var l := Label.new()
 		l.text = r
@@ -222,4 +283,28 @@ func _row(r: Variant, small := false) -> Control:
 		if small:
 			l.add_theme_font_size_override("font_size", 21)
 		row.add_child(l)
+	return row
+
+func _control_row(r: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	var name_ := Label.new()
+	name_.text = r.get("step", r.get("pick", ""))
+	name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_.add_theme_color_override("font_color", Look.SOFT)
+	row.add_child(name_)
+	if r.has("step"):
+		row.add_child(button("-", r.down))
+		var value := Label.new()
+		value.text = str(r.value)
+		value.custom_minimum_size.x = 42
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(value)
+		row.add_child(button("+", r.up))
+	else:
+		for o: Array in r.options:
+			var b := button(o[1], func() -> void: r.set.call(o[0]))
+			b.toggle_mode = true
+			b.set_pressed_no_signal(o[0] == r.now)
+			row.add_child(b)
 	return row

@@ -21,7 +21,7 @@ func _init() -> void:
 				print("    no chairlift: ", r.cash)
 				continue
 			r.build(chair)
-			why = r.build(r.plan_run(chair.item.top, chair.item.bottom, "steady"))
+			why = r.build(Autopilot.draw_run(r, chair.item.top, chair.item.bottom, "steady"))
 			why += Autopilot.place(r, "parking", chair.item.bottom)
 			left = r.cash
 			Autopilot.run_days(r, Balance.YEAR)

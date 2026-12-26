@@ -37,14 +37,31 @@ const BUILDINGS := {
 	"chalet": {"name": "Chalet", "cost": 90_000, "size": Vector2i(5, 3), "days": 20, "daily": 420, "seats": 60},
 	"parking": {"name": "Parking lot", "cost": 20_000, "size": Vector2i(9, 3), "days": 5, "daily": 60, "skiers": 150},
 }
-const RUN_DAILY := 90        ## patrol and rope work per open run
 const LAND_DAILY := 60       ## tax per plot, all year
 const OFFICE_DAILY := 260    ## insurance and bookkeeping, once something is built
 const ROADSIDE_SKIERS := 40  ## who can park along the road with no lot
 
 # --- Skiers ---
-const MARKET := 235.0
-const FOOD_SPEND := 13
+const MARKET := 250.0
+
+## What people think is fair, how many buy at that price, and what each sale costs you.
+const MENU := {
+	"food": {"name": "Food", "fair": 14, "buyers": 0.7, "supplies": 5},
+	"drink": {"name": "Drinks", "fair": 5, "buyers": 0.85, "supplies": 1},
+}
+const SEATINGS := 2.2          ## how many times a seat fills in a day
+const PER_CAR := 2.5
+const LIFT_SPEEDS := {
+	"slow": {"name": "Slow", "riders": 0.8, "cost": 0.8},
+	"normal": {"name": "Normal", "riders": 1.0, "cost": 1.0},
+	"fast": {"name": "Fast", "riders": 1.25, "cost": 1.5},
+}
+## Raking and shovelling by hand. rest is the surface a run settles to.
+const RUN_CARE := {
+	"light": {"name": "Light", "cost": 40, "rest": 0.45},
+	"normal": {"name": "Normal", "cost": 90, "rest": 0.6},
+	"extra": {"name": "Extra", "cost": 220, "rest": 0.78},
+}
 const MIX := {"beginner": 0.3, "intermediate": 0.5, "expert": 0.2}
 const SUITS := {
 	"beginner": {"green": 1.0, "blue": 0.35, "black": 0.0},

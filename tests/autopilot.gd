@@ -14,7 +14,7 @@ static func open_first_hill(r: Resort, plot: Vector2i, kind := "tow", second_run
 		return "lift: " + why
 	var a: Vector2 = lift.item.bottom
 	var b: Vector2 = lift.item.top
-	why = r.build(r.plan_run(b, a, "gentle"))
+	why = r.build(draw_run(r, b, a, "gentle"))
 	if why:
 		return "run: " + why
 	why = place(r, "chalet", a)
@@ -28,10 +28,10 @@ static func open_first_hill(r: Resort, plot: Vector2i, kind := "tow", second_run
 		for reach: float in [45.0, 60.0, 30.0]:
 			for s: float in [1.0, -1.0]:
 				var side := (a - b).orthogonal().normalized() * reach * s
-				var upper := r.plan_run(b, b.lerp(a, 0.55) + side, "steep")
+				var upper := draw_run(r, b, b.lerp(a, 0.55) + side, "steep")
 				if not upper.ok:
 					continue
-				var lower := r.plan_run(upper.item.path[-1], a, "steady")
+				var lower := draw_run(r, upper.item.path[-1], a, "steady")
 				if lower.ok and lower.cost + upper.cost <= r.cash:
 					r.build(upper)
 					return r.build(lower)
@@ -73,3 +73,9 @@ static func run_days(r: Resort, n: int) -> void:
 		if r.today.get("open", false):
 			r.ticket = r.today.fair
 		r.next_day()
+
+static func draw_run(r: Resort, from: Vector2, to: Vector2, style: String) -> Dictionary:
+	from = r.snap_run_end(from)
+	to = r.snap_run_end(to)
+	var path := RouteFinder.find(r.terrain, from, to, style, r.owns)
+	return r.plan_run(path) if path.size() > 2 else {"ok": false, "why": "no way down"}

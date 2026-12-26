@@ -18,6 +18,9 @@ func _init() -> void:
 	test_save(land)
 	test_weather(land)
 	test_debt(land)
+	test_drawn_runs(land)
+	test_prices(land)
+	test_old_save(land)
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
 
@@ -118,3 +121,65 @@ func test_debt(land: Object) -> void:
 	check(not r.over, "the bank waits through summer")
 	Autopilot.run_days(r, Balance.BROKE_DAYS)
 	check(r.over, "a winter in debt ends the game")
+
+func test_drawn_runs(land: Object) -> void:
+	var r := Resort.new(land, 3)
+	r.buy_plot(Vector2i(3, 3))
+	var lift := Autopilot.best_lift(r, Vector2i(3, 3), "tow")
+	r.build(lift)
+	var a: Vector2 = lift.item.bottom
+	var b: Vector2 = lift.item.top
+	var side := (a - b).orthogonal().normalized()
+	var line := PackedVector2Array()
+	for i in 21:
+		line.append(b.lerp(a, i / 20.0) + side * sin(i / 20.0 * TAU) * 30.0)
+	var plan := r.plan_run(line)
+	check(plan.ok, "a curved run can be drawn: " + plan.why)
+	check(plan.item.length_ft > a.distance_to(b) * 10.5, "curves make it longer than a straight line")
+	var bend := 0.0
+	for p: Vector2 in plan.item.path:
+		bend = maxf(bend, absf((p - b).dot(side)))
+	check(bend > 24.0, "it follows the drawn curve")
+	check(plan.joins.top != "" and plan.joins.bottom != "", "both ends join the lift")
+	line.reverse()
+	check(r.plan_run(line).item.path[0] == plan.item.path[0], "it can be drawn from the bottom up")
+	var hop := PackedVector2Array([b, a, b, a])
+	check(not r.plan_run(hop).ok, "a run that climbs back up is refused")
+	check(not r.plan_run(PackedVector2Array([b, b + Vector2(-900, 0)])).ok, "a run can't leave your land")
+
+func test_prices(land: Object) -> void:
+	var r := opened(land)
+	Autopilot.run_days(r, Balance.SEASON_START + 40)
+	while not r.today.open:
+		r.next_day()
+	var chalet: Dictionary = r.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "chalet")[0]
+	var lot: Dictionary = r.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "parking")[0]
+	var before := r.today.duplicate(true)
+	check(before.income.food == before.items[chalet.id].food and before.income.drink > 0, "the chalet reports food and drink")
+	r.adjust(chalet, "food", 26)
+	check(r.today.happy < before.happy and r.today.visitors < before.visitors, "dear food makes fewer, unhappier skiers")
+	r.adjust(chalet, "food", 14)
+	check(r.today.hash() == before.hash(), "putting the price back undoes it")
+	r.adjust(lot, "fee", 10)
+	check(r.today.income.parking > 0 and r.today.visitors + r.today.turned_away < before.visitors + before.turned_away and r.today.happy < before.happy, "a parking fee earns money and annoys people")
+	r.adjust(lot, "fee", 0)
+	r.adjust(r.lifts[0], "speed", "fast")
+	check(r.today.costs.lifts > before.costs.lifts and r.today.wait <= before.wait, "fast lifts cost more and never lengthen the line")
+	r.adjust(r.lifts[0], "speed", "normal")
+	# Over a whole winter no silly setting should beat fair prices.
+	var worth := {}
+	for food: int in [7, 14, 18, 24]:
+		var w := opened(land)
+		Autopilot.run_days(w, 40)
+		w.adjust(w.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "chalet")[0], "food", food)
+		Autopilot.run_days(w, Balance.SEASON_END + 1 - 40)
+		worth[food] = w.last_season.profit
+	print("winter profit by food price: ", worth)
+	check(worth[14] > worth[7] and worth[14] > worth[24], "fair food prices beat silly ones")
+
+func test_old_save(land: Object) -> void:
+	var f := FileAccess.open("res://tests/version_1.save", FileAccess.READ)
+	var r := Resort.new(land, 1)
+	check(r.restore(f.get_var()), "a save from the first release loads")
+	Autopilot.run_days(r, 200)
+	check(not r.over and r.season.days_open > 0, "and keeps playing")

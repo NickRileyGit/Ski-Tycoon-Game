@@ -1,6 +1,6 @@
 class_name RouteFinder
 extends RefCounted
-## Finds a natural downhill line between two points, staying on land you own.
+## Draws a downhill run for the tests, the way a careful player would by hand.
 
 const CELL := 12.0
 const LIMITS := {"gentle": 0.2, "steady": 0.34, "steep": 0.9}
@@ -84,28 +84,7 @@ static func find(terrain: Object, from: Vector2, to: Vector2, style: String, all
 		at = prev[at]
 	pts.append(from)
 	pts.reverse()
-	return smooth(pts)
-
-## Rounds the corners, then spaces the points 4 px apart.
-static func smooth(pts: PackedVector2Array) -> PackedVector2Array:
-	for pass_ in 3:
-		if pts.size() < 3:
-			break
-		var o := PackedVector2Array([pts[0]])
-		for i in pts.size() - 1:
-			o.append(pts[i].lerp(pts[i + 1], 0.25))
-			o.append(pts[i].lerp(pts[i + 1], 0.75))
-		o.append(pts[-1])
-		pts = o
-	var out := PackedVector2Array([pts[0]])
-	var last := pts[0]
-	for p in pts:
-		while last.distance_to(p) >= 4.0:
-			last = last.move_toward(p, 4.0)
-			out.append(last)
-	if out[-1].distance_to(pts[-1]) > 0.5:
-		out.append(pts[-1])
-	return out
+	return pts
 
 static func _push(a: Array[Vector2], e: Vector2) -> void:
 	a.append(e)

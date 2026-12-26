@@ -17,7 +17,9 @@ Made with [Godot 4.8](https://godotengine.org/download) (the standard version, n
 3. Skip to opening day, set the ticket price, and watch the season. Space pauses.
 4. In spring you get a report. Spend the profit on a chairlift, more runs or the land next door.
 
-Tap any run, lift, building or number for details. The game saves by itself.
+Point at a build button to see its price and limits. Drag from bottom to top for a lift. Draw runs freehand: the line turns green, blue or black as you go, and red where skiers would have to climb. To carry on a drawn run, press on its loose end.
+
+**Office** shows how happy skiers are, how many come, and each stream of income and expenses. Click a chalet, parking lot, lift or run to see its numbers and change its prices, speed or care. The game saves by itself.
 
 ## Moving around
 

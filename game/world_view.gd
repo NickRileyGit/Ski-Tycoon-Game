@@ -325,12 +325,22 @@ func _draw_draft(c: Node2D) -> void:
 		var item: Dictionary = draft.item
 		if item.type == "run":
 			_trace(c, draft.trace, "pic", Color.WHITE, 9.0)
-			_trace(c, draft.trace, "pic", Sprites.RATING[item.rating], w * 1.5)
+			for i in range(1, draft.trace.pic.size()):
+				var mark: String = draft.marks[i]
+				c.draw_line(draft.trace.pic[i - 1], draft.trace.pic[i], Look.BAD if mark == "up" else Sprites.RATING[mark], w * 1.8)
 		elif item.type == "building":
 			_draw_thing(c, "building", item, item.at)
 			for t: Vector2i in item.tiles:
 				var q := Terrain.to_picture((Vector2(t) + Vector2(0.5, 0.5)) * 8.0)
 				c.draw_rect(Rect2(q - Vector2(3, 1.5), Vector2(6, 3)), Color(col, 0.55))
+	if draft.has("pen"):
+		# The newest bit of a drawn run, before it has been read.
+		var last := Vector2.INF
+		for p: Vector2 in draft.pen:
+			var q := Terrain.to_picture(p)
+			if last != Vector2.INF:
+				c.draw_line(last, q, Color.WHITE, w * 1.8)
+			last = q
 	var pts: Array = draft.get("pts", [])
 	if pts.size() == 2 and not (draft.has("item") and draft.item.type == "run"):
 		var last := Vector2.INF

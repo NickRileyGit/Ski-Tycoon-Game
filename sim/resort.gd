@@ -10,7 +10,8 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
+const HISTORY_DAYS := 400
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
 const SECOND := {"green": ["Way", "Meadow", "Stroll", "Trail", "Glide"], "blue": ["Cruiser", "Run", "Alley", "Bowl", "Glade"],
@@ -36,6 +37,7 @@ var season := {}
 var last_season := {}
 var last_day := {}
 var seasons: Array[Dictionary] = []
+var history: Array[Dictionary] = []  ## one short line per ski day, for the charts
 var net: Network
 
 func _init(terrain_: Object, seed_value := 0) -> void:
@@ -130,44 +132,59 @@ func owns(p: Vector2) -> bool:
 
 # ---------------------------------------------------------------- planning (nothing is spent yet)
 
-func plan_run(from: Vector2, to: Vector2, style := "steady") -> Dictionary:
-	from = snap_run_end(from)
-	to = snap_run_end(to)
-	if not owns(from) or not owns(to):
-		return _no("Runs have to stay on your land.")
-	if terrain.height_at(from) < terrain.height_at(to):
-		var t := from
-		from = to
-		to = t
-	if from.distance_to(to) < 40.0:
+## quick skips working out what has to close, for use while the mouse moves.
+## drawn: the line as the player drew it, in world px, either way up.
+func plan_run(drawn: PackedVector2Array, quick := false) -> Dictionary:
+	if RunShape.length(drawn) < 40.0:
 		return _no("That is too short for a run.")
-	var path := RouteFinder.find(terrain, from, to, style, owns)
-	if path.size() < 10:
-		return _no("There is no way down between those points on your land.")
-	var up := 0.0
-	var steepest := 0.0
-	var hs := PackedFloat32Array()
-	for p in path:
-		hs.append(terrain.height_at(p))
-	for i in range(1, path.size()):
-		up += maxf(0.0, hs[i] - hs[i - 1])
-	for i in range(11, path.size()):
-		steepest = maxf(steepest, Balance.SLOPE_SCALE * (hs[i - 11] - hs[i]) / 44.0)
-	if up > 14.0:
-		return _no("Skiers would have to climb on the way down. Try other points.")
+	var pts := drawn.duplicate()
+	pts[0] = snap_run_end(pts[0])
+	pts[-1] = snap_run_end(pts[-1])
+	if terrain.height_at(pts[0]) < terrain.height_at(pts[-1]):
+		pts.reverse()
+	var path := RunShape.smooth(pts)
+	var shape := RunShape.read(terrain, path)
 	var tiles := _tiles_along(path, Balance.RUN_HALF_WIDTH)
-	for t in tiles:
-		if _building_at(t):
-			return _no("%s is in the way." % _building_at(t).name)
-	var item := {"type": "run", "path": path, "tiles": tiles, "rating": Land.rating(steepest), "steepest": steepest,
-		"length_ft": int(path.size() * 4 * Balance.FT_PER_PX),
-		"drop_ft": int((hs[0] - hs[-1]) * Balance.SLOPE_SCALE * Balance.FT_PER_PX), "depth": 0.0, "surface": 0.6, "enabled": true}
+	var item := {"type": "run", "path": path, "tiles": tiles, "rating": Land.rating(shape.steepest), "steepest": shape.steepest,
+		"length_ft": int(RunShape.length(path) * Balance.FT_PER_PX),
+		"drop_ft": int(shape.drop * Balance.SLOPE_SCALE * Balance.FT_PER_PX), "depth": 0.0, "surface": 0.6, "enabled": true, "care": "normal"}
 	item.name = _run_name(item.rating)
 	var lines := _clearing_lines(tiles)
 	lines.append(["Shape the run", tiles.size() * Balance.GRADE_COST])
-	return _plan(item, lines, 2 + ceili(tiles.size() / 18.0), path)
+	var plan := _plan(item, lines, 2 + ceili(tiles.size() / 18.0), path, quick)
+	plan.marks = shape.marks
+	plan.joins = _run_joins(path)
+	var why := ""
+	if shape.climb > RunShape.MAX_CLIMB:
+		why = "Skiers would have to climb. Redraw the red parts so they go downhill."
+	for i in path.size():
+		if not owns(path[i]):
+			why = "Runs have to stay on your land."
+			plan.marks[i] = "up"
+	for t in tiles:
+		if not why and _building_at(t):
+			why = "%s is in the way." % _building_at(t).name
+	if why:
+		plan.ok = false
+		plan.why = why
+	return plan
 
-func plan_lift(kind: String, a: Vector2, b: Vector2) -> Dictionary:
+## What a run's two ends connect to. Empty when that end is loose.
+func _run_joins(path: PackedVector2Array) -> Dictionary:
+	var out := {"top": "", "bottom": ""}
+	for run: Dictionary in all_of("run"):
+		if Network.near(run.path, path[0]) >= 0:
+			out.top = run.name
+		if Network.near(run.path, path[-1]) >= 0:
+			out.bottom = run.name
+	for l: Dictionary in all_of("lift"):
+		if Network.near(path, l.top) >= 0:
+			out.top = l.name
+		if Network.near(path, l.bottom) >= 0:
+			out.bottom = l.name
+	return out
+
+func plan_lift(kind: String, a: Vector2, b: Vector2, quick := false) -> Dictionary:
 	var spec: Dictionary = Balance.LIFTS[kind]
 	if terrain.height_at(a) > terrain.height_at(b):
 		var t := a
@@ -202,11 +219,11 @@ func plan_lift(kind: String, a: Vector2, b: Vector2) -> Dictionary:
 		if _building_at(t):
 			return _no("%s is in the way." % _building_at(t).name)
 	var item := {"type": "lift", "kind": kind, "bottom": a, "top": b, "tiles": tiles, "length_ft": ft, "drop_ft": int(drop),
-		"enabled": true, "name": "%s %d" % [spec.name, 1 + _count_lifts(kind)]}
+		"enabled": true, "speed": "normal", "name": "%s %d" % [spec.name, 1 + _count_lifts(kind)]}
 	var lines := _clearing_lines(tiles)
 	lines.append([spec.name, spec.base])
 	lines.append(["%s ft of line" % coins(ft), ft * spec.per_ft])
-	return _plan(item, lines, spec.days, line)
+	return _plan(item, lines, spec.days, line, quick)
 
 func plan_building(kind: String, at: Vector2) -> Dictionary:
 	var spec: Dictionary = Balance.BUILDINGS[kind]
@@ -230,17 +247,21 @@ func plan_building(kind: String, at: Vector2) -> Dictionary:
 		return _no("Too steep to build on. Find flatter ground.")
 	var item := {"type": "building", "kind": kind, "tiles": tiles, "corner": corner,
 		"at": (Vector2(corner) + Vector2(size) * 0.5) * Balance.TILE, "name": spec.name}
+	if kind == "chalet":
+		item.prices = {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}
+	else:
+		item.fee = 0
 	var lines := _clearing_lines(tiles)
 	lines.append([spec.name, spec.cost])
 	return _plan(item, lines, spec.days, pts)
 
-func _plan(item: Dictionary, lines: Array, days: int, zone: PackedVector2Array) -> Dictionary:
+func _plan(item: Dictionary, lines: Array, days: int, zone: PackedVector2Array, quick := false) -> Dictionary:
 	var cost := 0
 	for l: Array in lines:
 		cost += l[1]
 	var project := {"item": item, "cost": cost, "days": days, "days_left": days, "zone": zone, "started": false}
 	var plan := {"ok": cost <= cash, "why": "", "cost": cost, "lines": lines, "days": days, "item": item,
-		"project": project, "closes": net.closed_by(project)}
+		"project": project, "closes": [] if quick else net.closed_by(project)}
 	if cost > cash:
 		plan.why = "You are %s coins short." % coins(cost - cash)
 	return plan
@@ -314,6 +335,16 @@ func remove(item: Dictionary) -> void:
 
 func set_enabled(item: Dictionary, on: bool) -> void:
 	item.enabled = on
+	refresh()
+
+## Changes one setting on something you built, such as a lift's speed or a price.
+func adjust(item: Dictionary, key: String, value: Variant) -> void:
+	if key in ["food", "drink"]:
+		item.prices[key] = clampi(value, 1, 60)
+	elif key == "fee":
+		item.fee = clampi(value, 0, 40)
+	else:
+		item[key] = value
 	refresh()
 
 func set_ticket(price: int) -> void:
@@ -410,17 +441,23 @@ func next_day() -> void:
 	refresh()
 
 func _close_out() -> Dictionary:
-	var r: Dictionary = today.duplicate(true) if in_season() and today.get("open", false) else {"open": false, "visitors": 0,
-		"tickets": 0, "food": 0, "staff": 0, "happy": 0.0, "losses": {}, "why": today.get("why", "") if in_season() else ""}
+	var skiing: bool = in_season() and today.get("open", false)
+	var r: Dictionary = today.duplicate(true) if skiing else {"open": false, "visitors": 0, "happy": 0.0, "losses": {},
+		"income": SkiDay.no_income(), "costs": SkiDay.standing_costs(self), "items": {}, "why": today.get("why", "") if in_season() else ""}
 	r.day = day
-	r.upkeep = plots.size() * Balance.LAND_DAILY + (Balance.OFFICE_DAILY if in_season() and runs.size() + lifts.size() > 0 else 0)
-	r.net = r.tickets + r.food - r.staff - r.upkeep
+	r.net = sum(r.income) - sum(r.costs)
 	cash += r.net
-	season.tickets += r.tickets
-	season.food += r.food
-	season.staff += r.staff
-	season.upkeep += r.upkeep
-	if r.open:
+	if skiing:
+		for part: String in ["income", "costs"]:
+			for k: String in r[part]:
+				season[part][k] = season[part].get(k, 0) + r[part][k]
+	else:
+		season.costs.closed = season.costs.get("closed", 0) + sum(r.costs)
+	for id: int in r.items:
+		var total: Dictionary = season.items.get_or_add(id, {})
+		for k: String in r.items[id]:
+			total[k] = total.get(k, 0) + r.items[id][k]
+	if skiing:
 		season.days_open += 1
 		season.visitors += r.visitors
 		season.happy_sum += r.happy * r.visitors
@@ -431,6 +468,10 @@ func _close_out() -> Dictionary:
 			season.best_date = date_text()
 		for k: String in r.losses:
 			season.losses[k] = season.losses.get(k, 0.0) + r.losses[k] * r.visitors
+	if in_season():
+		history.append({"day": day, "visitors": r.visitors, "happy": roundi(r.happy), "net": r.net})
+		if history.size() > HISTORY_DAYS:
+			history.pop_front()
 	# The bank only counts winter days, when you have a way to earn.
 	if cash >= 0:
 		broke_days = 0
@@ -440,6 +481,16 @@ func _close_out() -> Dictionary:
 		over = true
 		went_broke.emit()
 	return r
+
+static func sum(d: Dictionary) -> int:
+	var n := 0
+	for k: String in d:
+		n += d[k]
+	return n
+
+## What a stretch of days earned from running the resort, leaving out building and land.
+static func profit(s: Dictionary) -> int:
+	return sum(s.income) - sum(s.costs)
 
 func _overnight_snow() -> void:
 	var w := weather.today()
@@ -460,7 +511,7 @@ func _overnight_snow() -> void:
 		elif temp > 37.0 or w.rain > 0.05:
 			r.surface = lerpf(r.surface, 0.3, 0.45)
 		else:
-			r.surface = lerpf(r.surface, 0.6, 0.18) - minf(0.05, traffic * 0.0002)
+			r.surface = lerpf(r.surface, Balance.RUN_CARE[r.care].rest, 0.18) - minf(0.05, traffic * 0.0002)
 
 func _work_on_projects() -> void:
 	for p: Dictionary in projects.duplicate():
@@ -485,7 +536,7 @@ func _work_on_projects() -> void:
 		news.emit("%s is finished." % p.item.name)
 
 func _blank_season() -> Dictionary:
-	return {"tickets": 0, "food": 0, "staff": 0, "upkeep": 0, "land": 0, "building": 0, "days_open": 0, "visitors": 0,
+	return {"income": SkiDay.no_income(), "costs": {}, "items": {}, "land": 0, "building": 0, "days_open": 0, "visitors": 0,
 		"happy_sum": 0.0, "turned_away": 0, "best_day": 0, "best_date": "", "losses": {}}
 
 func _end_season() -> void:
@@ -494,7 +545,7 @@ func _end_season() -> void:
 	last_season.winter = weather.winter
 	last_season.runs = runs.size()
 	last_season.happy = season.happy_sum / maxi(1, season.visitors)
-	last_season.profit = season.tickets + season.food - season.staff - season.upkeep
+	last_season.profit = profit(season)
 	last_season.cash = cash
 	var worst := ""
 	for k: String in season.losses:
@@ -514,6 +565,8 @@ func save() -> Dictionary:
 	return d
 
 func restore(d: Dictionary) -> bool:
+	if d.get("version", 0) == 1:
+		d = _from_version_1(d)
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -525,9 +578,34 @@ func restore(d: Dictionary) -> bool:
 	refresh()
 	return true
 
+## The first release had no menu prices, lift speeds, run care or separate income streams.
+func _from_version_1(old: Dictionary) -> Dictionary:
+	var d := old.duplicate(true)
+	d.version = 2
+	d.history = []
+	d.last_day = {}
+	var things: Array = d.runs + d.lifts + d.buildings
+	for p: Dictionary in d.projects:
+		things.append(p.item)
+	for i: Dictionary in things:
+		match i.type:
+			"run": i.care = "normal"
+			"lift": i.speed = "normal"
+			"building":
+				if i.kind == "chalet":
+					i.prices = {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}
+				else:
+					i.fee = 0
+	for s: Dictionary in [d.season, d.last_season] + d.seasons:
+		if s:
+			s.income = {"tickets": s.tickets, "food": s.food, "drink": 0, "parking": 0}
+			s.costs = {"staff": s.staff, "closed": s.upkeep}
+			s.items = {}
+	return d
+
 func _saved() -> Array[String]:
 	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "projects", "next_id", "buzz",
-		"broke_days", "over", "season", "last_season", "last_day", "seasons"]
+		"broke_days", "over", "season", "last_season", "last_day", "seasons", "history"]
 
 static func coins(n: int) -> String:
 	var s := str(absi(n))
