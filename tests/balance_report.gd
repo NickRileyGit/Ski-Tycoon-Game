@@ -6,7 +6,7 @@ func _init() -> void:
 	var t: Object = LandSource.new()
 	for x in range(-4, 13):
 		var s := Land.survey(t, Vector2i(x, 3))
-		print("plot ", x, " ", s.price, " drop ", s.drop_ft, " rocky ", snappedf(s.rocky, 0.01), " g/b/k ", snappedf(s.gentle, 0.01), " ", snappedf(s.steady, 0.01), " ", snappedf(s.steep, 0.01))
+		print("plot ", x, " ", s.ground, " drop ", s.drop_ft, " rocky ", snappedf(s.rocky, 0.01), " g/b/k ", snappedf(s.gentle, 0.01), " ", snappedf(s.steady, 0.01), " ", snappedf(s.steep, 0.01))
 	for seed_value in range(1, 9):
 		var plot := Vector2i([2, 3, 4, 5, -3, 8, -2, 11][seed_value - 1], 3)
 		for second: bool in [true, false]:

@@ -18,7 +18,6 @@ var zoom := 1.0
 var _static := Node2D.new()
 var _moving := Node2D.new()
 var _paths := {}          ## item id -> {pic, hid}
-var _surveys := {}
 var _some_snow := false
 
 func setup(r: Resort, c: Crowd) -> void:
@@ -43,11 +42,6 @@ func _process(_dt: float) -> void:
 		zoom = cam.zoom.x
 		redraw()
 	_moving.queue_redraw()
-
-func survey(plot: Vector2i) -> Dictionary:
-	if not _surveys.has(plot):
-		_surveys[plot] = Land.survey(resort.terrain, plot)
-	return _surveys[plot]
 
 func path_of(item: Dictionary) -> Dictionary:
 	var key: int = item.get("id", -1)
@@ -344,7 +338,7 @@ func _edge(c: Node2D, a: Vector2, b: Vector2, col: Color, width: float, ink: flo
 
 func _plot_label(c: Node2D, plot: Vector2i, mine: bool) -> void:
 	var font := ThemeDB.fallback_font if not Look.font else Look.font
-	var text := "Yours" if mine else Resort.coins(survey(plot).price)
+	var text := "Yours" if mine else Resort.coins(resort.land_price(plot))
 	var r := Land.rect(plot)
 	var q := Terrain.to_picture(Vector2(r.get_center()) * 8.0)
 	var k := 1.0 / zoom

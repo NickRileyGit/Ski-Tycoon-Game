@@ -39,7 +39,7 @@ func opened(land: Object, seed_value := 5) -> Resort:
 func test_land(land: Object) -> void:
 	var r := Resort.new(land, 1)
 	check(r.buy_plot(Vector2i(3, 1)) != "", "the first plot must touch the road")
-	var price: int = Land.survey(land, Vector2i(3, 3)).price
+	var price: int = r.land_price(Vector2i(3, 3))
 	check(r.buy_plot(Vector2i(3, 3)) == "" and r.cash == Balance.START_CASH - price, "buying takes the price")
 	check(r.can_buy(Vector2i(6, 3)) != "", "land that isn't next door is not for sale")
 	check(r.can_buy(Vector2i(4, 3)) == "" and r.can_buy(Vector2i(2, 3)) == "" and r.can_buy(Vector2i(3, 2)) == "", "left, right and uphill are for sale")
@@ -47,9 +47,32 @@ func test_land(land: Object) -> void:
 	var before := r.cash
 	check(r.sell_plot(Vector2i(3, 3)) == "" and r.cash - before == int(price * 0.9), "land sells back at 90%")
 	var clean := Resort.new(FakeTerrain.new(), 1)
-	check(Land.survey(clean.terrain, Vector2i(1, 3)).price < Land.survey(clean.terrain, Vector2i(0, 3)).price, "boulders make land cheaper")
+	check(clean.land_price(Vector2i(1, 3)) < clean.land_price(Vector2i(0, 3)), "boulders make land cheaper")
 	var far := Land.survey(land, Vector2i(-40, 3))
-	check(far.price > 0, "land goes on far to the left")
+	check(far.ground > 0, "land goes on far to the left")
+	var dear := 0
+	var affordable := true
+	for x in range(-20, 20):
+		affordable = affordable and r.land_price(Vector2i(x, 3)) < Balance.START_CASH * 0.6
+		for y in Land.BANDS - 1:
+			dear += int(r.land_price(Vector2i(x, y)) > r.land_price(Vector2i(x, y + 1)))
+	print("plots that cost more than the one below: %d of 120" % dear)
+	check(dear >= 108, "land costs more higher up")
+	check(affordable, "a newcomer can afford any plot on the road")
+	var next := Vector2i(4, 3)
+	r.cash = 90_000_000
+	r.buy_plot(Vector2i(3, 3))
+	var quiet := r.land_price(next)
+	check(quiet > int(quiet / r.land_demand()), "owning land makes the next plot dearer")
+	for profit: int in [440_000, 4_000_000, 50_000_000]:
+		r.seasons.assign([{"profit": profit}, {"profit": 0}])
+		print("after a winter earning %d: valley %d, summit %d" % [profit, r.land_price(next), r.land_price(Vector2i(4, 0))])
+		check(r.land_price(next) > profit * 0.12 and r.land_price(Vector2i(4, 0)) < maxi(profit * 2, 1), "land hurts but is in reach after earning %d" % profit)
+	var worth := r.cash
+	r.buy_plot(next)
+	r.seasons.append({"profit": 200_000_000})
+	r.sell_plot(next)
+	check(r.cash < worth, "land can't be flipped for a profit when prices rise")
 
 func test_build(land: Object) -> void:
 	var r := opened(land)
