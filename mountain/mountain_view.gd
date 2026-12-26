@@ -12,6 +12,7 @@ const MAX_JOBS := 6
 
 @export var camera: MapCamera
 @export var behind := false  ## Paints the mountain as seen from the back.
+@export var above := false   ## Paints it as seen from high up.
 
 var _shown := {}             ## index -> Sprite2D
 var _surveys := {}           ## index -> SlicePainter.Slice, for quick repaints
@@ -83,7 +84,7 @@ func _start_jobs(first: int, last: int) -> void:
 
 func _paint(index: int, survey: SlicePainter.Slice, cleared: Dictionary) -> void:
 	if survey == null:
-		survey = SlicePainter.survey(index, behind)
+		survey = SlicePainter.survey(index, behind, above)
 	var img := SlicePainter.compose(survey, cleared)
 	_lock.lock()
 	_done.append([index, survey, img])

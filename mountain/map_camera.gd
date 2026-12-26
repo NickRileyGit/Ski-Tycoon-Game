@@ -82,7 +82,7 @@ func pixel_scale() -> float:
 func min_zoom() -> float:
 	if Terrain.from_behind:
 		return _screen().y / Terrain.BACK_HEIGHT
-	return maxf(0.12, minf(_screen().x / WHOLE_MOUNTAIN_WIDTH, _screen().y / Terrain.PICTURE_HEIGHT))
+	return maxf(0.12, minf(_screen().x / WHOLE_MOUNTAIN_WIDTH, _screen().y / Terrain.picture_height()))
 
 
 func scroll_by(points: Vector2) -> void:

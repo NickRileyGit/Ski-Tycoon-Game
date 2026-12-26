@@ -40,7 +40,7 @@ class Slice:
 	var tiles: Array[Vector2i] = []
 
 
-static func survey(index: int, behind := false) -> Slice:
+static func survey(index: int, behind := false, above := false) -> Slice:
 	# Light and shadow look past our edges, so start with the neighbours too.
 	var ground := PackedFloat32Array()
 	if behind:
@@ -49,13 +49,12 @@ static func survey(index: int, behind := false) -> Slice:
 		for near in range(index - 2, index + 2):
 			ground.append_array(Terrain.strip(near))
 	var shadow := _cast_shadows(ground)
-	var pixels := _paint_sky(index)
-	_paint_ground(index, ground, _tones(ground, shadow), pixels, behind)
+	var tall := Terrain.BACK_HEIGHT if behind else Terrain.ABOVE_HEIGHT if above else HEIGHT
+	var pixels := _paint_sky(index, tall)
+	_paint_ground(index, ground, _tones(ground, shadow), pixels, behind, above)
 	var slice := Slice.new()
-	slice.bare = Image.create_from_data(WIDTH, HEIGHT, false, Image.FORMAT_RGBA8, pixels.to_byte_array())
-	if behind:
-		slice.bare.crop(WIDTH, Terrain.BACK_HEIGHT)
-	_place_cover(index, ground, shadow, slice, behind)
+	slice.bare = Image.create_from_data(WIDTH, tall, false, Image.FORMAT_RGBA8, pixels.to_byte_array())
+	_place_cover(index, ground, shadow, slice, behind, above)
 	return slice
 
 
@@ -159,12 +158,12 @@ static func _fill_between(grid: PackedFloat32Array) -> void:
 			grid[c + row] = (grid[c - ROWS + row] + grid[c + ROWS + row]) / 2.0
 
 
-static func _paint_sky(index: int) -> PackedInt32Array:
+static func _paint_sky(index: int, tall: int) -> PackedInt32Array:
 	var bands := SKY.map(func(hex: String) -> int: return Color(hex).to_abgr32())
 	var out := PackedInt32Array()
-	out.resize(WIDTH * HEIGHT)
+	out.resize(WIDTH * tall)
 	for lx in WIDTH:
-		for y in SKY_ROWS:
+		for y in mini(SKY_ROWS, tall):
 			out[y * WIDTH + lx] = bands[mini(4, (y + 1 - lx % 2) / 26)]
 	_paint_far_range(index, out, 150.0, 0.42, 310.0, Color("#a9cdec"), Color("#eaf4fd"))
 	_paint_far_range(index, out, 205.0, 0.6, 230.0, Color("#8fb4de"), Color("#f4f9ff"))
@@ -181,22 +180,24 @@ static func _paint_far_range(index: int, out: PackedInt32Array, base: float, ste
 		var cap := top
 		if top < base - 30.0:
 			cap += roundi((base - 30.0 - top) * 0.8) + posmod(x, 3)
-		for y in range(maxi(0, top), SKY_ROWS):
+		for y in range(maxi(0, top), mini(SKY_ROWS, out.size() / WIDTH)):
 			out[y * WIDTH + lx] = snow if y < cap else rock
 
 
 ## Walks each column from the valley floor up to the ridge. Ground is only drawn
 ## where it rises above everything nearer, which hides what is behind a ridge.
-static func _paint_ground(index: int, ground: PackedFloat32Array, tone: PackedFloat32Array, out: PackedInt32Array, behind: bool) -> void:
+static func _paint_ground(index: int, ground: PackedFloat32Array, tone: PackedFloat32Array, out: PackedInt32Array, behind: bool, above: bool) -> void:
 	var height := PackedFloat32Array()
 	var dark := PackedFloat32Array()
 	height.resize(ROWS)
 	dark.resize(ROWS)
 	var hazes := PackedFloat32Array()
-	var horizon := Terrain.BACK_TOP if behind else Terrain.PICTURE_TOP
-	var bottom := Terrain.BACK_HEIGHT if behind else HEIGHT
+	var horizon := Terrain.BACK_TOP if behind else Terrain.ABOVE_TOP if above else Terrain.PICTURE_TOP
+	var tilt := Terrain.ABOVE_TILT if above else Terrain.TILT
+	var rise := Terrain.ABOVE_RISE if above else 1.0
+	var bottom := out.size() / WIDTH
 	for y in Terrain.DEPTH:
-		hazes.append(_haze(y) / 0.08)
+		hazes.append(0.0 if above else _haze(y) / 0.08)
 	for lx in WIDTH:
 		var px := index * WIDTH + lx
 		var x := -px if behind else px
@@ -215,7 +216,7 @@ static func _paint_ground(index: int, ground: PackedFloat32Array, tone: PackedFl
 			var row := away >> 2
 			var b := (away & 3) * 0.25
 			var h := height[row] + (height[row + 1] - height[row]) * b
-			var top := roundi(horizon + away * Terrain.TILT - h)
+			var top := roundi(horizon + away * tilt - h * rise)
 			if top < lowest:
 				top = maxi(top, 0)
 				var dither: float = DITHER[(away & 3) * 4 + (lx & 3)] / 16.0 - 0.5
@@ -266,8 +267,10 @@ static func _road(x: int, y: int) -> int:
 	return Color(ROAD_TAR).to_abgr32()
 
 
-static func _place_cover(index: int, ground: PackedFloat32Array, shadow: PackedFloat32Array, slice: Slice, behind: bool) -> void:
-	var horizon := Terrain.BACK_TOP if behind else Terrain.PICTURE_TOP
+static func _place_cover(index: int, ground: PackedFloat32Array, shadow: PackedFloat32Array, slice: Slice, behind: bool, above: bool) -> void:
+	var horizon := Terrain.BACK_TOP if behind else Terrain.ABOVE_TOP if above else Terrain.PICTURE_TOP
+	var tilt := Terrain.ABOVE_TILT if above else Terrain.TILT
+	var rise := Terrain.ABOVE_RISE if above else 1.0
 	# For every spot, the top edge of whatever ground stands in front of it.
 	var in_front := _blank_grid()
 	for col in range(-EDGE, COLS + EDGE + 1):
@@ -278,7 +281,7 @@ static func _place_cover(index: int, ground: PackedFloat32Array, shadow: PackedF
 		for row in range(ROWS - 2, -1, -1):
 			in_front[c + row] = top
 			if row < nearest or not behind:
-				top = minf(top, horizon + (row + 1) * 4 * Terrain.TILT - ground[g + row + 1])
+				top = minf(top, horizon + (row + 1) * 4 * tilt - ground[g + row + 1] * rise)
 
 	var left := index * WIDTH
 	var first := (-left - WIDTH if behind else left) / LandCover.TILE
@@ -301,7 +304,7 @@ static func _place_cover(index: int, ground: PackedFloat32Array, shadow: PackedF
 			var h := lerpf(
 				lerpf(ground[g], ground[g + 1], gy - r),
 				lerpf(ground[g + ROWS], ground[g + ROWS + 1], gy - r), gx - c)
-			var foot := horizon + seen.y * Terrain.TILT - h
+			var foot := horizon + seen.y * tilt - h * rise
 			var near := (EDGE + c) * ROWS + r
 			if in_front[near] < foot - 7.0:
 				continue
@@ -312,7 +315,7 @@ static func _place_cover(index: int, ground: PackedFloat32Array, shadow: PackedF
 				LandCover.BOULDER: from = CoverSprites.boulders
 				_: continue
 			var sprite := CoverSprites.pick(from, shadow[near] > 0.45,
-				clampi(roundi(_haze(seen.y) / 0.1), 0, 3), Terrain.chance(col, row, 6))
+				0 if above else clampi(roundi(_haze(seen.y) / 0.1), 0, 3), Terrain.chance(col, row, 6))
 			slice.sprites.append(sprite)
 			slice.tiles.append(tile)
 			slice.corners.append(Vector2i(

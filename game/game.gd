@@ -7,6 +7,7 @@ const TAP_SLOP := 6.0
 
 @export var mountain: MountainView
 @export var back_of_mountain: MountainView
+@export var mountain_from_above: MountainView
 
 var resort: Resort
 var crowd: Crowd
@@ -21,6 +22,7 @@ var tool := ""
 var first := Vector2.INF
 var plan := {}
 var _stroke := PackedVector2Array()   ## a run as it is being drawn
+var _bridging := false                ## the next point may be across hidden ground
 var _drawing := false                 ## the button is down with a drawing tool
 var _read_at := 0                     ## when the drawn run was last read, in ms
 var _refresh_card := Callable()       ## redraws the open card when the day changes
@@ -103,6 +105,7 @@ func _clear(tiles: Array) -> void:
 	if mountain and t:
 		mountain.set_cleared(t)
 		back_of_mountain.set_cleared(t)
+		mountain_from_above.set_cleared(t)
 
 func _changed() -> void:
 	crowd.rebuild()
@@ -204,6 +207,10 @@ func next_step() -> String:
 		return "The resort has closed."
 	if resort.plots.is_empty():
 		return "Buy your first plot of land. Tap one to see what it's like."
+	if tool in ["tow", "double"] and first != Vector2.INF and not plan:
+		return "Start set. Now click where the lift ends. You can change the view first."
+	if tool == "run" and _stroke.size() > 1:
+		return "Press on the gold dot to carry on. You can change the view first."
 	if tool == "run":
 		return "Press and drag to draw a run. Downhill is toward you here too." if Terrain.from_behind else "Press and drag to draw a run. Curves are fine. Start near the top of a lift."
 	if tool in ["tow", "double"]:
@@ -277,6 +284,7 @@ func pick_tool(t: String) -> void:
 	hud.office.close()
 	world.show_land = tool == "land"
 	world.show_circles = tool == "snowmaker"
+	world.show_falls = tool in ["run", "tow", "double"]
 	hud.card.visible = false
 	for k: String in hud.tools:
 		hud.tools[k].set_pressed_no_signal(k == tool)
@@ -326,12 +334,14 @@ func _pen_down(at: Vector2) -> void:
 		hud.say("That isn't your land. Buy it first with the Land button.")
 		return
 	_press = at
+	_pen_spot = at
 	_drag = 0.0
 	_drawing = true
 	hud.card.visible = false
 	if tool == "run":
 		# Pressing on the loose end of a drawn run carries on from there.
-		var carry := _stroke.size() > 1 and Terrain.to_picture(_stroke[-1]).distance_to(_picture(at)) < 24.0 / world.zoom
+		var carry := _stroke.size() > 1 and world.nearest_seen(_stroke[-1]).distance_to(_picture(at)) < 30.0 / world.zoom
+		_bridging = carry
 		plan = {}
 		if not carry:
 			_stroke = PackedVector2Array([resort.snap_run_end(p)])
@@ -340,8 +350,13 @@ func _pen_down(at: Vector2) -> void:
 		plan = {}
 		first = p
 		world.draft = {"pts": [first], "ok": true}
+		_refresh_bar()
+	else:
+		# A finger doesn't hover, so the lift stretches to it here.
+		_stretch_lift(p, at)
 
 func _pen_move(at: Vector2) -> void:
+	_pen_spot = at
 	var p := Terrain.to_world(_picture(at))
 	if p == Vector2.INF:
 		return
@@ -350,12 +365,14 @@ func _pen_move(at: Vector2) -> void:
 		return
 	if _stroke[-1].distance_to(p) < 5.0:
 		return
-	if _drops_out_of_sight(_stroke[-1], p):
+	# Carrying on from the other side may have to cross a strip neither view shows well.
+	if not _bridging and _drops_out_of_sight(_stroke[-1], p):
 		# Without this the line would leap from the ridge to the next slope you can see.
 		back.hidden_edge = Vector2.INF if Terrain.from_behind else _stroke[-1]
 		hud.show_tip("The ground is hidden past here.\n" + _other_side(), at, Look.GOLD)
 		return
 	back.hidden_edge = Vector2.INF
+	_bridging = false
 	_stroke.append(p)
 	_pen_at = at
 	if Time.get_ticks_msec() - _read_at < 60 or _stroke.size() < 3:
@@ -371,6 +388,12 @@ func _drops_out_of_sight(a: Vector2, b: Vector2) -> bool:
 
 func _other_side() -> String:
 	return "Let go and press Back to front view." if Terrain.from_behind else "Let go and press Show back runs."
+
+## Where the half-drawn run or lift got to, or Vector2.INF.
+func loose_end() -> Vector2:
+	if tool == "run" and _stroke.size() > 1:
+		return _stroke[-1]
+	return first if tool in ["tow", "double"] else Vector2.INF
 
 func is_drawing() -> bool:
 	return _drawing
@@ -401,6 +424,7 @@ func _pen_up(at: Vector2) -> void:
 	_drawing = false
 	_press = Vector2.INF
 	hud.tip.visible = false
+	_refresh_bar.call_deferred()
 	if tool == "run":
 		var edge := back.hidden_edge
 		if _stroke.size() < 3:
@@ -414,6 +438,7 @@ func _pen_up(at: Vector2) -> void:
 		if edge != Vector2.INF and not plan:
 			# Only a stub was drawn before the ridge, so point to the other side instead.
 			back.hidden_edge = edge
+			_stroke = PackedVector2Array()
 			world.draft = {}
 			hud.say("The ground behind this ridge is hidden. Press Show back runs to draw there.")
 	elif world.draft.get("pts", []).size() == 2 and (_drag >= TAP_SLOP or _picked_first(at)):
@@ -442,6 +467,10 @@ func _aim(at: Vector2) -> void:
 
 ## The line stops growing at the longest that lift can be.
 func _stretch_lift(p: Vector2, at: Vector2) -> void:
+	if not _picked_first(at):
+		world.draft = {"pts": [first], "ok": true}
+		hud.tip.visible = false
+		return
 	var spec: Dictionary = Balance.LIFTS[tool]
 	var most: float = spec.max_ft / Balance.FT_PER_PX
 	var at_limit := first.distance_to(p) >= most
@@ -466,6 +495,8 @@ func _brief(why: String) -> String:
 
 func _show_drawn(look: Dictionary) -> void:
 	world.draft = {"item": look.item, "ok": look.ok, "marks": look.marks, "trace": world.path_of(look.item)}
+	if not _drawing and _stroke.size() > 1:
+		world.draft.end = _stroke[-1]
 
 func _forget_drawing() -> void:
 	_drawing = false
@@ -475,7 +506,7 @@ func _forget_drawing() -> void:
 
 ## Drawing towards the edge of the screen scrolls the map along.
 func _scroll_at_edge(dt: float) -> void:
-	var at := get_viewport().get_mouse_position()
+	var at := _pen_spot     # Not the mouse: a finger doesn't move it.
 	var size := get_viewport_rect().size
 	var push := Vector2(float(at.x < 40) - float(at.x > size.x - 40), float(at.y < 100) - float(at.y > size.y - 90))
 	if push and _drag > 40.0:
@@ -511,6 +542,7 @@ func tap(at: Vector2) -> void:
 
 var _day_turned := false
 var _pen_at := Vector2.ZERO
+var _pen_spot := Vector2.ZERO   ## where the pointer or finger is while drawing
 
 func _show_plan() -> void:
 	if not plan.has("item"):

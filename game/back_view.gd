@@ -13,17 +13,17 @@ var turning := false
 
 var _buttons: Array[Button] = []
 var _back: Button
+var _up: Button
 var _cloud := ColorRect.new()
 var _tops: Array[Vector2] = []
 var _tops_for := []          ## The view and land that _tops was worked out for.
-var _front_spot := Vector2.ZERO
-var _front_zoom := Vector2.ONE
-var _went_in_at := 0.0       ## World x when the view turned.
 
 func setup(g: Game) -> void:
 	game = g
 	Terrain.from_behind = false
+	Terrain.from_above = false
 	g.back_of_mountain.show_side(false)
+	g.mountain_from_above.show_side(false)
 	var layer := CanvasLayer.new()
 	layer.layer = 5              # Over the mountain, under the menus.
 	add_child(layer)
@@ -33,16 +33,21 @@ func setup(g: Game) -> void:
 	layer.add_child(_cloud)
 	_back = game.hud.button("Back to front view", turn.bind(Vector2.INF))
 	_back.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
-	_back.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_back.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_back.offset_right = -12
-	_back.offset_top = 66
 	_back.visible = false
-	game.hud.root.add_child(_back)
+	_up = game.hud.button("View from above", rise)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(_up)
+	row.add_child(_back)
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	row.offset_right = -12
+	row.offset_top = 66
+	game.hud.root.add_child(row)
 
 func _process(_dt: float) -> void:
 	var spots: Array[Vector2] = []
-	if not (Terrain.from_behind or turning or game.is_drawing() or game.hud.office.visible or game.resort.plots.is_empty()):
+	if not (Terrain.from_behind or Terrain.from_above or turning or game.is_drawing() or game.hud.office.visible or game.resort.plots.is_empty()):
 		spots = _spots()
 	while _buttons.size() < spots.size():
 		var b := game.hud.button("Show back runs", func() -> void: pass)
@@ -83,8 +88,16 @@ func _ridge_tops() -> Array[Vector2]:
 
 ## Swings round behind a ridge, or back to the front for Vector2.INF.
 func turn(ridge: Vector2) -> void:
-	var behind := ridge != Vector2.INF
-	if turning or behind == Terrain.from_behind:
+	if ridge != Vector2.INF or Terrain.from_behind or Terrain.from_above:
+		await _look("behind" if ridge != Vector2.INF else "front", ridge)
+
+## Up to where both sides of every ridge show at once.
+func rise() -> void:
+	if not Terrain.from_above:
+		await _look("above", game.world.centre())
+
+func _look(from: String, spot: Vector2) -> void:
+	if turning:
 		return
 	turning = true
 	hidden_edge = Vector2.INF
@@ -92,23 +105,33 @@ func turn(ridge: Vector2) -> void:
 	_cloud.visible = true
 	await create_tween().tween_property(_cloud, "color:a", 1.0, 0.22).finished
 	var cam := _camera()
-	Terrain.from_behind = behind
-	if behind:
-		_front_spot = cam.position
-		_front_zoom = cam.zoom
-		_went_in_at = ridge.x
-		var valley := Vector2(ridge.x, BackSide.start_y(ridge.x) + BackSide.ROOM)
-		cam.look_at_spot((Terrain.to_picture(ridge) + Terrain.to_picture(valley)) / 2.0, cam.min_zoom() * 1.1)
-	else:
-		# Come back to the same place, moved along by however far you went round there.
-		cam.look_at_spot(_front_spot + Vector2(-cam.position.x - _went_in_at, 0), _front_zoom.x)
-	var side: MountainView = game.back_of_mountain if behind else game.mountain
-	game.mountain.show_side(not behind)
-	game.back_of_mountain.show_side(behind)
-	_back.visible = behind
+	# What you were working on stays in view, so the other end is easy to find.
+	var started := game.loose_end()
+	if spot == Vector2.INF:
+		spot = game.world.centre()
+	if started != Vector2.INF and from != "above":
+		spot = started
+	var level := cam.zoom.x
+	Terrain.from_behind = from == "behind"
+	Terrain.from_above = from == "above"
+	match from:
+		"behind":
+			var valley := Vector2(spot.x, BackSide.start_y(spot.x) + BackSide.ROOM)
+			cam.look_at_spot((Terrain.to_picture(Vector2(spot.x, BackSide.fold(roundi(spot.x / BackSide.COLUMN)).y)) + Terrain.to_picture(valley)) / 2.0, cam.min_zoom() * 1.1)
+		"above":
+			cam.look_at_spot(Terrain.to_picture(spot), clampf(level, cam.min_zoom(), 1.3))
+		"front":
+			# A start behind a ridge usually ends further up, so leave room above it.
+			var up := 180.0 if started != Vector2.INF and Terrain.is_hidden(spot) else 0.0
+			cam.look_at_spot(Terrain.to_picture(spot) - Vector2(0, up), clampf(level, 0.9, 1.3))
+	var sides := {"front": game.mountain, "behind": game.back_of_mountain, "above": game.mountain_from_above}
+	for side: String in sides:
+		sides[side].show_side(side == from)
+	_back.visible = from != "front"
+	_up.visible = from != "above"
 	game.view_turned()
 	var since := Time.get_ticks_msec()
-	while not side.is_painted() and Time.get_ticks_msec() - since < LONGEST_WAIT:
+	while not sides[from].is_painted() and Time.get_ticks_msec() - since < LONGEST_WAIT:
 		await get_tree().process_frame
 	await create_tween().tween_property(_cloud, "color:a", 0.0, 0.3).finished
 	_cloud.visible = false

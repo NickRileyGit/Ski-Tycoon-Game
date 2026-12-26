@@ -44,6 +44,14 @@ const BACK_HEIGHT := 610     ## The picture from behind is shorter.
 ## picture, never the ground itself. The painters are told separately.
 static var from_behind := false
 
+## The view from above tips the land toward you and flattens it, so no ridge hides
+## anything and both sides show at once.
+const ABOVE_TOP := 250
+const ABOVE_HEIGHT := 1750
+const ABOVE_TILT := 1.0
+const ABOVE_RISE := 0.5      ## How much of its height the land keeps.
+static var from_above := false
+
 static var _lock := Mutex.new()
 static var _strips := {}
 
@@ -73,11 +81,13 @@ static func slope_pct_at(world: Vector2) -> float:
 static func to_picture(world: Vector2, lift_px := 0.0) -> Vector2:
 	if from_behind:
 		return Vector2(-world.x, BACK_TOP + (DEPTH - world.y) * TILT - height_at(world) - lift_px)
+	if from_above:
+		return Vector2(world.x, ABOVE_TOP + world.y * ABOVE_TILT - height_at(world) * ABOVE_RISE - lift_px)
 	return Vector2(world.x, PICTURE_TOP + world.y * TILT - height_at(world) - lift_px)
 
 
 static func picture_height() -> float:
-	return BACK_HEIGHT if from_behind else PICTURE_HEIGHT
+	return BACK_HEIGHT if from_behind else ABOVE_HEIGHT if from_above else PICTURE_HEIGHT
 
 
 ## 1 when a bigger world x is further right on screen, -1 from behind.
@@ -118,8 +128,11 @@ static func is_hidden(world: Vector2, lift_px := 0.0) -> bool:
 			near -= 5.0
 		return to_picture(Vector2(world.x, first)).y < line
 	var y := world.y + 5.0
+	var top := ABOVE_TOP if from_above else PICTURE_TOP
+	var tilt := ABOVE_TILT if from_above else TILT
+	var rise := ABOVE_RISE if from_above else 1.0
 	# Ground this far forward would need to be taller than MAX_HEIGHT.
-	while y < DEPTH and PICTURE_TOP + y * TILT - MAX_HEIGHT < line:
+	while y < DEPTH and top + y * tilt - MAX_HEIGHT * rise < line:
 		if to_picture(Vector2(world.x, y)).y < line:
 			return true
 		y += 5.0
