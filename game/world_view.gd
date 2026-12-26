@@ -310,25 +310,37 @@ func _draw_land(c: Node2D) -> void:
 		var col := Color("ffd23f") if mine else Color.WHITE
 		var on: bool = p == hover_plot or picked.get("plot", Vector2i(9999, 9999)) == p
 		if show_land:
-			_outline(c, p, col, (3.0 if on else 1.6) / minf(zoom, 1.5))
+			# Your own plots only get a faint line here, enough to pick one to sell.
+			_outline(c, p, Color(col, 0.45 if mine and not on else 1.0), (3.0 if on else 0.8 if mine else 1.6) / minf(zoom, 1.5), 0.0 if mine and not on else 1.0)
 			_plot_label(c, p, mine)
-		else:
-			_outline(c, p, Color(col, 0.95 if mine else 0.8), (2.4 if mine else 1.7) / minf(zoom, 1.5), 0.55 if mine else 0.4)
+		elif resort.plots.is_empty():
+			_outline(c, p, Color(col, 0.8), 1.7 / minf(zoom, 1.5), 0.4)
+	_draw_border(c)
+
+## One line around everything you own.
+func _draw_border(c: Node2D) -> void:
+	for p: Vector2i in resort.plots:
+		var r := Rect2(Land.rect(p).position * 8, Land.rect(p).size * 8)
+		var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+		for k in 4:
+			if not resort.plots.has(p + [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT][k]):
+				_edge(c, corners[k], corners[(k + 1) % 4], Color("ffd23f", 0.95), 2.4 / minf(zoom, 1.5), 0.55)
 
 func _outline(c: Node2D, plot: Vector2i, col: Color, width: float, ink := 1.0) -> void:
 	var r := Rect2(Land.rect(plot).position * 8, Land.rect(plot).size * 8).grow(-3)
 	var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
 	for k in 4:
-		var a: Vector2 = corners[k]
-		var b: Vector2 = corners[(k + 1) % 4]
-		var last := Vector2.INF
-		for i in 33:
-			var w := a.lerp(b, i / 32.0)
-			var q := Terrain.to_picture(w)
-			if last != Vector2.INF and not Terrain.is_hidden(w):
-				c.draw_line(last, q, Color(Sprites.INK, ink), width * 2.2)
-				c.draw_line(last, q, col, width)
-			last = q
+		_edge(c, corners[k], corners[(k + 1) % 4], col, width, ink)
+
+func _edge(c: Node2D, a: Vector2, b: Vector2, col: Color, width: float, ink: float) -> void:
+	var last := Vector2.INF
+	for i in 33:
+		var w := a.lerp(b, i / 32.0)
+		var q := Terrain.to_picture(w)
+		if last != Vector2.INF and not Terrain.is_hidden(w):
+			c.draw_line(last, q, Color(Sprites.INK, ink), width * 2.2)
+			c.draw_line(last, q, col, width)
+		last = q
 
 func _plot_label(c: Node2D, plot: Vector2i, mine: bool) -> void:
 	var font := ThemeDB.fallback_font if not Look.font else Look.font

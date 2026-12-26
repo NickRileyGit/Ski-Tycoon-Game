@@ -82,6 +82,8 @@ func start(saved := {}) -> void:
 	pick_tool("land" if resort.plots.is_empty() else "")
 	if resort.over:
 		show_broke()
+	elif resort.notice:
+		hud.show_card("New reputation scale", [resort.notice, "Click Reputation on the top bar to see what would raise it."])
 	_changed()
 
 ## Lets the camera scroll far enough down to see the road above the build buttons.
@@ -830,10 +832,18 @@ func show_snow() -> void:
 func show_reputation() -> void:
 	_refresh_card = show_reputation
 	world.picked = {}
-	var rows := [["Reputation", "%d out of 100" % roundi(resort.buzz)]]
+	var rows := [["Reputation", "%d out of 100" % roundi(resort.buzz)], ["What people say", resort.fame_name()]]
 	if resort.in_season() and resort.today.get("open", false):
-		rows.append(["Happiness today", "%d out of 100" % resort.today.happy, Look.GOOD if resort.today.happy >= resort.buzz else Look.BAD])
-	rows.append("It drifts toward how happy skiers leave each day. A better reputation brings more skiers, and word spreads faster.")
+		var heading := resort.fame_target(resort.today.care)
+		rows.append(["Heading toward", str(roundi(heading)), Look.GOOD if heading >= resort.buzz else Look.BAD])
+	rows.append(["Best your runs allow", str(roundi(resort.fame_limit()))])
+	var known := resort.known_runs()
+	var fits := SkiDay.tastes(known)
+	for level: String in fits:
+		var color: String = Balance.WANTS[level][0]
+		var n := known.filter(func(run: Dictionary) -> bool: return run.rating == color).size()
+		rows.append(["%ss, %d %s run%s" % [level.capitalize(), n, color, "" if n == 1 else "s"], "%d%% happy" % roundi(fits[level] * 100.0)])
+	rows.append("More runs of each color raise the best you can reach. Lines, poor snow and high prices pull you below it.")
 	var size := SkiDay.capacity(resort)
 	var goal := resort.market_target()
 	rows.append(["Resort size", resort.size_name()])

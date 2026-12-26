@@ -10,7 +10,7 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
 const HISTORY_DAYS := 400
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
@@ -30,12 +30,13 @@ var buildings: Array[Dictionary] = []
 var snowmakers: Array[Dictionary] = []
 var projects: Array[Dictionary] = []
 var next_id := 1
-var buzz := 62.0                     ## slow average of how happy skiers leave
+var buzz := Balance.UNKNOWN          ## reputation, which follows fame_target()
 var market := Balance.MARKET         ## people who would come on an ordinary day
 var broke_days := 0
 var winter_on := false               ## the ski season is under way
 var idle_days := 0                   ## closed days in a row
 var over := false
+var notice := ""                     ## something to tell the player after loading an older save
 var today := {}                      ## how the current ski day is going to go
 var season := {}
 var last_season := {}
@@ -690,8 +691,11 @@ func _close_out() -> Dictionary:
 		season.visitors += r.visitors
 		season.happy_sum += r.happy * r.visitors
 		season.turned_away += r.turned_away
-		buzz = lerpf(buzz, r.happy, 0.06)
-		market = lerpf(market, market_target(), Balance.WORD_SPREADS * buzz / 80.0)
+		for run in net.open_runs:
+			run.skied = day
+		var goal := fame_target(r.care)
+		buzz = lerpf(buzz, goal, Balance.FAME_UP if goal > buzz else Balance.FAME_DOWN)
+		market = lerpf(market, market_target(), Balance.WORD_SPREADS * buzz / Balance.UNKNOWN)
 		if r.visitors > season.best_day:
 			season.best_day = r.visitors
 			season.best_date = date_text()
@@ -720,6 +724,25 @@ static func sum(d: Dictionary) -> int:
 ## What a stretch of days earned from running the resort, leaving out building and land.
 static func profit(s: Dictionary) -> int:
 	return sum(s.income) - sum(s.costs)
+
+## Runs that have been open in the past year, which is what people know you for.
+func known_runs() -> Array:
+	return runs.filter(func(r: Dictionary) -> bool: return r.enabled and day - r.get("skied", -Balance.YEAR) < Balance.YEAR)
+
+## The best reputation your runs allow, when everything else is done well.
+func fame_limit() -> float:
+	return Balance.FAME_LEAST + (100.0 - Balance.FAME_LEAST) * pow(SkiDay.choice(SkiDay.tastes(known_runs())), 2.0)
+
+## Where reputation is heading. care is a day's happiness, leaving out the choice of runs.
+func fame_target(care: float) -> float:
+	return fame_limit() * minf(1.0, care / Balance.GREAT_DAY)
+
+func fame_name() -> String:
+	var out := ""
+	for f: Array in Balance.FAMES:
+		if buzz >= f[0]:
+			out = f[1]
+	return out
 
 func _overnight_snow() -> void:
 	var w := weather.today()
@@ -865,6 +888,12 @@ func restore(d: Dictionary) -> bool:
 		d = d.duplicate(true)
 		d.version = 5
 		d.market = Balance.MARKET
+	var easy_fame: bool = d.get("version", 0) == 5
+	if easy_fame:
+		d = d.duplicate(true)
+		d.version = 6
+		for r: Dictionary in d.runs:
+			r.skied = d.day
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -887,7 +916,17 @@ func restore(d: Dictionary) -> bool:
 		# The pool used to stay at 250 however big you got. Catch up half way, and word spreads from there.
 		market = lerpf(market, maxf(market, market_target()), 0.5)
 		refresh()
+	if easy_fame:
+		_rescore_fame()
 	return true
+
+## Reputation used to be plain happiness, so two good runs could reach 90. Score it the new way at once.
+func _rescore_fame() -> void:
+	var was := roundi(buzz)
+	buzz = minf(buzz, fame_target(buzz)) if season.days_open or seasons else Balance.UNKNOWN
+	if roundi(buzz) < was:
+		notice = "Reputation is harder to earn now. Yours was %d and is %d on the new scale. You did nothing wrong, and about as many skiers still come." % [was, roundi(buzz)]
+	refresh()
 
 ## The first release had no menu prices, lift speeds, run care or separate income streams.
 func _from_version_1(old: Dictionary) -> Dictionary:

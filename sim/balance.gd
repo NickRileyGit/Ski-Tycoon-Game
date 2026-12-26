@@ -81,7 +81,7 @@ const ROADSIDE_SKIERS := 40  ## who can park along the road with no lot
 const MARKET := 250.0        ## when you first open
 const MARKET_BASE := 200.0
 const MARKET_SHARE := 0.4   ## weekends and storms bring well over this
-const WORD_SPREADS := 0.01   ## of the gap closed each open day, at a reputation of 80
+const WORD_SPREADS := 0.01   ## of the gap closed each open day, at a reputation of 40
 const SERVICES := 26.0       ## patrol, tickets and cleaning per skier at a giant resort. Small ones need far less
 const SERVICES_HALF := 3000.0
 const SIZES := [[0, "Local hill"], [600, "Town mountain"], [2000, "Regional favorite"], [4300, "Famous mountain"],
@@ -111,6 +111,19 @@ const SUITS := {
 	"intermediate": {"green": 0.5, "blue": 1.0, "black": 0.4},
 	"expert": {"green": 0.2, "blue": 0.6, "black": 1.0},
 }
+## How many runs of its own color each kind of skier wants before a resort can't get any better for them.
+## The first few help the most. Big resorts have 50 or more black runs open at their peak.
+const WANTS := {"beginner": ["green", 30.0], "intermediate": ["blue", 50.0], "expert": ["black", 50.0]}
+const FULL_RUN := 1500.0     ## feet. Shorter runs count for less, so a pile of tiny ones won't do
+
+# --- Reputation ---
+const UNKNOWN := 40.0        ## where everyone starts
+const FAME_LEAST := 38.0     ## the most a well-run resort can have with hardly any runs
+const GREAT_DAY := 95.0      ## happiness, leaving out the choice of runs, that earns all the reputation your runs allow
+const FAME_UP := 0.02        ## of the gap closed each open day
+const FAME_DOWN := 0.04      ## it is easier to lose
+const FAMES := [[0, "Poor"], [25, "Shaky"], [35, "Unknown"], [48, "Known nearby"], [60, "Well liked"],
+	[72, "Known across the country"], [84, "Famous"], [94, "Legendary"]]
 const MIN_DEPTH := 12.0      ## inches a run needs to open
 
 const RUN_HALF_WIDTH := 5.5  ## px

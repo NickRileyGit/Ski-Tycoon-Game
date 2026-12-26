@@ -118,9 +118,9 @@ func advice(k: String) -> String:
 		"terrain":
 			var level := ""
 			for l: String in resort.today.fits:
-				if level == "" or resort.today.fits[l] * 1.0 < resort.today.fits[level]:
+				if level == "" or (1.0 - resort.today.fits[l]) * Balance.MIX[l] > (1.0 - resort.today.fits[level]) * Balance.MIX[level]:
 					level = l
-			return "%ss need a %s run." % [level.capitalize(), {"beginner": "green", "intermediate": "blue", "expert": "black"}[level]]
+			return "%ss want more %s runs." % [level.capitalize(), Balance.WANTS[level][0]]
 	return ""
 
 func _skiers() -> void:
@@ -150,9 +150,9 @@ func _skiers() -> void:
 		if t.losses[k] >= 0.5:
 			_cells(left, [SkiDay.LOSS_TEXT[k], "-%d" % roundi(t.losses[k])])
 	var right := _grid(2, row)
-	_cells(right, ["Runs that suit", "how well"], Look.SOFT)
+	_cells(right, ["Happy with the choice of runs", ""], Look.SOFT)
 	for l: String in t.fits:
-		_cells(right, [l.capitalize() + "s", "Great" if t.fits[l] > 0.9 else "Okay" if t.fits[l] >= 0.5 else "Poorly"])
+		_cells(right, [l.capitalize() + "s", "%d%%" % roundi(t.fits[l] * 100.0)])
 	_cells(right, ["Turned away, no parking", str(t.turned_away)])
 	var room := _grid(4)
 	_cells(room, ["Skiers a day you have room for", "", "", ""], Look.SOFT)
