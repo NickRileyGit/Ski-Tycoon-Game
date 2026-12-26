@@ -1,0 +1,186 @@
+class_name Network
+extends RefCounted
+## Works out which lifts reach which runs, what is roped off, and what skiers can get to.
+
+const WALK := 220.0   ## px from the chalet or parking to a lift
+
+var resort: WeakRef
+var from_lift := {}   ## lift id -> [{run, idx}]       runs you can ski from its top
+var exits := {}       ## run id  -> [{lift, idx}]      lifts you can reach from it
+var links := {}       ## run id  -> [{run, at, idx}]   leave at `at`, join the other run at `idx`
+var shut := {}        ## id -> project name            closed by construction
+var open_lifts: Array[Dictionary] = []
+var open_runs: Array[Dictionary] = []
+var problems := {}    ## id -> why it isn't open
+
+func _init(r: Resort) -> void:
+	resort = weakref(r)
+
+func rebuild() -> void:
+	var r: Resort = resort.get_ref()
+	from_lift = {}
+	exits = {}
+	links = {}
+	shut = {}
+	problems = {}
+	for p in r.projects:
+		if p.started:
+			for i: Dictionary in closed_by(p):
+				shut[i.id] = p.item.name
+	for run in r.runs:
+		exits[run.id] = []
+		links[run.id] = []
+	for l in r.lifts:
+		from_lift[l.id] = []
+		for run in r.runs:
+			var i := near(run.path, l.top)
+			if i >= 0 and i < run.path.size() - 8:
+				from_lift[l.id].append({"run": run.id, "idx": i})
+			i = near(run.path, l.bottom)
+			if i > 8:
+				exits[run.id].append({"lift": l.id, "idx": i})
+	for a in r.runs:
+		for b in r.runs:
+			if a.id == b.id:
+				continue
+			var i := near(a.path, b.path[0])
+			if i > 8 and i < a.path.size() - 8:
+				links[a.id].append({"run": b.id, "at": i, "idx": 0})
+			i = near(b.path, a.path[-1])
+			if i >= 0 and i < b.path.size() - 8:
+				links[a.id].append({"run": b.id, "at": a.path.size() - 1, "idx": i})
+	_open(r)
+
+static func near(path: PackedVector2Array, p: Vector2) -> int:
+	var best := Balance.JOIN
+	var out := -1
+	for i in path.size():
+		var d := path[i].distance_to(p)
+		if d < best:
+			best = d
+			out = i
+	return out
+
+## Which finished runs and lifts have to close while this project is worked on.
+func closed_by(project: Dictionary) -> Array[Dictionary]:
+	var r: Resort = resort.get_ref()
+	var out: Array[Dictionary] = []
+	var item: Dictionary = project.item
+	var zone: PackedVector2Array = project.zone
+	var reach := Balance.ZONE + Balance.RUN_HALF_WIDTH
+	# Joining a run or a lift at the ends of a new run is fine; cutting across it is not.
+	var ends: Array[Vector2] = []
+	if item.type == "run":
+		ends = [zone[0], zone[-1]]
+	for run in r.runs:
+		if _touches(run.path, zone, reach, ends):
+			out.append(run)
+	for l in r.lifts:
+		var line := PackedVector2Array()
+		var n := ceili(l.bottom.distance_to(l.top) / 8.0)
+		for i in n + 1:
+			line.append(l.bottom.lerp(l.top, i / float(n)))
+		if _touches(line, zone, reach, ends):
+			out.append(l)
+	return out
+
+func _touches(line: PackedVector2Array, zone: PackedVector2Array, reach: float, ends: Array[Vector2]) -> bool:
+	var box := Rect2(zone[0], Vector2.ZERO)
+	for z in zone:
+		box = box.expand(z)
+	box = box.grow(reach)
+	for p in line:
+		if not box.has_point(p):
+			continue
+		if ends.any(func(e: Vector2) -> bool: return e.distance_to(p) < 42.0):
+			continue
+		for k in range(0, zone.size(), 2):
+			if zone[k].distance_to(p) < reach:
+				return true
+	return false
+
+func _open(r: Resort) -> void:
+	open_lifts = []
+	open_runs = []
+	var ready_runs := {}
+	var ready_lifts := {}
+	for run in r.runs:
+		if shut.has(run.id):
+			problems[run.id] = "Roped off while %s is being built" % shut[run.id]
+		elif not run.enabled:
+			problems[run.id] = "You closed it"
+		elif run.depth < Balance.MIN_DEPTH:
+			problems[run.id] = "Needs %d inches of snow, has %d" % [Balance.MIN_DEPTH, run.depth]
+		else:
+			ready_runs[run.id] = run
+	var wind: float = r.weather.today().wind
+	for l in r.lifts:
+		if shut.has(l.id):
+			problems[l.id] = "Closed while %s is being built" % shut[l.id]
+		elif not l.enabled:
+			problems[l.id] = "You closed it"
+		elif wind > Balance.LIFTS[l.kind].wind:
+			problems[l.id] = "Too windy today"
+		else:
+			ready_lifts[l.id] = l
+	# Drop runs that dead-end, until nothing changes.
+	var good := ready_runs.duplicate()
+	var again := true
+	while again:
+		again = false
+		for id: int in good.keys():
+			var ok: bool = exits[id].any(func(e: Dictionary) -> bool: return ready_lifts.has(e.lift)) \
+				or links[id].any(func(k: Dictionary) -> bool: return good.has(k.run) and k.run != id and _leads_out(k.run, good, ready_lifts, {id: true}))
+			if not ok:
+				good.erase(id)
+				problems[id] = "Doesn't lead back to an open lift"
+				again = true
+	# Walk outward from the lifts next to the chalet or parking.
+	var seen_lifts := {}
+	var seen_runs := {}
+	var todo: Array[int] = []
+	var add_lift := func(id: int) -> void:
+		if ready_lifts.has(id) and not seen_lifts.has(id):
+			seen_lifts[id] = true
+			todo.append(id)
+	for id: int in ready_lifts:
+		for b in r.buildings:
+			if b.at.distance_to(ready_lifts[id].bottom) < WALK:
+				add_lift.call(id)
+	while not todo.is_empty():
+		var l: int = todo.pop_back()
+		var walk: Array[int] = []
+		for e: Dictionary in from_lift[l]:
+			walk.append(e.run)
+		while not walk.is_empty():
+			var u: int = walk.pop_back()
+			if seen_runs.has(u) or not good.has(u):
+				continue
+			seen_runs[u] = true
+			for e: Dictionary in exits[u]:
+				add_lift.call(e.lift)
+			for k: Dictionary in links[u]:
+				walk.append(k.run)
+	for id: int in good:
+		if seen_runs.has(id):
+			open_runs.append(good[id])
+		else:
+			problems[id] = "No open lift reaches the top"
+	for id: int in ready_lifts:
+		if not seen_lifts.has(id):
+			problems[id] = "Too far from the chalet and parking"
+		elif not from_lift[id].any(func(e: Dictionary) -> bool: return seen_runs.has(e.run)):
+			problems[id] = "No open run starts at the top"
+		else:
+			open_lifts.append(ready_lifts[id])
+
+func _leads_out(id: int, good: Dictionary, ready_lifts: Dictionary, seen: Dictionary) -> bool:
+	if seen.has(id):
+		return false
+	seen[id] = true
+	if exits[id].any(func(e: Dictionary) -> bool: return ready_lifts.has(e.lift)):
+		return true
+	return links[id].any(func(k: Dictionary) -> bool: return good.has(k.run) and _leads_out(k.run, good, ready_lifts, seen))
+
+func is_open(id: int) -> bool:
+	return open_runs.any(func(r: Dictionary) -> bool: return r.id == id) or open_lifts.any(func(l: Dictionary) -> bool: return l.id == id)

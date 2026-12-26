@@ -73,6 +73,9 @@ func _test_clearing() -> void:
 
 
 func _test_camera() -> void:
+	# Headless windows start at 64 points, where the menus cover everything.
+	await process_frame
+	root.size = Vector2i(1280, 800)
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame

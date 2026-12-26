@@ -1,0 +1,241 @@
+class_name Office
+extends PanelContainer
+## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
+
+const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees"}
+const COSTS := {"lifts": "Lifts", "runs": "Run care", "chalet": "Chalet staff", "supplies": "Food and drink supplies",
+	"parking": "Parking upkeep", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "closed": "Closed days (land tax, office)"}
+const DAYS := 30
+
+signal closed
+
+var resort: Resort
+var _body := VBoxContainer.new()
+var _tabs := {}
+var tab := "Overview"
+
+func _init() -> void:
+	visible = false
+	custom_minimum_size = Vector2(840, 0)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	add_child(col)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	col.add_child(head)
+	head.add_child(_label("Office", 32))
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(gap)
+	for t: String in ["Overview", "Skiers", "Money"]:
+		var b := _button(t, func() -> void: open(t))
+		b.toggle_mode = true
+		_tabs[t] = b
+		head.add_child(b)
+	head.add_child(_button("X", close))
+	_body.add_theme_constant_override("separation", 10)
+	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(_body)
+
+func open(which := tab) -> void:
+	tab = which
+	visible = true
+	for t: String in _tabs:
+		_tabs[t].set_pressed_no_signal(t == tab)
+	for c in _body.get_children():
+		_body.remove_child(c)
+		c.queue_free()
+	match tab:
+		"Overview": _overview()
+		"Skiers": _skiers()
+		"Money": _money()
+	for i in 2:
+		await get_tree().process_frame
+		reset_size()
+
+func close() -> void:
+	if visible:
+		visible = false
+		closed.emit()
+
+## This winter once it has started, otherwise the last one.
+func _season() -> Dictionary:
+	return resort.season if resort.season.days_open > 0 or resort.last_season.is_empty() else resort.last_season
+
+func _open_today() -> bool:
+	return resort.in_season() and resort.today.get("open", false)
+
+func _overview() -> void:
+	var s := _season()
+	var tiles := HBoxContainer.new()
+	tiles.add_theme_constant_override("separation", 10)
+	_body.add_child(tiles)
+	if _open_today():
+		var t := resort.today
+		var net := Resort.sum(t.income) - Resort.sum(t.costs)
+		tiles.add_child(_tile("Skiers today", str(t.visitors), "%d min average wait" % roundi(t.wait)))
+		tiles.add_child(_tile("Happiness", "%d / 100" % t.happy, _mood(t.happy), _mood_color(t.happy)))
+		tiles.add_child(_tile("Today's profit", _signed(net), "%s in, %s out" % [Resort.coins(Resort.sum(t.income)), Resort.coins(Resort.sum(t.costs))], Look.GOOD if net >= 0 else Look.BAD))
+	else:
+		var n := maxi(1, s.days_open)
+		var happy: float = s.happy_sum / maxi(1, s.visitors)
+		var any: bool = s.days_open > 0
+		tiles.add_child(_tile("Skiers a day", str(s.visitors / n) if any else "-", "last winter" if any else "not open yet"))
+		tiles.add_child(_tile("Happiness", "%d / 100" % happy if any else "-", _mood(happy) if any else "not open yet", _mood_color(happy) if any else Look.INK))
+		tiles.add_child(_tile("Winter profit", _signed(Resort.profit(s)) if any else "-", "before building and land"))
+	tiles.add_child(_tile("In the bank", Resort.coins(resort.cash), "coins", Look.BAD if resort.cash < 0 else Look.INK))
+	_body.add_child(_label(headline(), 23, Look.INK, true))
+	var charts := HBoxContainer.new()
+	charts.add_theme_constant_override("separation", 30)
+	_body.add_child(charts)
+	charts.add_child(_chart("Skiers", "visitors"))
+	charts.add_child(_chart("Profit", "net"))
+	var parts := "%d of %d runs and %d of %d lifts are open" % [resort.net.open_runs.size(), resort.runs.size(), resort.net.open_lifts.size(), resort.lifts.size()]
+	if resort.in_season():
+		_body.add_child(_label(parts + ".", 21, Look.SOFT))
+	else:
+		_body.add_child(_label("You have %d runs and %d lifts." % [resort.runs.size(), resort.lifts.size()], 21, Look.SOFT))
+
+## The one thing most worth fixing, in plain words.
+func headline() -> String:
+	if not _open_today():
+		return resort.today.get("why", "Closed today") + "." if resort.in_season() else "The resort is closed for summer. It's the best time to build."
+	var worst := ""
+	for k: String in resort.today.losses:
+		if resort.today.losses[k] > resort.today.losses.get(worst, 2.0):
+			worst = k
+	return "Skiers are having a great day." if worst == "" else "Biggest complaint: %s. %s" % [SkiDay.LOSS_TEXT[worst].to_lower(), advice(worst)]
+
+func advice(k: String) -> String:
+	match k:
+		"lines": return "Try running lifts faster, or add another lift."
+		"snow": return "Click a run and raise its care."
+		"crowds": return "Cut another run to spread people out."
+		"food": return "Build another chalet."
+		"price": return "Lower the ticket price."
+		"menu": return "Click the chalet and lower its prices."
+		"parking": return "Click the parking lot and lower the fee."
+		"terrain":
+			var level := ""
+			for l: String in resort.today.fits:
+				if level == "" or resort.today.fits[l] * 1.0 < resort.today.fits[level]:
+					level = l
+			return "%ss need a %s run." % [level.capitalize(), {"beginner": "green", "intermediate": "blue", "expert": "black"}[level]]
+	return ""
+
+func _skiers() -> void:
+	var charts := HBoxContainer.new()
+	charts.add_theme_constant_override("separation", 30)
+	_body.add_child(charts)
+	charts.add_child(_chart("Skiers", "visitors"))
+	charts.add_child(_chart("Happiness out of 100", "happy", "", 100.0))
+	if not _open_today():
+		_body.add_child(_label(headline(), 23, Look.INK, true))
+		var s := _season()
+		if s.days_open:
+			var grid := _grid(2)
+			_cells(grid, ["Skiers all winter", Resort.coins(s.visitors)])
+			_cells(grid, ["Busiest day", "%d on %s" % [s.best_day, s.best_date]])
+			_cells(grid, ["Turned away, no parking", Resort.coins(s.turned_away)])
+		return
+	var t := resort.today
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 30)
+	_body.add_child(row)
+	var left := _grid(2, row)
+	_cells(left, ["What costs you happiness", "points"], Look.SOFT)
+	var keys: Array = t.losses.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return t.losses[a] > t.losses[b])
+	for k: String in keys:
+		if t.losses[k] >= 0.5:
+			_cells(left, [SkiDay.LOSS_TEXT[k], "-%d" % roundi(t.losses[k])])
+	var right := _grid(2, row)
+	_cells(right, ["Runs that suit", "how well"], Look.SOFT)
+	for l: String in t.fits:
+		_cells(right, [l.capitalize() + "s", "Great" if t.fits[l] > 0.9 else "Okay" if t.fits[l] >= 0.5 else "Poorly"])
+	_cells(right, ["Turned away, no parking", str(t.turned_away)])
+	_body.add_child(_label(headline(), 21, Look.SOFT, true))
+
+func _money() -> void:
+	var s := _season()
+	var n := maxi(1, s.days_open)
+	var now := _open_today()
+	var t: Dictionary = resort.today if now else {"income": {}, "costs": {}}
+	var grid := _grid(4)
+	_cells(grid, ["", "Today", "Average ski day", "This winter" if s == resort.season else "Last winter"], Look.SOFT)
+	for part: Array in [["income", "Income", INCOME, 1], ["costs", "Expenses", COSTS, -1]]:
+		_cells(grid, [part[1], "", "", ""], Look.INK)
+		for k: String in part[2]:
+			if s[part[0]].get(k, 0) == 0 and t[part[0]].get(k, 0) == 0:
+				continue
+			var total: int = s[part[0]].get(k, 0) * part[3]
+			_cells(grid, ["   " + part[2][k], _signed(t[part[0]].get(k, 0) * part[3]) if now and k != "closed" else "-", _signed(total / n) if s.days_open and k != "closed" else "-", _signed(total)], Look.SOFT)
+		var idle: int = s[part[0]].get("closed", 0)
+		var sum := Resort.sum(s[part[0]]) * int(part[3])
+		_cells(grid, ["   Total", _signed(Resort.sum(t[part[0]]) * int(part[3])) if now else "-", _signed((sum + idle) / n) if s.days_open else "-", _signed(sum)])
+	var net := Resort.sum(t.income) - Resort.sum(t.costs)
+	var all := Resort.profit(s)
+	_cells(grid, ["Profit", _signed(net) if now else "-", _signed((all + int(s.costs.get("closed", 0))) / n) if s.days_open else "-", _signed(all)], Look.GOOD if all >= 0 else Look.BAD)
+	_body.add_child(_label("Not counted above: %s coins on building and %s on land." % [Resort.coins(s.building), Resort.coins(s.land)], 21, Look.SOFT))
+
+func _chart(title: String, key: String, suffix := "", top := 0.0) -> BarChart:
+	var recent := resort.history.slice(-DAYS)
+	return BarChart.new().fill(title, recent.map(func(h: Dictionary) -> int: return h[key]),
+		recent.map(func(h: Dictionary) -> String: return resort.date_text(h.day)), suffix, top)
+
+func _tile(name_: String, value: String, note: String, color := Look.INK) -> Control:
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", Look.box(Color("eef3fb"), Look.INK, 10))
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", -2)
+	box.add_child(col)
+	col.add_child(_label(name_, 20, Look.SOFT))
+	col.add_child(_label(value, 36, color))
+	col.add_child(_label(note, 19, Look.SOFT))
+	return box
+
+func _grid(columns: int, into: Control = _body) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = columns
+	g.add_theme_constant_override("h_separation", 30)
+	g.add_theme_constant_override("v_separation", 0)
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	into.add_child(g)
+	return g
+
+func _cells(grid: GridContainer, texts: Array, color := Look.INK) -> void:
+	for i in texts.size():
+		var l := _label(texts[i], 21, color)
+		if i == 0:
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		else:
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(l)
+
+func _label(text: String, font_size: int, color := Look.INK, wrap := false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 780
+	return l
+
+func _button(text: String, act: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(46, 42)
+	b.pressed.connect(act)
+	return b
+
+func _mood(h: float) -> String:
+	return "delighted" if h >= 85 else "happy" if h >= 70 else "so-so" if h >= 55 else "unhappy"
+
+func _mood_color(h: float) -> Color:
+	return Look.GOOD if h >= 70 else Look.INK if h >= 55 else Look.BAD
+
+func _signed(n: int) -> String:
+	return ("+" if n > 0 else "") + Resort.coins(n)

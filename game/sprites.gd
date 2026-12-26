@@ -1,0 +1,123 @@
+class_name Sprites
+extends RefCounted
+## Little pixel pictures, drawn in code from the approved mockup.
+
+const INK := Color("1b1f3a")
+const RATING := {"green": Color("2fa84f"), "blue": Color("2b6fdb"), "black": Color("1b1f3a")}
+const OUTFITS := [
+	["e8413a", "ffd23f", "2b6fdb", "1c479c", "30344f"], ["ffffff", "ff7a2f", "f2b71f", "bd7f12", "1f7a74"],
+	["2f3a66", "4fd3e8", "e2453d", "a22b30", "e9eef8"], ["22a08f", "ffd23f", "e86fa8", "ad4279", "3b3f66"],
+	["ffb02e", "4fd3e8", "7a4fd0", "533294", "26304f"], ["3a3d52", "ff5a4f", "35b35a", "1f7d3e", "8a5a34"]]
+
+static var skiers: Array[Texture2D] = []
+static var chairs: Array[Texture2D] = []   ## 0 empty, 1 one rider, 2 two riders
+static var chalet: Texture2D
+static var hut: Texture2D
+static var tow_shed: Texture2D
+static var parking: Texture2D
+static var works: Texture2D
+
+static func load_all() -> void:
+	if not skiers.is_empty():
+		return
+	for p: Array in OUTFITS:
+		var im := _new(7, 9)
+		var rows := [".HHH.", "HHHHH", "HGGGH", ".JJJ.", "JJJJj", ".JJj.", ".P.P."]
+		for y in rows.size():
+			for x in 5:
+				var i := "HGJjP".find(rows[y][x])
+				if i >= 0:
+					im.set_pixel(x + 1, y, Color(p[i]))
+		_r(im, INK, 0, 7, 3, 1)
+		_r(im, INK, 4, 7, 3, 1)
+		skiers.append(_tex(im))
+	for n in 3:
+		var im := _new(11, 11)
+		var c := INK if n else Color("50557a")
+		_r(im, c, 5, 0, 1, 4)
+		_r(im, c, 0, 3, 11, 1)
+		_r(im, c, 0, 3, 1, 6)
+		_r(im, c, 10, 3, 1, 6)
+		for k in n:
+			var p: Array = OUTFITS[k * 2]
+			var x := 1 + k * 5
+			_r(im, Color(p[0]), x, 3, 4, 3)
+			_r(im, Color(p[2]), x, 6, 4, 2)
+			_r(im, Color(p[4]), x + 1, 9, 1, 2)
+			_r(im, Color(p[4]), x + 3, 9, 1, 2)
+		_r(im, Color("c8322a") if n else c, 0, 8, 11, 1)
+		chairs.append(_tex(im))
+	chalet = _chalet()
+	hut = _hut(16, 11, Color("c8322a"))
+	tow_shed = _hut(12, 9, Color("2b8f88"))
+	parking = _parking()
+	works = _works()
+
+static func _chalet() -> Texture2D:
+	var w := 38
+	var h := 27
+	var im := _new(w + 10, h + 5)
+	var ox := 4
+	var base := h + 3
+	var wall := 12
+	var mid := ox + w / 2
+	_r(im, Color("8fabd4"), ox - 2, base, w + 8, 2)
+	_r(im, INK, ox, base - wall, w, wall)
+	for i in range(1, wall):
+		_r(im, Color("a4633a") if i % 3 else Color("7c4527"), ox + 1, base - wall + i, w - 2, 1)
+	var roof := h - wall
+	for i in roof:
+		var half := roundi((roof - i) / float(roof) * (w / 2.0 + 2))
+		_r(im, Color("b87343") if i % 3 else Color("8a4f2d"), mid - half, base - wall - i, half * 2, 1)
+		# Snow along both sides of the roof.
+		_r(im, Color.WHITE, mid - half - 1, base - wall - i - 1, 4, 2)
+		_r(im, Color.WHITE, mid + half - 3, base - wall - i - 1, 4, 2)
+	_r(im, Color("ffd76a"), mid - 4, base - wall - 5, 8, 5)
+	_r(im, INK, mid, base - wall - 5, 1, 5)
+	for f: float in [0.08, 0.26, 0.64, 0.82]:
+		_r(im, Color("ffd76a"), ox + int(w * f), base - wall + 4, 5, 4)
+	_r(im, Color("c8322a"), mid - 2, base - 6, 4, 6)
+	return _tex(im)
+
+static func _hut(w: int, h: int, c: Color) -> Texture2D:
+	var im := _new(w + 4, h + 5)
+	_r(im, Color("8fabd4"), 2, h + 4, w + 2, 1)
+	_r(im, INK, 2, 4, w, h)
+	_r(im, c, 3, 5, w - 2, h - 2)
+	_r(im, Color("ffe9a8"), 5, 7, w - 6, maxi(2, h - 8))
+	_r(im, INK, 1, 1, w + 2, 4)
+	_r(im, Color.WHITE, 2, 1, w, 3)
+	return _tex(im)
+
+static func _parking() -> Texture2D:
+	var im := _new(72, 22)
+	_r(im, Color("6d7391"), 0, 0, 72, 22)
+	var paint := ["e8413a", "2b6fdb", "f2b71f", "ffffff", "35b35a", "7a4fd0"]
+	for row in 2:
+		for i in 10:
+			if (i * 7 + row * 3) % 5 == 0:
+				continue
+			var x := 2 + i * 7
+			var y := 2 + row * 11
+			_r(im, INK, x, y, 5, 7)
+			_r(im, Color(paint[(i * 5 + row) % 6]), x + 1, y, 3, 6)
+			_r(im, Color("bfe6f7"), x + 1, y + 2, 3, 1)
+	return _tex(im)
+
+static func _works() -> Texture2D:
+	var im := _new(13, 13)
+	for y in 6:
+		for x in 13:
+			im.set_pixel(x, y + 2, Color("ffb02e") if (x + y) % 6 < 3 else Color.WHITE)
+	_r(im, INK, 1, 8, 1, 5)
+	_r(im, INK, 11, 8, 1, 5)
+	return _tex(im)
+
+static func _new(w: int, h: int) -> Image:
+	return Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+
+static func _r(im: Image, c: Color, x: int, y: int, w: int, h: int) -> void:
+	im.fill_rect(Rect2i(x, y, w, h), c)
+
+static func _tex(im: Image) -> Texture2D:
+	return ImageTexture.create_from_image(im)

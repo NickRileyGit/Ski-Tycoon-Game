@@ -1,0 +1,793 @@
+class_name Game
+extends Node2D
+## Runs the clock and turns taps into building, buying and reading.
+
+const SAVE_PATH := "user://resort.save"
+const TAP_SLOP := 6.0
+
+@export var mountain: Node
+
+var resort: Resort
+var crowd: Crowd
+var world := WorldView.new()
+var hud := GameHud.new()
+var speed := 1
+var part := 0.0          ## how much of today has passed
+var skipping := false
+var tool := ""
+var first := Vector2.INF
+var plan := {}
+var _stroke := PackedVector2Array()   ## a run as it is being drawn
+var _drawing := false                 ## the button is down with a drawing tool
+var _read_at := 0                     ## when the drawn run was last read, in ms
+var _refresh_card := Callable()       ## redraws the open card when the day changes
+var _press := Vector2.INF
+var _drag := 0.0
+var _save_soon := false
+
+func _ready() -> void:
+	add_child(world)
+	add_child(hud)
+	hud.tool_picked.connect(pick_tool)
+	hud.speed_picked.connect(func(s: int) -> void:
+		speed = s
+		skipping = false)
+	hud.ratings_toggled.connect(func(on: bool) -> void:
+		world.show_ratings = on
+		world.redraw())
+	hud.card_closed.connect(_card_closed)
+	hud.skip.pressed.connect(func() -> void:
+		skipping = true
+		speed = maxi(speed, 1)
+		pick_tool(""))
+	hud.money.pressed.connect(open_office.bind("Money"))
+	hud.office_button.pressed.connect(open_office.bind("Overview"))
+	hud.tool_hovered.connect(_show_facts)
+	hud.sky.pressed.connect(show_forecast)
+	hud.guests.pressed.connect(open_office.bind("Skiers"))
+	hud.ticket.pressed.connect(show_ticket)
+	hud.menu.pressed.connect(show_menu)
+	hud.speeds[1].button_pressed = true
+	start(load_save())
+
+func start(saved := {}) -> void:
+	resort = Resort.new(LandSource.new())
+	if saved and not resort.restore(saved):
+		hud.say("That save is from an older version, so this is a new game.")
+	crowd = Crowd.new(resort)
+	crowd.rebuild()
+	resort.changed.connect(_changed)
+	resort.cleared_tiles.connect(func(tiles: Array) -> void: _clear(tiles))
+	resort.news.connect(hud.say)
+	hud.office.resort = resort
+	resort.day_ended.connect(func(_r: Dictionary) -> void: _day_turned = true)
+	resort.season_ended.connect(show_season)
+	resort.went_broke.connect(show_broke)
+	_clear(resort.cleared.keys())
+	world.setup(resort, crowd)
+	part = 0.0
+	skipping = false
+	pick_tool("land" if resort.plots.is_empty() else "")
+	if resort.over:
+		show_broke()
+	_changed()
+
+func _clear(tiles: Array) -> void:
+	var t: Array[Vector2i] = []
+	t.assign(tiles)
+	if mountain and t:
+		mountain.set_cleared(t)
+
+func _changed() -> void:
+	crowd.rebuild()
+	world.redraw()
+	_save_soon = true
+	_refresh_bar()
+
+# ---------------------------------------------------------------- clock
+
+func _process(dt: float) -> void:
+	var busy := tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+	if _drawing:
+		_scroll_at_edge(dt)
+		if world.draft.has("pen") and _stroke.size() > 2 and Time.get_ticks_msec() - _read_at >= 60:
+			_read_drawn()
+	if not busy and speed > 0:
+		var length := day_length()
+		part += dt * (1 if skipping else speed) / length
+		var steps := 0
+		while part >= 1.0 and steps < 6:
+			part -= 1.0
+			steps += 1
+			resort.next_day()
+			if skipping and resort.in_season():
+				skipping = false
+				part = 0.0
+				hud.say("Opening day!" if resort.today.get("open", false) else "The season has started. %s." % resort.today.get("why", ""))
+				break
+			if speed == 0 or resort.over:
+				break
+		if _day_turned and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_day_turned = false
+			if hud.card.visible and _refresh_card.is_valid():
+				_refresh_card.call()
+		crowd.step(minf(dt, 0.1) * sqrt(speed), part)
+	if _save_soon and not busy:
+		_save_soon = false
+		save()
+	_refresh_clock()
+
+func day_length() -> float:
+	if skipping:
+		return 0.03
+	if not resort.in_season():
+		return Balance.SUMMER_DAY_SECONDS
+	return Balance.SKI_DAY_SECONDS if resort.today.get("open", false) else Balance.SUMMER_DAY_SECONDS * 2.0
+
+func _refresh_clock() -> void:
+	var text := "Year %d   %s" % [resort.year(), resort.date_text()]
+	if resort.in_season():
+		text += " " + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][resort.weekday()]
+	if tool != "" and not resort.plots.is_empty():
+		text += "\nPaused while you build"
+	elif speed == 0 or hud.office.visible:
+		text += "\nPaused"
+	elif resort.in_season():
+		text += "\nWinter season"
+	else:
+		text += "\n%d days to opening" % resort.days_to_opening()
+	hud.date.text = text
+	hud.speeds[speed].button_pressed = true
+
+func _refresh_bar() -> void:
+	var w := resort.weather.today()
+	hud.money.text = "%s coins" % Resort.coins(resort.cash)
+	hud.money.add_theme_color_override("font_color", Look.BAD if resort.cash < 0 else Look.INK)
+	hud.sky.text = "%d°F  %s" % [w.temp, _sky(w)]
+	hud.guests.visible = resort.in_season()
+	hud.guests.text = "%d skiers today" % resort.today.get("visitors", 0) if resort.today.get("open", false) else "Closed today"
+	hud.ticket.text = "Ticket: %d" % resort.ticket
+	hud.hint.text = next_step()
+	hud.skip.visible = tool == "" and not resort.in_season() and not resort.plots.is_empty()
+	hud.hint_box.visible = hud.hint.text != "" or hud.skip.visible
+	hud.hint_box.reset_size()
+
+func _sky(w: Dictionary) -> String:
+	if w.snow >= 8:
+		return "Big storm, %d in" % w.snow
+	if w.snow >= 0.5:
+		return "Snow, %s in" % String.num(w.snow, 1)
+	if w.rain > 0.0:
+		return "Rain"
+	return "Windy" if w.wind > 30 else "Clear"
+
+## One line that tells a new player what to do next.
+func next_step() -> String:
+	if resort.over:
+		return "The resort has closed."
+	if resort.plots.is_empty():
+		return "Buy your first plot of land. Tap one to see what it's like."
+	if tool == "run":
+		return "Press and drag to draw a run. Curves are fine. Start near the top of a lift."
+	if tool in ["tow", "double"]:
+		var spec: Dictionary = Balance.LIFTS[tool]
+		return "Drag from the bottom of the lift to the top. %s coins a foot, up to %s ft." % [spec.per_ft, Resort.coins(spec.max_ft)]
+	if tool in ["chalet", "parking"]:
+		return "Tap flat ground near your lift."
+	if tool == "land":
+		return "Tap a plot to buy it or sell it."
+	var lifts := resort.all_of("lift")
+	if lifts.is_empty():
+		return "Next: build a rope tow on a gentle slope."
+	if resort.all_of("run").is_empty():
+		return "Next: cut a run from the top of your lift back to the bottom."
+	var kinds := resort.all_of("building").map(func(b: Dictionary) -> String: return b.kind)
+	if not kinds.has("chalet"):
+		return "Next: build a chalet near the bottom of your lift."
+	if not kinds.has("parking"):
+		return "Next: add parking. Only %d skiers can park on the road." % Balance.ROADSIDE_SKIERS
+	if resort.in_season():
+		return "" if resort.today.get("open", false) else resort.today.get("why", "")
+	return "Ready for winter. Build more, or skip ahead."
+
+# ---------------------------------------------------------------- input
+
+## While the button is down, drawing keeps going even over the menus.
+func _input(e: InputEvent) -> void:
+	if _drawing and (e is InputEventMouseMotion or e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT) and _draw_input(e):
+		get_viewport().set_input_as_handled()
+
+func _unhandled_input(e: InputEvent) -> void:
+	if tool in ["run", "tow", "double"] and _draw_input(e):
+		# Otherwise the camera would scroll as well.
+		get_viewport().set_input_as_handled()
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			_press = e.position
+			_drag = 0.0
+		elif _press != Vector2.INF:
+			if _drag < TAP_SLOP:
+				tap(_picture(e.position))
+			_press = Vector2.INF
+	elif e is InputEventMouseMotion:
+		if _press != Vector2.INF:
+			_drag = maxf(_drag, _press.distance_to(e.position))
+		else:
+			hover(_picture(e.position))
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_ESCAPE:
+				pick_tool("")
+				hud.close_card()
+				hud.office.close()
+			KEY_SPACE:
+				speed = 0 if speed else 1
+
+func _picture(p: Vector2) -> Vector2:
+	return get_canvas_transform().affine_inverse() * p
+
+func pick_tool(t: String) -> void:
+	tool = "" if t == tool and not resort.plots.is_empty() else t
+	first = Vector2.INF
+	_forget_drawing()
+	plan = {}
+	world.draft = {}
+	world.picked = {}
+	hud.office.close()
+	world.show_land = tool == "land"
+	hud.card.visible = false
+	for k: String in hud.tools:
+		hud.tools[k].set_pressed_no_signal(k == tool)
+	world.redraw()
+	_refresh_bar()
+
+func hover(at: Vector2) -> void:
+	if tool == "" or plan:
+		return
+	var p := Terrain.to_world(at)
+	if p == Vector2.INF:
+		return
+	if tool == "land":
+		var plot := Land.at_world(p)
+		if plot != world.hover_plot:
+			world.hover_plot = plot
+			world.redraw()
+	elif tool in ["chalet", "parking"]:
+		var b := resort.plan_building(tool, p)
+		world.draft = {"item": b.item, "ok": b.ok} if b.has("item") else {"pts": [p], "ok": false}
+
+# ---------------------------------------------------------------- drawing runs and lifts
+
+## True when the event was part of drawing, so nothing else should use it.
+func _draw_input(e: InputEvent) -> bool:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			_pen_down(e.position)
+		elif _drawing:
+			_pen_up(e.position)
+		return true
+	if e is InputEventMouseMotion and not e.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		if _drawing:
+			_drag = maxf(_drag, _press.distance_to(e.position))
+			_pen_move(e.position)
+		elif not plan:
+			_aim(e.position)
+		return true
+	# One finger draws, a second one still scrolls.
+	return _drawing and (e is InputEventScreenTouch or e is InputEventScreenDrag) and e.index == 0
+
+func _pen_down(at: Vector2) -> void:
+	var p := Terrain.to_world(_picture(at))
+	if p == Vector2.INF:
+		return
+	if not resort.owns(p):
+		hud.say("That isn't your land. Buy it first with the Land button.")
+		return
+	_press = at
+	_drag = 0.0
+	_drawing = true
+	hud.card.visible = false
+	if tool == "run":
+		# Pressing on the loose end of a drawn run carries on from there.
+		var carry := _stroke.size() > 1 and Terrain.to_picture(_stroke[-1]).distance_to(_picture(at)) < 24.0 / world.zoom
+		plan = {}
+		if not carry:
+			_stroke = PackedVector2Array([resort.snap_run_end(p)])
+			world.draft = {"pts": [_stroke[0]], "ok": true}
+	elif first == Vector2.INF or plan:
+		plan = {}
+		first = p
+		world.draft = {"pts": [first], "ok": true}
+
+func _pen_move(at: Vector2) -> void:
+	var p := Terrain.to_world(_picture(at))
+	if p == Vector2.INF:
+		return
+	if tool != "run":
+		_stretch_lift(p, at)
+		return
+	if _stroke[-1].distance_to(p) < 5.0:
+		return
+	_stroke.append(p)
+	_pen_at = at
+	if Time.get_ticks_msec() - _read_at < 60 or _stroke.size() < 3:
+		var pen: PackedVector2Array = world.draft.get("pen", PackedVector2Array([_stroke[-2]]))
+		pen.append(p)
+		world.draft.pen = pen
+	else:
+		_read_drawn()
+
+## Works out the slope, length and price of the run so far.
+func _read_drawn() -> void:
+	_read_at = Time.get_ticks_msec()
+	var at := _pen_at
+	var look := resort.plan_run(_stroke, true)
+	if look.has("item"):
+		_show_drawn(look)
+		var item: Dictionary = look.item
+		var tone := Look.BAD if look.why else Color.WHITE
+		hud.show_tip("%s ft   %s\n%s coins%s" % [Resort.coins(item.length_ft), _rating(item.rating), Resort.coins(look.cost),
+			"\n" + _brief(look.why) if look.why else ""], at, tone)
+
+func _pen_up(at: Vector2) -> void:
+	_drawing = false
+	_press = Vector2.INF
+	hud.tip.visible = false
+	if tool == "run":
+		if _stroke.size() < 3:
+			if not world.draft.has("item"):
+				hud.say("Press and drag to draw the run.")
+				_forget_drawing()
+				world.draft = {}
+			return
+		plan = resort.plan_run(_stroke)
+		_show_plan()
+	elif world.draft.get("pts", []).size() == 2 and (_drag >= TAP_SLOP or _picked_first(at)):
+		_finish_lift()
+
+## A second tap ends a lift that was started with a first tap.
+func _picked_first(at: Vector2) -> bool:
+	return Terrain.to_picture(first).distance_to(_picture(at)) > 12.0 / world.zoom
+
+func _finish_lift() -> void:
+	plan = resort.plan_lift(tool, first, world.draft.pts[1])
+	_show_plan()
+	if not plan:
+		first = Vector2.INF
+		world.draft = {}
+
+## Before the button goes down: show where a run would start, or stretch a lift begun with a tap.
+func _aim(at: Vector2) -> void:
+	var p := Terrain.to_world(_picture(at))
+	if p == Vector2.INF:
+		return
+	if first != Vector2.INF:
+		_stretch_lift(p, at)
+	else:
+		world.draft = {"pts": [resort.snap_run_end(p) if tool == "run" else p], "ok": resort.owns(p)}
+
+## The line stops growing at the longest that lift can be.
+func _stretch_lift(p: Vector2, at: Vector2) -> void:
+	var spec: Dictionary = Balance.LIFTS[tool]
+	var most: float = spec.max_ft / Balance.FT_PER_PX
+	var at_limit := first.distance_to(p) >= most
+	if at_limit:
+		p = first + (p - first).limit_length(most - 0.05)
+	var ft: int = spec.max_ft if at_limit else roundi(first.distance_to(p) * Balance.FT_PER_PX)
+	var look := resort.plan_lift(tool, first, p, true)
+	world.draft = {"pts": [first, p], "ok": look.ok}
+	var text := "%s of %s ft" % [Resort.coins(ft), Resort.coins(spec.max_ft)]
+	if at_limit:
+		text += "   Longest it can be"
+	elif ft > spec.max_ft * 0.85:
+		text += "   Nearly at the limit"
+	if look.has("cost"):
+		text += "\n%s coins" % Resort.coins(look.cost)
+	if look.why:
+		text += "\n" + _brief(look.why)
+	hud.show_tip(text, at, Look.BAD if look.why else Look.GOLD if ft > spec.max_ft * 0.85 else Color.WHITE)
+
+func _brief(why: String) -> String:
+	return why.replace(". ", ".\n")
+
+func _show_drawn(look: Dictionary) -> void:
+	world.draft = {"item": look.item, "ok": look.ok, "marks": look.marks, "trace": world.path_of(look.item)}
+
+func _forget_drawing() -> void:
+	_drawing = false
+	_stroke = PackedVector2Array()
+	hud.tip.visible = false
+
+## Drawing towards the edge of the screen scrolls the map along.
+func _scroll_at_edge(dt: float) -> void:
+	var at := get_viewport().get_mouse_position()
+	var size := get_viewport_rect().size
+	var push := Vector2(float(at.x < 40) - float(at.x > size.x - 40), float(at.y < 100) - float(at.y > size.y - 90))
+	if push and _drag > 40.0:
+		(get_viewport().get_camera_2d() as MapCamera).scroll_by(push * 420.0 * dt)
+		_pen_move(at)
+
+## Glides the camera to a spot on the ground.
+func fly_to(p: Vector2, zoom: float) -> void:
+	var cam := get_viewport().get_camera_2d()
+	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	t.tween_property(cam, "position", Terrain.to_picture(p), 0.9)
+	t.tween_property(cam, "zoom", Vector2.ONE * zoom, 0.9)
+
+func _snapped(p: Vector2) -> Vector2:
+	return resort.snap_run_end(p) if tool == "run" else p
+
+func tap(at: Vector2) -> void:
+	var p := Terrain.to_world(at)
+	if tool == "":
+		var item := world.pick(at)
+		if item:
+			show_item(item)
+		else:
+			hud.close_card()
+		return
+	if p == Vector2.INF:
+		return
+	if tool == "land":
+		show_plot(Land.at_world(p))
+	else:
+		plan = resort.plan_building(tool, p)
+		_show_plan()
+
+var _day_turned := false
+var _pen_at := Vector2.ZERO
+
+func _show_plan() -> void:
+	if not plan.has("item"):
+		hud.say(plan.why)
+		plan = {}
+		_forget_drawing()
+		if tool in ["chalet", "parking"]:
+			world.draft = {}
+		return
+	var item: Dictionary = plan.item
+	world.draft = {"item": item, "ok": plan.ok}
+	var rows := []
+	match item.type:
+		"run":
+			_show_drawn(plan)
+			rows.append(["Rating", "%s, %d%% at its steepest" % [_rating(item.rating), item.steepest * 100]])
+			rows.append(["Length", "%s ft" % Resort.coins(item.length_ft)])
+			if plan.joins.top and plan.joins.bottom:
+				rows.append("Starts at %s, ends at %s." % [plan.joins.top, plan.joins.bottom])
+			elif plan.joins.top:
+				rows.append("The bottom doesn't reach a lift or another run yet, so skiers would be stuck.")
+			else:
+				rows.append("The top doesn't touch a lift or another run yet, so nobody can get to it.")
+		"lift":
+			world.draft.pts = [item.bottom, item.top]
+			rows.append(["Length", "%s ft, climbs %d ft" % [Resort.coins(item.length_ft), item.drop_ft]])
+			rows.append(["Carries", "%s riders an hour" % Resort.coins(Balance.LIFTS[item.kind].per_hour)])
+			rows.append(["Running cost", "%d a day" % Balance.LIFTS[item.kind].daily])
+		"building":
+			rows.append(["Running cost", "%d a day" % Balance.BUILDINGS[item.kind].daily])
+	rows.append(["Cost", "%s coins" % Resort.coins(plan.cost), Look.INK if plan.ok else Look.BAD])
+	rows.append(["Work takes", "%d days, starting tomorrow" % plan.days])
+	if plan.closes:
+		var names: Array = plan.closes.map(func(i: Dictionary) -> String: return i.name)
+		rows.append("Closed while you build: %s." % ", ".join(names))
+	if not plan.ok:
+		rows.append(plan.why)
+	var buttons := []
+	if item.type == "run":
+		buttons.append(["Draw again", func() -> void:
+			hud.close_card()])
+	buttons.append(["Build", _build, not plan.ok])
+	var details: Array = plan.lines.map(func(l: Array) -> Array: return [l[0], Resort.coins(l[1])])
+	_refresh_card = Callable()
+	hud.show_card(item.name, rows, buttons, details)
+
+func _build() -> void:
+	var why := resort.build(plan)
+	if why:
+		hud.say(why)
+		return
+	hud.say("%s: work starts tomorrow." % plan.item.name)
+	pick_tool("")
+
+func _card_closed() -> void:
+	plan = {}
+	_forget_drawing()
+	first = Vector2.INF
+	world.draft = {}
+	world.picked = {}
+	world.redraw()
+
+# ---------------------------------------------------------------- cards
+
+func show_plot(plot: Vector2i) -> void:
+	_refresh_card = Callable()
+	if not Land.exists(plot):
+		return
+	world.picked = {"plot": plot}
+	world.redraw()
+	var s := world.survey(plot)
+	var mine := resort.plots.has(plot)
+	var rows := [["Boulders", "Lots" if s.rocky > 0.08 else "Some" if s.rocky > 0.03 else "Few", Look.BAD if s.rocky > 0.08 else Look.INK],
+		["Top to bottom", "%s ft" % Resort.coins(s.drop_ft)], ["Best for", _best_for(s)]]
+	var buttons := []
+	if mine:
+		var why := resort.can_sell(plot)
+		rows.append(["You paid", Resort.coins(resort.plots[plot])])
+		rows.append(["Sells for", "%s (90%%)" % Resort.coins(resort.sell_price(plot))])
+		if why:
+			rows.append(why)
+		buttons.append(["Sell", func() -> void:
+			hud.say("Sold for %s coins." % Resort.coins(resort.sell_price(plot)))
+			resort.sell_plot(plot)
+			show_plot(plot), why != ""])
+	else:
+		var why := resort.can_buy(plot)
+		if not why and s.price > resort.cash:
+			why = "You are %s coins short." % Resort.coins(s.price - resort.cash)
+		rows.append(["Price", "%s coins" % Resort.coins(s.price)])
+		if s.rocky > 0.03:
+			rows.append("Boulders make land cheaper, but clearing them costs %s a tile." % Resort.coins(Balance.BOULDER_COST))
+		if why:
+			rows.append(why)
+		buttons.append(["Buy", func() -> void:
+			var opening := resort.plots.is_empty()
+			var no := resort.buy_plot(plot)
+			if no:
+				hud.say(no)
+				return
+			hud.say("This land is yours.")
+			if opening:
+				pick_tool("")
+				fly_to(Vector2(Land.rect(plot).get_center()) * 8.0, 1.8)
+			else:
+				show_plot(plot), why != ""])
+	hud.show_card("Your land" if mine else "Land for sale", rows, buttons, [
+		["Gentle ground", "%d%%" % (s.gentle * 100)], ["Steady ground", "%d%%" % (s.steady * 100)],
+		["Steep ground", "%d%%" % (s.steep * 100)], ["Boulder tiles", s.boulders], ["Land tax", "%d a day" % Balance.LAND_DAILY]])
+
+func _best_for(s: Dictionary) -> String:
+	var kinds := []
+	if s.gentle > 0.3:
+		kinds.append("beginners")
+	if s.steady > 0.18:
+		kinds.append("intermediates")
+	if s.steep > 0.15:
+		kinds.append("experts")
+	return ", ".join(kinds).capitalize().replace(" ,", ",") if kinds.size() == 1 else ", ".join(kinds) if kinds else "Little skiing"
+
+## Price, limits and running cost, before you commit to a tool.
+func _show_facts(t: String) -> void:
+	if t == "":
+		hud.facts.visible = false
+		return
+	match t:
+		"land":
+			hud.show_facts(t, "Land", [["Price", "Set by slope, height and boulders"], ["Land tax", "%d a day per plot" % Balance.LAND_DAILY], ["Sells back at", "90%"],
+				"Your first plot has to touch the valley road. After that, buy next to land you own."])
+		"run":
+			var bare := roundi(Balance.GRADE_COST * 2.4 / 8.0 / Balance.FT_PER_PX)
+			var wooded := roundi((Balance.GRADE_COST + Balance.TREE_COST * 0.85) * 2.4 / 8.0 / Balance.FT_PER_PX)
+			hud.show_facts(t, "Run", [["Price", "about %d a foot, %d through forest" % [bare, wooded]], ["Boulders", "%s extra for each one" % Resort.coins(Balance.BOULDER_COST)],
+				["Length", "No limit"], ["Running cost", "%d a day" % Balance.RUN_CARE.normal.cost], "Has to go downhill and stay on your land."])
+		"tow", "double":
+			var spec: Dictionary = Balance.LIFTS[t]
+			hud.show_facts(t, spec.name, [["Price", "%s + %d a foot" % [Resort.coins(spec.base), spec.per_ft]],
+				["Length", "%s to %s ft" % [Resort.coins(spec.min_ft), Resort.coins(spec.max_ft)]],
+				["Steepest ground", "%d%%" % roundi(spec.max_slope * 100) if spec.max_slope < 2 else "Any"],
+				["Carries", "%s riders an hour" % Resort.coins(spec.per_hour)], ["Running cost", "%s a day" % Resort.coins(spec.daily)],
+				["Closes in wind over", "%d mph" % spec.wind if spec.wind < 900 else "Never"], ["Takes", "%d days to build" % spec.days]])
+		_:
+			var spec: Dictionary = Balance.BUILDINGS[t]
+			hud.show_facts(t, spec.name, [["Price", "%s plus clearing" % Resort.coins(spec.cost)],
+				["Seats", "%d, filled about twice a day" % spec.seats] if t == "chalet" else ["Room for", "%d skiers a day" % spec.skiers],
+				["Size", "%d by %d ft" % [spec.size.x * 80, spec.size.y * 80]], ["Steepest ground", "30%"],
+				["Running cost", "%d a day" % spec.daily], ["Takes", "%d days to build" % spec.days]])
+
+func open_office(tab: String) -> void:
+	var again: bool = hud.office.visible and hud.office.tab == tab
+	pick_tool("land" if resort.plots.is_empty() else "")
+	hud.close_card()
+	if not again:
+		hud.office.open(tab)
+
+func show_item(item: Dictionary) -> void:
+	world.picked = {"item": item}
+	world.redraw()
+	for p in resort.projects:
+		if p.item == item:
+			_refresh_card = show_item.bind(item)
+			_show_project(p)
+			return
+	if resort.find(item.id).is_empty():
+		hud.close_card()
+		return
+	var rows := []
+	var details := []
+	var buttons := []
+	var open: bool = resort.in_season() and (item.type == "building" and resort.today.get("open", false) or resort.net.is_open(item.id))
+	var t: Dictionary = resort.today.get("items", {}).get(item.id, {}) if open else {}
+	var s: Dictionary = (resort.season if resort.season.days_open or not resort.last_season else resort.last_season).items.get(item.id, {})
+	if item.type != "building" and resort.in_season():
+		var trouble: String = resort.net.problems.get(item.id, "")
+		rows.append(["Today", trouble if trouble else "Open", Look.BAD if trouble else Look.GOOD])
+	var set_to := func(key: String, value: Variant) -> void:
+		resort.adjust(item, key, value)
+		show_item(item)
+	match item.get("kind", "run"):
+		"run":
+			rows.append(["Rating", _rating(item.rating)])
+			rows.append(["Snow", "%d in, %s" % [item.depth, _surface(item.surface)]])
+			if t:
+				rows.append(["Skiers today", t.skiers])
+			rows.append(_choice("Care", Balance.RUN_CARE, item.care, func(v: String) -> void: set_to.call("care", v)))
+			rows.append(["Costs", "%d a day" % Balance.RUN_CARE[item.care].cost])
+			rows.append("More care keeps the snow smoother, so skiers leave happier.")
+			details = [["Steepest part", "%d%%" % (item.steepest * 100)], ["Length", "%s ft" % Resort.coins(item.length_ft)],
+				["Top to bottom", "%s ft" % Resort.coins(item.drop_ft)], ["Skiers this winter", Resort.coins(s.get("skiers", 0))],
+				["Care this winter", Resort.coins(-s.get("cost", 0))]]
+		"tow", "double":
+			var most := SkiDay.per_hour(item)
+			if t:
+				rows.append(["Average wait", "%d min" % roundi(resort.today.waits.get(item.id, 0.0))])
+				rows.append(["Rides today", "%s, %d%% full" % [Resort.coins(t.rides), 100.0 * t.rides / (most * 6.0)]])
+			rows.append(_choice("Speed", Balance.LIFT_SPEEDS, item.speed, func(v: String) -> void: set_to.call("speed", v)))
+			rows.append(["Carries", "%s riders an hour" % Resort.coins(most)])
+			rows.append(["Costs", "%s a day" % Resort.coins(SkiDay.lift_cost(item))])
+			var spec: Dictionary = Balance.LIFTS[item.kind]
+			details = [["Length", "%s ft" % Resort.coins(item.length_ft)], ["Climbs", "%s ft" % Resort.coins(item.drop_ft)],
+				["Closes in wind over", "%d mph" % spec.wind if spec.wind < 900 else "Never"], ["Rides this winter", Resort.coins(s.get("rides", 0))],
+				["Cost this winter", Resort.coins(-s.get("cost", 0))]]
+		"chalet":
+			for k: String in Balance.MENU:
+				rows.append(_stepper(Balance.MENU[k].name + " price", item.prices[k], func(by: int) -> void: set_to.call(k, item.prices[k] + by)))
+			rows.append("Skiers say: food is %s, drinks are %s." % [_verdict(item.prices.food / float(Balance.MENU.food.fair)), _verdict(item.prices.drink / float(Balance.MENU.drink.fair))])
+			if t:
+				rows.append(["Food sales today", _signed(t.food), Look.GOOD])
+				rows.append(["Drink sales today", _signed(t.drink), Look.GOOD])
+				rows.append(["Staff and supplies", _signed(-t.cost), Look.BAD])
+				rows.append(["Chalet profit today", _signed(t.food + t.drink - t.cost), Look.GOOD if t.food + t.drink >= t.cost else Look.BAD])
+				details = [["Guests today", "%d of %d places" % [t.guests, spec_seats()]], ["Meals sold", t.food_sold], ["Drinks sold", t.drink_sold]]
+			details += [["Food this winter", _signed(s.get("food", 0))], ["Drinks this winter", _signed(s.get("drink", 0))],
+				["Costs this winter", _signed(-s.get("cost", 0))]]
+			if not t:
+				rows.append("Sales show here once the resort is open.")
+		"parking":
+			rows.append(_stepper("Price per car", item.fee, func(by: int) -> void: set_to.call("fee", item.fee + by)))
+			rows.append("Skiers don't mind free parking. A fee earns money, but some stay home and others grumble.")
+			if t:
+				rows.append(["Cars today", "%d of %d" % [t.cars, Balance.BUILDINGS.parking.skiers / Balance.PER_CAR]])
+				rows.append(["Fees today", _signed(t.fees)])
+			rows.append(["Costs", "%d a day" % Balance.BUILDINGS.parking.daily])
+			details = [["Cars this winter", Resort.coins(s.get("cars", 0))], ["Fees this winter", _signed(s.get("fees", 0))]]
+	if t and item.type == "building":
+		rows.append(["Resort today", "%d skiers, %d / 100 happy" % [resort.today.visitors, resort.today.happy]])
+	if item.type != "building":
+		buttons.append(["Close" if item.enabled else "Open", func() -> void:
+			resort.set_enabled(item, not item.enabled)
+			show_item(item)])
+	var back := resort.salvage(item)
+	buttons.append(["Remove", func() -> void:
+		_refresh_card = Callable()
+		hud.show_card("Remove %s?" % item.name, ["You get %s coins back. This can't be undone." % Resort.coins(back)],
+			[["Remove it", func() -> void:
+				resort.remove(item)
+				hud.close_card()], ["Keep it", func() -> void: show_item(item)]])])
+	hud.show_card(item.name, rows, buttons, details)
+	_refresh_card = show_item.bind(item)
+
+func spec_seats() -> int:
+	return int(Balance.BUILDINGS.chalet.seats * Balance.SEATINGS)
+
+func _stepper(label: String, value: int, change: Callable) -> Dictionary:
+	return {"step": label, "value": value, "down": change.bind(-1), "up": change.bind(1)}
+
+func _choice(label: String, from: Dictionary, now: String, set_to: Callable) -> Dictionary:
+	return {"pick": label, "options": from.keys().map(func(k: String) -> Array: return [k, from[k].name]), "now": now, "set": set_to}
+
+func _verdict(x: float) -> String:
+	return "a bargain" if x < 0.8 else "good value" if x < 0.96 else "fair" if x <= 1.05 else "a bit pricey" if x < 1.3 else "far too expensive"
+
+func _show_project(p: Dictionary) -> void:
+	var rows := [["Status", "%d days of work left" % p.days_left if p.started else "Starts tomorrow"]]
+	var closes: Array = resort.net.closed_by(p).map(func(i: Dictionary) -> String: return i.name)
+	if closes:
+		rows.append("Keeps closed: %s." % ", ".join(closes))
+	hud.show_card(p.item.name, rows, [["Cancel work, get %s back" % Resort.coins(resort.cancel_refund(p)), func() -> void:
+		if resort.projects.has(p):
+			resort.cancel(p)
+		hud.close_card()]])
+
+func show_forecast() -> void:
+	_refresh_card = Callable()
+	world.picked = {}
+	var rows := []
+	var names := ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+	var i := 1
+	for f in resort.weather.forecast():
+		var text := "%d°F, %s" % [f.temp, "rain" if f.rain > 0.05 else "%d in of snow" % f.snow if f.snow >= 1.0 else "windy" if f.wind > 30 else "clear"]
+		rows.append([names[(resort.weekday() + i) % 7], text])
+		i += 1
+	rows.append("The third day is the least certain.")
+	hud.show_card("Next three days", rows)
+
+func show_ticket() -> void:
+	_refresh_card = Callable()
+	world.picked = {}
+	var rows := [["Day ticket", "%d coins" % resort.ticket]]
+	var fair: int = resort.today.get("fair", 0) if resort.in_season() else 0
+	if fair:
+		rows.append("Skiers say it's %s." % _verdict(resort.ticket / float(fair)))
+		rows.append(["Skiers today", resort.today.visitors])
+		rows.append(["Ticket sales today", _signed(resort.today.income.tickets)])
+	else:
+		rows.append("You'll hear what skiers think once you open.")
+	var change := func(by: int) -> void:
+		resort.set_ticket(resort.ticket + by)
+		if resort.in_season():
+			resort.refresh()
+		show_ticket()
+	hud.show_card("Ticket price", rows, [["-5", change.bind(-5)], ["-1", change.bind(-1)], ["+1", change.bind(1)], ["+5", change.bind(5)]])
+
+func show_season(s: Dictionary) -> void:
+	speed = 0
+	pick_tool("")
+	var words := {"dry": "A dry winter", "normal": "A normal winter", "big": "A huge snow year"}
+	var rows := [["Profit from skiing", _signed(s.profit), Look.GOOD if s.profit >= 0 else Look.BAD], ["Coins in the bank", Resort.coins(s.cash)],
+		["Skiers", Resort.coins(s.visitors)], ["Days open", "%d of 152" % s.days_open], ["Average happiness", "%d out of 100" % s.happy]]
+	if s.worst:
+		rows.append("What held you back: %s." % SkiDay.LOSS_TEXT[s.worst].to_lower())
+	if s.turned_away > 50:
+		rows.append("%s people were turned away because parking was full." % Resort.coins(s.turned_away))
+	_refresh_card = Callable()
+	hud.show_card("Season %d report" % s.year, rows, [["See the office", func() -> void:
+		speed = 1
+		open_office("Money")], ["On to summer", func() -> void:
+		speed = 1
+		hud.close_card()]], [words[s.winter], ["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
+		["Parking", _signed(s.income.parking)], ["Running costs", _signed(-Resort.sum(s.costs))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
+		["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
+
+func show_broke() -> void:
+	_refresh_card = Callable()
+	hud.show_card("Out of money", ["The resort was in debt for %d days, so the bank closed it." % Balance.BROKE_DAYS], [["Start again", new_game]])
+
+func show_menu() -> void:
+	_refresh_card = Callable()
+	world.picked = {}
+	hud.show_card("Menu", ["The game saves by itself."], [["New game", func() -> void:
+		hud.show_card("Start over?", ["This erases your resort."], [["Start over", new_game], ["Keep playing", hud.close_card]])],
+		["Save and quit", func() -> void:
+			save()
+			get_tree().quit()]])
+
+func new_game() -> void:
+	DirAccess.remove_absolute(SAVE_PATH)
+	get_tree().reload_current_scene()
+
+func _signed(n: int) -> String:
+	return ("+" if n > 0 else "") + Resort.coins(n)
+
+func _rating(r: String) -> String:
+	return {"green": "Green circle", "blue": "Blue square", "black": "Black diamond"}[r]
+
+func _surface(q: float) -> String:
+	return "powder" if q > 0.85 else "good" if q > 0.55 else "worn" if q > 0.4 else "slushy or icy"
+
+# ---------------------------------------------------------------- saving
+
+func save() -> void:
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_var(resort.save())
+
+func load_save() -> Dictionary:
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if not f:
+		return {}
+	var d: Variant = f.get_var()
+	return d if d is Dictionary else {}
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and resort and not resort.over:
+		save()

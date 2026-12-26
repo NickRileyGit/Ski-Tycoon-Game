@@ -1,0 +1,616 @@
+class_name Resort
+extends RefCounted
+## The whole game with no drawing in it: land, building, days, money and saving.
+## `terrain` is anything with height_at(Vector2), has_trees(Vector2i) and boulders(Vector2i).
+
+signal changed                       ## something was built, sold, opened or closed
+signal cleared_tiles(tiles: Array)   ## trees and boulders to take off the map
+signal day_ended(report: Dictionary)
+signal season_ended(report: Dictionary)
+signal went_broke
+signal news(text: String)
+
+const SAVE_VERSION := 2
+const HISTORY_DAYS := 400
+const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
+	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
+const SECOND := {"green": ["Way", "Meadow", "Stroll", "Trail", "Glide"], "blue": ["Cruiser", "Run", "Alley", "Bowl", "Glade"],
+	"black": ["Chute", "Drop", "Face", "Gulch", "Plunge"]}
+
+var terrain: Object
+var weather := Weather.new()
+var cash := Balance.START_CASH
+var day := 0
+var ticket := Balance.DEFAULT_TICKET
+var plots := {}                      ## Vector2i -> price paid
+var cleared := {}                    ## Vector2i -> true
+var runs: Array[Dictionary] = []
+var lifts: Array[Dictionary] = []
+var buildings: Array[Dictionary] = []
+var projects: Array[Dictionary] = []
+var next_id := 1
+var buzz := 62.0                     ## slow average of how happy skiers leave
+var broke_days := 0
+var over := false
+var today := {}                      ## how the current ski day is going to go
+var season := {}
+var last_season := {}
+var last_day := {}
+var seasons: Array[Dictionary] = []
+var history: Array[Dictionary] = []  ## one short line per ski day, for the charts
+var net: Network
+
+func _init(terrain_: Object, seed_value := 0) -> void:
+	terrain = terrain_
+	net = Network.new(self)
+	weather.start(seed_value if seed_value else randi(), day)
+	season = _blank_season()
+	refresh()
+
+# ---------------------------------------------------------------- calendar
+
+func day_of_year() -> int:
+	return day % Balance.YEAR
+
+func year() -> int:
+	return day / Balance.YEAR + 1
+
+func in_season() -> bool:
+	return day_of_year() >= Balance.SEASON_START and day_of_year() <= Balance.SEASON_END
+
+func weekday() -> int:
+	return day % 7   ## 0 is Monday
+
+func date_text(d := day) -> String:
+	var t := d % Balance.YEAR
+	for m: Array in [["Jun", 30], ["Jul", 31], ["Aug", 31], ["Sep", 30], ["Oct", 31], ["Nov", 30], ["Dec", 31],
+			["Jan", 31], ["Feb", 28], ["Mar", 31], ["Apr", 30], ["May", 31]]:
+		if t < m[1]:
+			return "%s %d" % [m[0], t + 1]
+		t -= m[1]
+	return ""
+
+func days_to_opening() -> int:
+	return posmod(Balance.SEASON_START - day_of_year(), Balance.YEAR)
+
+# ---------------------------------------------------------------- land
+
+func can_buy(plot: Vector2i) -> String:
+	if not Land.exists(plot):
+		return "That is past the edge of the mountain."
+	if plots.has(plot):
+		return "You already own this."
+	if plots.is_empty():
+		return "" if plot.y == Land.BANDS - 1 else "Your first plot has to touch the valley road."
+	for n in Land.neighbours(plot):
+		if plots.has(n):
+			return ""
+	return "Only land next to yours is for sale."
+
+func buy_plot(plot: Vector2i) -> String:
+	var why := can_buy(plot)
+	if why:
+		return why
+	var price: int = Land.survey(terrain, plot).price
+	if price > cash:
+		return "You are %s coins short." % coins(price - cash)
+	cash -= price
+	season.land += price
+	plots[plot] = price
+	changed.emit()
+	return ""
+
+func can_sell(plot: Vector2i) -> String:
+	if not plots.has(plot):
+		return "You don't own this."
+	var r := Land.rect(plot)
+	for item: Dictionary in runs + lifts + buildings:
+		for t: Vector2i in item.tiles:
+			if r.has_point(t):
+				return "Remove %s first." % item.name
+	for p in projects:
+		for t: Vector2i in p.item.tiles:
+			if r.has_point(t):
+				return "Work is under way here."
+	return ""
+
+func sell_price(plot: Vector2i) -> int:
+	return int(plots.get(plot, 0) * Balance.SELL_BACK)
+
+func sell_plot(plot: Vector2i) -> String:
+	var why := can_sell(plot)
+	if why:
+		return why
+	cash += sell_price(plot)
+	season.land -= sell_price(plot)
+	plots.erase(plot)
+	changed.emit()
+	return ""
+
+func owns(p: Vector2) -> bool:
+	return plots.has(Land.at_world(p))
+
+# ---------------------------------------------------------------- planning (nothing is spent yet)
+
+## quick skips working out what has to close, for use while the mouse moves.
+## drawn: the line as the player drew it, in world px, either way up.
+func plan_run(drawn: PackedVector2Array, quick := false) -> Dictionary:
+	if RunShape.length(drawn) < 40.0:
+		return _no("That is too short for a run.")
+	var pts := drawn.duplicate()
+	pts[0] = snap_run_end(pts[0])
+	pts[-1] = snap_run_end(pts[-1])
+	if terrain.height_at(pts[0]) < terrain.height_at(pts[-1]):
+		pts.reverse()
+	var path := RunShape.smooth(pts)
+	var shape := RunShape.read(terrain, path)
+	var tiles := _tiles_along(path, Balance.RUN_HALF_WIDTH)
+	var item := {"type": "run", "path": path, "tiles": tiles, "rating": Land.rating(shape.steepest), "steepest": shape.steepest,
+		"length_ft": int(RunShape.length(path) * Balance.FT_PER_PX),
+		"drop_ft": int(shape.drop * Balance.SLOPE_SCALE * Balance.FT_PER_PX), "depth": 0.0, "surface": 0.6, "enabled": true, "care": "normal"}
+	item.name = _run_name(item.rating)
+	var lines := _clearing_lines(tiles)
+	lines.append(["Shape the run", tiles.size() * Balance.GRADE_COST])
+	var plan := _plan(item, lines, 2 + ceili(tiles.size() / 18.0), path, quick)
+	plan.marks = shape.marks
+	plan.joins = _run_joins(path)
+	var why := ""
+	if shape.climb > RunShape.MAX_CLIMB:
+		why = "Skiers would have to climb. Redraw the red parts so they go downhill."
+	for i in path.size():
+		if not owns(path[i]):
+			why = "Runs have to stay on your land."
+			plan.marks[i] = "up"
+	for t in tiles:
+		if not why and _building_at(t):
+			why = "%s is in the way." % _building_at(t).name
+	if why:
+		plan.ok = false
+		plan.why = why
+	return plan
+
+## What a run's two ends connect to. Empty when that end is loose.
+func _run_joins(path: PackedVector2Array) -> Dictionary:
+	var out := {"top": "", "bottom": ""}
+	for run: Dictionary in all_of("run"):
+		if Network.near(run.path, path[0]) >= 0:
+			out.top = run.name
+		if Network.near(run.path, path[-1]) >= 0:
+			out.bottom = run.name
+	for l: Dictionary in all_of("lift"):
+		if Network.near(path, l.top) >= 0:
+			out.top = l.name
+		if Network.near(path, l.bottom) >= 0:
+			out.bottom = l.name
+	return out
+
+func plan_lift(kind: String, a: Vector2, b: Vector2, quick := false) -> Dictionary:
+	var spec: Dictionary = Balance.LIFTS[kind]
+	if terrain.height_at(a) > terrain.height_at(b):
+		var t := a
+		a = b
+		b = t
+	var line := PackedVector2Array()
+	var n := maxi(1, ceili(a.distance_to(b) / 4.0))
+	for i in n + 1:
+		line.append(a.lerp(b, i / float(n)))
+	for p in line:
+		if not owns(p):
+			return _no("Lifts have to stay on your land.")
+	var ft := int(a.distance_to(b) * Balance.FT_PER_PX)
+	if ft < spec.min_ft:
+		return _no("Too short. A %s needs at least %s ft." % [spec.name.to_lower(), coins(spec.min_ft)])
+	if ft > spec.max_ft:
+		return _no("Too long. A %s reaches %s ft at most." % [spec.name.to_lower(), coins(spec.max_ft)])
+	var drop: float = (terrain.height_at(b) - terrain.height_at(a)) * Balance.SLOPE_SCALE * Balance.FT_PER_PX
+	if drop < 40.0:
+		return _no("The top has to be higher than the bottom.")
+	for i in range(11, line.size()):
+		if Balance.SLOPE_SCALE * (terrain.height_at(line[i]) - terrain.height_at(line[i - 11])) / 44.0 > spec.max_slope:
+			return _no("Too steep for a rope tow. Look for gentler ground.")
+	# Room at the bottom for the lift line.
+	var tiles := _tiles_along(line, 4.0)
+	for y in range(0, 3):
+		for x in range(-3, 4):
+			var t := Land.tile_of(a) + Vector2i(x, y)
+			if not tiles.has(t) and plots.has(Land.at_tile(t)):
+				tiles.append(t)
+	for t in tiles:
+		if _building_at(t):
+			return _no("%s is in the way." % _building_at(t).name)
+	var item := {"type": "lift", "kind": kind, "bottom": a, "top": b, "tiles": tiles, "length_ft": ft, "drop_ft": int(drop),
+		"enabled": true, "speed": "normal", "name": "%s %d" % [spec.name, 1 + _count_lifts(kind)]}
+	var lines := _clearing_lines(tiles)
+	lines.append([spec.name, spec.base])
+	lines.append(["%s ft of line" % coins(ft), ft * spec.per_ft])
+	return _plan(item, lines, spec.days, line, quick)
+
+func plan_building(kind: String, at: Vector2) -> Dictionary:
+	var spec: Dictionary = Balance.BUILDINGS[kind]
+	var size: Vector2i = spec.size
+	var corner := Land.tile_of(at) - size / 2
+	var tiles: Array[Vector2i] = []
+	var pts := PackedVector2Array()
+	var steep := 0.0
+	for y in size.y:
+		for x in size.x:
+			var t := corner + Vector2i(x, y)
+			tiles.append(t)
+			var p := (Vector2(t) + Vector2(0.5, 0.5)) * Balance.TILE
+			pts.append(p)
+			steep = maxf(steep, Land.slope(terrain, p))
+			if not owns(p):
+				return _no("That has to go on your land.")
+			if _taken(t):
+				return _no("Something is already there.")
+	if steep > 0.3:
+		return _no("Too steep to build on. Find flatter ground.")
+	var item := {"type": "building", "kind": kind, "tiles": tiles, "corner": corner,
+		"at": (Vector2(corner) + Vector2(size) * 0.5) * Balance.TILE, "name": spec.name}
+	if kind == "chalet":
+		item.prices = {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}
+	else:
+		item.fee = 0
+	var lines := _clearing_lines(tiles)
+	lines.append([spec.name, spec.cost])
+	return _plan(item, lines, spec.days, pts)
+
+func _plan(item: Dictionary, lines: Array, days: int, zone: PackedVector2Array, quick := false) -> Dictionary:
+	var cost := 0
+	for l: Array in lines:
+		cost += l[1]
+	var project := {"item": item, "cost": cost, "days": days, "days_left": days, "zone": zone, "started": false}
+	var plan := {"ok": cost <= cash, "why": "", "cost": cost, "lines": lines, "days": days, "item": item,
+		"project": project, "closes": [] if quick else net.closed_by(project)}
+	if cost > cash:
+		plan.why = "You are %s coins short." % coins(cost - cash)
+	return plan
+
+func _no(why: String) -> Dictionary:
+	return {"ok": false, "why": why}
+
+## Pulls a click onto a nearby lift station or run, so things join up.
+func snap_run_end(p: Vector2) -> Vector2:
+	var best := Balance.JOIN
+	var out := p
+	for l in all_of("lift"):
+		for e: Vector2 in [l.bottom, l.top]:
+			if e.distance_to(p) < best:
+				best = e.distance_to(p)
+				out = e
+	if out != p:
+		return out
+	best = 14.0
+	for r in all_of("run"):
+		for q: Vector2 in r.path:
+			if q.distance_to(p) < best:
+				best = q.distance_to(p)
+				out = q
+	return out
+
+## Finished things and things being built.
+func all_of(type: String) -> Array:
+	var out: Array = {"run": runs, "lift": lifts, "building": buildings}[type].duplicate()
+	for p in projects:
+		if p.item.type == type:
+			out.append(p.item)
+	return out
+
+# ---------------------------------------------------------------- building
+
+func build(plan: Dictionary) -> String:
+	if not plan.ok:
+		return plan.why
+	if plan.cost > cash:
+		return "You are %s coins short." % coins(plan.cost - cash)
+	cash -= plan.cost
+	season.building += plan.cost
+	plan.item.id = next_id
+	plan.project.id = next_id
+	plan.item.paid = plan.cost
+	next_id += 1
+	projects.append(plan.project)
+	refresh()
+	return ""
+
+func cancel_refund(project: Dictionary) -> int:
+	return int(project.cost * (Balance.CANCEL_REFUND if project.started else 1.0))
+
+func cancel(project: Dictionary) -> void:
+	cash += cancel_refund(project)
+	season.building -= cancel_refund(project)
+	projects.erase(project)
+	refresh()
+
+func salvage(item: Dictionary) -> int:
+	return 0 if item.type == "run" else int(item.paid * Balance.SALVAGE)
+
+func remove(item: Dictionary) -> void:
+	cash += salvage(item)
+	season.building -= salvage(item)
+	runs.erase(item)
+	lifts.erase(item)
+	buildings.erase(item)
+	refresh()
+
+func set_enabled(item: Dictionary, on: bool) -> void:
+	item.enabled = on
+	refresh()
+
+## Changes one setting on something you built, such as a lift's speed or a price.
+func adjust(item: Dictionary, key: String, value: Variant) -> void:
+	if key in ["food", "drink"]:
+		item.prices[key] = clampi(value, 1, 60)
+	elif key == "fee":
+		item.fee = clampi(value, 0, 40)
+	else:
+		item[key] = value
+	refresh()
+
+func set_ticket(price: int) -> void:
+	ticket = clampi(price, 5, 200)
+	changed.emit()
+
+func find(id: int) -> Dictionary:
+	for i: Dictionary in runs + lifts + buildings:
+		if i.id == id:
+			return i
+	return {}
+
+func refresh() -> void:
+	net.rebuild()
+	if in_season():
+		today = SkiDay.play(self)
+	changed.emit()
+
+func has_trees(t: Vector2i) -> bool:
+	return not cleared.has(t) and terrain.has_trees(t)
+
+func has_boulders(t: Vector2i) -> bool:
+	return not cleared.has(t) and bool(terrain.boulders(t))
+
+func _clearing_lines(tiles: Array[Vector2i]) -> Array:
+	var trees := 0
+	var rocks := 0
+	for t in tiles:
+		trees += int(has_trees(t))
+		rocks += int(has_boulders(t))
+	var out := []
+	if trees:
+		out.append(["Clear trees (%d tiles)" % trees, trees * Balance.TREE_COST])
+	if rocks:
+		out.append(["Haul away boulders (%d tiles)" % rocks, rocks * Balance.BOULDER_COST])
+	return out
+
+func _tiles_along(pts: PackedVector2Array, half: float) -> Array[Vector2i]:
+	var seen := {}
+	for p in pts:
+		for d: Vector2 in [Vector2.ZERO, Vector2(half, 0), Vector2(-half, 0), Vector2(0, half), Vector2(0, -half)]:
+			seen[Land.tile_of(p + d)] = true
+	var out: Array[Vector2i] = []
+	out.assign(seen.keys())
+	return out
+
+func _taken(t: Vector2i) -> bool:
+	for type: String in ["run", "lift", "building"]:
+		for i: Dictionary in all_of(type):
+			if i.tiles.has(t):
+				return true
+	return false
+
+func _building_at(t: Vector2i) -> Dictionary:
+	for b: Dictionary in all_of("building"):
+		if b.tiles.has(t):
+			return b
+	return {}
+
+func _count_lifts(kind: String) -> int:
+	return all_of("lift").filter(func(l: Dictionary) -> bool: return l.kind == kind).size()
+
+func _run_name(rating: String) -> String:
+	var used := all_of("run").map(func(r: Dictionary) -> String: return r.name)
+	for k in 200:
+		var n: String = FIRST[(next_id * 5 + k) % FIRST.size()] + " " + SECOND[rating][(next_id + k / 3) % 5]
+		if not used.has(n):
+			return n
+	return "Run %d" % next_id
+
+# ---------------------------------------------------------------- days
+
+## Finishes today and starts tomorrow.
+func next_day() -> void:
+	if over:
+		return
+	var report := _close_out()
+	last_day = report
+	day_ended.emit(report)
+	if day_of_year() == Balance.SEASON_END:
+		_end_season()
+	day += 1
+	if day_of_year() == 0:
+		season = _blank_season()
+	if day_of_year() == 100:
+		weather.roll_winter()
+	weather.advance(day)
+	if day == Balance.SEASON_START - 3:
+		# The first winter always starts with one good storm, so opening day has snow.
+		weather.days[2].merge({"snow": 11.0, "rain": 0.0, "temp": 25}, true)
+		weather.days[1].merge({"snow": 8.0, "rain": 0.0, "temp": 24}, true)
+	_overnight_snow()
+	_work_on_projects()
+	refresh()
+
+func _close_out() -> Dictionary:
+	var skiing: bool = in_season() and today.get("open", false)
+	var r: Dictionary = today.duplicate(true) if skiing else {"open": false, "visitors": 0, "happy": 0.0, "losses": {},
+		"income": SkiDay.no_income(), "costs": SkiDay.standing_costs(self), "items": {}, "why": today.get("why", "") if in_season() else ""}
+	r.day = day
+	r.net = sum(r.income) - sum(r.costs)
+	cash += r.net
+	if skiing:
+		for part: String in ["income", "costs"]:
+			for k: String in r[part]:
+				season[part][k] = season[part].get(k, 0) + r[part][k]
+	else:
+		season.costs.closed = season.costs.get("closed", 0) + sum(r.costs)
+	for id: int in r.items:
+		var total: Dictionary = season.items.get_or_add(id, {})
+		for k: String in r.items[id]:
+			total[k] = total.get(k, 0) + r.items[id][k]
+	if skiing:
+		season.days_open += 1
+		season.visitors += r.visitors
+		season.happy_sum += r.happy * r.visitors
+		season.turned_away += r.turned_away
+		buzz = lerpf(buzz, r.happy, 0.06)
+		if r.visitors > season.best_day:
+			season.best_day = r.visitors
+			season.best_date = date_text()
+		for k: String in r.losses:
+			season.losses[k] = season.losses.get(k, 0.0) + r.losses[k] * r.visitors
+	if in_season():
+		history.append({"day": day, "visitors": r.visitors, "happy": roundi(r.happy), "net": r.net})
+		if history.size() > HISTORY_DAYS:
+			history.pop_front()
+	# The bank only counts winter days, when you have a way to earn.
+	if cash >= 0:
+		broke_days = 0
+	elif in_season():
+		broke_days += 1
+	if broke_days >= Balance.BROKE_DAYS:
+		over = true
+		went_broke.emit()
+	return r
+
+static func sum(d: Dictionary) -> int:
+	var n := 0
+	for k: String in d:
+		n += d[k]
+	return n
+
+## What a stretch of days earned from running the resort, leaving out building and land.
+static func profit(s: Dictionary) -> int:
+	return sum(s.income) - sum(s.costs)
+
+func _overnight_snow() -> void:
+	var w := weather.today()
+	if day_of_year() < Balance.SEASON_START - 20 or day_of_year() > Balance.SEASON_END:
+		for r in runs:
+			r.depth = 0.0
+		return
+	for r in runs:
+		var mid: Vector2 = r.path[r.path.size() / 2]
+		var temp: float = w.temp - terrain.height_at(mid) / 450.0 * 6.0
+		var fresh: float = w.snow
+		r.depth += fresh * 0.75
+		var melt: float = maxf(0.0, temp - 33.0) * 0.09 + w.rain * 1.2
+		var traffic: float = last_day.get("run_load", {}).get(r.id, 0.0)
+		r.depth = maxf(0.0, r.depth - melt - 0.06 - traffic * 0.0012)
+		if fresh >= 1.0:
+			r.surface = minf(1.0, maxf(r.surface, 0.55) + fresh * 0.09)
+		elif temp > 37.0 or w.rain > 0.05:
+			r.surface = lerpf(r.surface, 0.3, 0.45)
+		else:
+			r.surface = lerpf(r.surface, Balance.RUN_CARE[r.care].rest, 0.18) - minf(0.05, traffic * 0.0002)
+
+func _work_on_projects() -> void:
+	for p: Dictionary in projects.duplicate():
+		if not p.started:
+			p.started = true
+			var fresh: Array = p.item.tiles.filter(func(t: Vector2i) -> bool: return not cleared.has(t))
+			for t: Vector2i in fresh:
+				cleared[t] = true
+			cleared_tiles.emit(fresh)
+		p.days_left -= 1
+		if p.days_left > 0:
+			continue
+		projects.erase(p)
+		match p.item.type:
+			"run":
+				# A fresh cut catches up with the snow around it.
+				for r in runs:
+					p.item.depth = maxf(p.item.depth, r.depth * 0.8)
+				runs.append(p.item)
+			"lift": lifts.append(p.item)
+			"building": buildings.append(p.item)
+		news.emit("%s is finished." % p.item.name)
+
+func _blank_season() -> Dictionary:
+	return {"income": SkiDay.no_income(), "costs": {}, "items": {}, "land": 0, "building": 0, "days_open": 0, "visitors": 0,
+		"happy_sum": 0.0, "turned_away": 0, "best_day": 0, "best_date": "", "losses": {}}
+
+func _end_season() -> void:
+	last_season = season.duplicate(true)
+	last_season.year = year()
+	last_season.winter = weather.winter
+	last_season.runs = runs.size()
+	last_season.happy = season.happy_sum / maxi(1, season.visitors)
+	last_season.profit = profit(season)
+	last_season.cash = cash
+	var worst := ""
+	for k: String in season.losses:
+		if worst == "" or season.losses[k] > season.losses[worst]:
+			worst = k
+	last_season.worst = worst
+	seasons.append(last_season)
+	season_ended.emit(last_season)
+
+# ---------------------------------------------------------------- saving
+
+func save() -> Dictionary:
+	var d := {"version": SAVE_VERSION, "weather": weather.save()}
+	for k: String in _saved():
+		var v: Variant = get(k)
+		d[k] = v.duplicate(true) if v is Dictionary or v is Array else v
+	return d
+
+func restore(d: Dictionary) -> bool:
+	if d.get("version", 0) == 1:
+		d = _from_version_1(d)
+	if d.get("version", 0) != SAVE_VERSION:
+		return false
+	weather.restore(d.weather)
+	for k: String in _saved():
+		if get(k) is Array:
+			get(k).assign(d[k])
+		else:
+			set(k, d[k])
+	refresh()
+	return true
+
+## The first release had no menu prices, lift speeds, run care or separate income streams.
+func _from_version_1(old: Dictionary) -> Dictionary:
+	var d := old.duplicate(true)
+	d.version = 2
+	d.history = []
+	d.last_day = {}
+	var things: Array = d.runs + d.lifts + d.buildings
+	for p: Dictionary in d.projects:
+		things.append(p.item)
+	for i: Dictionary in things:
+		match i.type:
+			"run": i.care = "normal"
+			"lift": i.speed = "normal"
+			"building":
+				if i.kind == "chalet":
+					i.prices = {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}
+				else:
+					i.fee = 0
+	for s: Dictionary in [d.season, d.last_season] + d.seasons:
+		if s:
+			s.income = {"tickets": s.tickets, "food": s.food, "drink": 0, "parking": 0}
+			s.costs = {"staff": s.staff, "closed": s.upkeep}
+			s.items = {}
+	return d
+
+func _saved() -> Array[String]:
+	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "projects", "next_id", "buzz",
+		"broke_days", "over", "season", "last_season", "last_day", "seasons", "history"]
+
+static func coins(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.right(3) + out
+		s = s.left(-3)
+	return ("-" if n < 0 else "") + s + out
