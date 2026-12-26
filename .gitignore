@@ -1,0 +1,7 @@
+# Godot's local cache, rebuilt on every machine
+.godot/
+/android/
+# Exported builds
+/build/
+# macOS
+.DS_Store
