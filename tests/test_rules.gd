@@ -40,7 +40,9 @@ func _init() -> void:
 		"hotels": test_hotels.bind(land),
 		"seasons": test_seasons.bind(land),
 		"parks": test_parks.bind(land),
-		"olympics": test_olympics.bind(land),
+		"events": test_events.bind(land),
+		"ladder": test_ladder.bind(land),
+		"event_odds": test_event_odds,
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -974,139 +976,185 @@ func test_parks(land: Object) -> void:
 	old.restore(FileAccess.open("res://tests/version_9.save", FileAccess.READ).get_var())
 	check(old.parks().is_empty() and old.parks_rating() == 0.0 and old.today.losses.keys().all(func(k: String) -> bool: return not k.contains("park") or k == "parking"), "an older save has no parks and loses nothing for it")
 
-## A resort with these amounts of everything, without building it.
-class Bidder extends Olympics:
+## A bid with these amounts of everything, without building it.
+class Bidder extends Contest:
 	var amounts := {}
 	func measure() -> Dictionary:
 		return amounts
 
-## How often a bid that is this far from the minimum (0) to the best (1) wins.
-func win_rate(level: float, weak := "") -> float:
+## How often a bid wins. level: how far everything is from the minimum (0) to the top (1), unless `amounts` says otherwise.
+func win_rate(event: String, level: float, amounts := {}) -> float:
 	var r := Resort.new(FakeTerrain.new(), 1)
 	var won := 0
 	const TRIES := 400
 	for i in TRIES:
-		var o := Bidder.new(r)
-		o.seed_value = i + 1
-		for k: String in Balance.OLYMPICS:
-			o.amounts[k] = lerpf(Balance.OLYMPICS[k].least, Balance.OLYMPICS[k].best, 0.0 if k == weak else level)
+		var o := Bidder.new(r, event, i + 1)
+		for k: String in o.spec.needs:
+			o.amounts[k] = amounts.get(k, lerpf(o.spec.needs[k][0], o.spec.needs[k][1], level))
 		var n := 4 + i % 3
 		o.applied = n
-		r.day = Olympics.vote_day(n)
+		r.day = o.vote_day(n)
 		o._vote(n)
 		won += int(o.results[-1].won)
 	return won / float(TRIES)
 
-func test_olympics(land: Object) -> void:
-	for n in range(1, 9):
-		check(Olympics.vote_day(n) / Balance.YEAR + 1 == n * 4 and Olympics.next_vote_on(Olympics.vote_day(n)) == n, "vote %d is in year %d" % [n, n * 4])
+func test_events(land: Object) -> void:
 	var r := opened(land)
+	for k: String in Balance.EVENTS:
+		var e: Contest = r.events[k]
+		for n in range(1, 9):
+			check(e.vote_day(n) / Balance.YEAR + 1 == n * e.spec.every and e.next_vote_on(e.vote_day(n)) == n and e.next_vote_on(e.vote_day(n) + 1) == n + 1, "%s vote %d is in year %d" % [k, n, n * e.spec.every])
+		for need: String in e.spec.needs:
+			check(e.spec.needs[need][0] < e.spec.needs[need][1] and Balance.MEASURES.has(need) and Contest.WORDS.has(need), "%s: %s has numbers and words" % [k, need])
+		for who: Dictionary in Contest.RIVALS[k]:
+			for need: String in who.best + who.worst:
+				check(e.spec.needs.has(need), "%s is known for something %s look at" % [who.name, k])
+	check(r.date_text(r.events.olympics.vote_day(1)) == "Mar 1" and r.date_text(r.events.olympics.deadline(1)) == "Feb 1", "the Olympic vote is on Mar 1, and bids close on Feb 1")
+	check(r.events.national.held_in(5) == 5 and r.events.olympics.held_in(3) == 13, "small events are held the same winter, the Olympics a year later")
 	Autopilot.run_days(r, 10)
-	check(r.date_text(Olympics.vote_day(1)) == "Mar 1", "on Mar 1")
-	check(r.date_text(Olympics.deadline(1)) == "Feb 1", "and bids close on Feb 1")
 	r.cash = 9_000_000
-	check(r.olympics.missing().size() == Olympics.criteria().size() and r.olympics.apply() != "" and r.cash == 9_000_000, "a first hill can't apply, and pays nothing")
+	check(r.events.regional.missing().size() == 5 and r.events.regional.apply() != "" and r.cash == 9_000_000, "a first hill can't apply, and pays nothing")
 
 	# Every measure, on a big resort.
 	var big := big_resort(12, 6)
 	big.day = 14 * Balance.YEAR
 	big.winter_on = false
-	var got := big.olympics.measure()
+	var bid: Contest = big.events.national
+	var got := bid.measure()
 	print("12 lifts and 72 runs: ", got)
 	check(got.acres > 300 and got.black == 24 and got.drop == 900 and got.village == 0 and got.snow == 0, "acres, black runs and drop are measured")
 	big.runs[2].drop_ft = 1200
 	big.runs[2].enabled = false
-	check(big.olympics.measure().black == 23 and big.olympics.measure().drop == 900, "closed runs don't count")
+	check(bid.measure().black == 23 and bid.measure().drop == 900, "closed runs don't count")
 	big.runs[2].enabled = true
 	for kind: String in Balance.SHOPS.keys().filter(func(k: String) -> bool: return k != "hotel"):
-		check(big.olympics.measure().village == 0, "one missing kind of shop leaves the village at nothing")
+		check(bid.measure().village == 0, "one missing kind of shop leaves the village at nothing")
 		big.shops.append({"type": "shop", "kind": kind, "level": 1, "lot": big.shops.size(), "tiles": [], "name": kind, "id": 90_000 + big.shops.size(), "paid": 0})
-	check(big.olympics.measure().village == 2500 and big.olympics.measure().rooms == 0, "the whole village counts, and has no hotel yet")
+	check(bid.measure().village == 2500 and bid.measure().rooms == 0, "the whole village counts, and has no hotel yet")
 	big.shops.append({"type": "shop", "kind": "hotel", "level": 2, "lot": 7, "tiles": [], "name": "H", "id": 90_050, "paid": 0})
-	check(big.olympics.measure().rooms == 800 and big.olympics.measure().village == 2500, "hotels count as rooms, not as shops")
+	check(bid.measure().rooms == 800 and bid.measure().village == 2500, "hotels count as rooms, not as shops")
 	for run in big.runs:
 		for k in range(4, run.path.size(), 9):
 			big.snowmakers.append({"id": 95_000 + big.snowmakers.size(), "type": "snowmaker", "name": "S", "at": run.path[k], "tiles": [], "target": "off", "made": 0.0, "cost": 0, "why": "", "paid": 0})
 	big.refresh()
-	check(big.olympics.measure().snow > 95, "and snowmakers")
+	check(bid.measure().snow > 95, "and snowmakers")
 	big.buzz = 70.0
-	check(big.olympics.missing().size() == 1 and big.olympics.measure().parks == 0, "a terrain park is all it lacks: %s" % [big.olympics.missing()])
+	check(bid.missing().is_empty() and bid.measure().parks == 0 and big.events.xgames.missing().has("park1"), "ready for nationals, but not for the X Games")
 	var park: Dictionary = big.runs[0].duplicate(true)
 	park.merge({"id": 96_000, "kind": "park", "rating": "park", "level": 4, "skied": big.day, "features": []}, true)
 	for f: Array in [["superpipe", 0], ["bigair", 2]]:
 		park.features.append({"type": "feature", "kind": f[0], "spot": f[1], "park": park.id, "tiles": [], "name": f[0], "id": park.id + park.features.size() + 1, "paid": 0})
 	big.runs.append(park)
-	check(big.olympics.measure().parks >= 60, "a good park counts: %d" % big.olympics.measure().parks)
-	big.cash = 999_999
-	check(big.olympics.apply().contains("short"), "a bid costs money")
+	check(bid.measure().parks >= 60 and bid.measure().park1 == bid.measure().parks and bid.measure().park2 == 0, "a good park counts: %d" % bid.measure().parks)
+	var second := park.duplicate(true)
+	second.id = 97_000
+	second.features.pop_back()
+	big.runs.append(second)
+	check(bid.measure().park1 > bid.measure().park2 and bid.measure().park2 > 0, "and so does a second one: %d" % bid.measure().park2)
 	big.cash = 5_000_000
-	check(big.olympics.missing().is_empty() and big.olympics.apply() == "" and big.cash == 4_000_000, "then it can apply: %s" % [big.olympics.missing()])
-	check(big.olympics.apply() != "" and big.cash == 4_000_000, "only once")
-	var field := big.olympics.rivals()
-	check(field.size() == 4 and field.hash() == big.olympics.rivals().hash(), "against the same four rivals each time you look")
+	check(bid.apply().contains("Regional") and big.cash == 5_000_000, "nationals stay locked before regionals: " + bid.can_apply())
+	big.events.regional.results.append({"vote": 14, "won": true, "winner": "You", "held": 14})
+	big.cash = 249_999
+	check(bid.apply().contains("short"), "a bid costs money")
+	big.cash = 5_000_000
+	check(bid.missing().is_empty() and bid.apply() == "" and big.cash == 4_750_000, "then it can apply: %s" % [bid.missing()])
+	check(bid.apply() != "" and big.cash == 4_750_000, "only once")
+	var field := bid.rivals()
+	check(field.size() == 4 and field.hash() == bid.rivals().hash(), "against the same four rivals each time you look")
 	var kept := Resort.new(big.terrain, 77)
-	check(kept.restore(bytes_to_var(var_to_bytes(big.save()))) and kept.olympics.has_applied() and kept.olympics.rivals().hash() == field.hash() and kept.olympics.mood().hash() == big.olympics.mood().hash(), "also after loading")
-	var words := big.olympics.standing()
-	check(words.word != "" and Olympics.WORDS.has(words.doubt), "and hears where it stands: " + words.word)
+	check(kept.restore(bytes_to_var(var_to_bytes(big.save()))) and kept.events.national.has_applied() and kept.events.national.rivals().hash() == field.hash() and kept.events.national.mood().hash() == bid.mood().hash(), "also after loading")
+	var words := bid.standing()
+	check(words.word != "" and Contest.WORDS.has(words.doubt), "and hears where it stands: " + words.word)
 	var seen := []
-	big.olympics.voted.connect(func(x: Dictionary) -> void: seen.append(x))
-	big.day = Olympics.vote_day(4) - 1
+	bid.voted.connect(func(x: Dictionary) -> void: seen.append(x))
+	big.day = bid.vote_day(15) - 1
 	big.next_day()
 	check(seen.size() == 1 and seen[0].bid and seen[0].bids.size() == 5 and seen[0].bids.reduce(func(n: int, b: Dictionary) -> int: return n + b.votes, 0) == Balance.COMMITTEE, "the committee votes on the day")
 	check(seen[0].bids[0].votes > seen[0].bids[1].votes, "and the winner has the most votes")
 	big.next_day()
-	check(seen.size() == 1 and big.olympics.next_vote() == 5 and not big.olympics.has_applied(), "once, and then the next race begins")
+	check(seen.size() == 1 and bid.next_vote() == 16 and not bid.has_applied(), "once, and then the next race begins")
 
-	# Winning: the Games bring crowds, money and tokens.
-	big = big_resort(12, 6)
-	big.olympics.host_year = 1
-	big.day = Balance.GAMES[0] - 1
-	big.refresh()
-	check(not big.today.income.has("games"), "nothing before the Games")
-	big.next_day()
-	var on: Dictionary = big.today
-	big.olympics.host_year = 0
-	big.refresh()
-	check(on.income.games == Balance.GAMES_PAY and on.visitors > big.today.visitors * 1.3 and not big.today.income.has("games"), "the Games bring a crowd and pay")
-	big.olympics.host_year = 1
-	big.day = Balance.GAMES[1]
-	var before := big.market
-	big.next_day()
-	check(big.market > before * 1.15 and not big.olympics.is_host(), "and fame that lasts")
-	big.olympics.results.append({"vote": 1, "won": true, "winner": "You"})
-	var tokens := big.tokens
-	big.next_day()
-	big.next_day()
-	check(big.tokens == tokens + Goals.LIST[0].tokens, "winning pays tokens once")
+## Hosting one event opens the next, all the way up.
+func test_ladder(land: Object) -> void:
+	var r := big_resort(12, 6)
+	var keys := Balance.EVENTS.keys()
+	r.day = 0
+	for i in keys.size():
+		var e: Contest = r.events[keys[i]]
+		for k: String in keys.slice(i + 1):
+			check(not r.events[k].is_unlocked() and r.events[k].can_apply().contains(r.events[k].before().spec.name), "%s waits for the one before" % k)
+		check(e.is_unlocked() and EventsPage.aim(r.events) == keys[i], "%s is open" % keys[i])
+		var n := e.next_vote()
+		e.results.append({"vote": n, "won": true, "winner": "You", "held": e.held_in(n), "bid": true})
+		e.host_year = e.held_in(n)
+		r.day = (e.host_year - 1) * Balance.YEAR + e.spec.days[0] - 1
+		r.winter_on = true
+		r.refresh()
+		check(not r.today.income.has("games") and e.is_host() and (i + 1 == keys.size() or not r.events[keys[i + 1]].is_unlocked()), "winning the vote isn't enough, you have to hold it")
+		var usual: int = r.today.visitors
+		var held := e.host_year
+		e.host_year = 0
+		r.day += 1
+		r.refresh()
+		usual = r.today.visitors
+		e.host_year = held
+		r.refresh()
+		check(e.is_on() and r.today.income.games == e.spec.pay and r.today.visitors > usual * 1.15, "%s bring a crowd and pay" % keys[i])
+		r.day = (held - 1) * Balance.YEAR + e.spec.days[1]
+		var before := r.market
+		var tokens := r.tokens
+		r.next_day()
+		check(r.market > before * (e.spec.fame - 0.02) and not e.is_host() and e.has_hosted(), "and leave fame behind")
+		r.next_day()
+		check(r.tokens == tokens + e.spec.tokens, "winning %s pays tokens once" % keys[i])
+	check(EventsPage.aim(r.events) == "olympics", "the top stays open")
 
-	# How hard it is.
-	var odds := {}
-	for level: float in [0.0, 0.25, 0.5, 0.65, 0.8, 0.9, 1.0]:
-		odds[level] = win_rate(level)
-	print("chance to win, from only the minimum (0) to the best of everything (1): ", odds)
-	print("the same at 0.9 with one weak spot: ", win_rate(0.9, "village"))
-	check(odds[0.0] == 0.0 and odds[0.25] == 0.0 and odds[0.5] < 0.1, "the minimum never wins")
-	check(odds[0.8] > 0.3 and odds[1.0] > 0.95, "a giant resort usually does")
-	check(win_rate(0.9, "village") < odds[0.9] - 0.1, "a weak spot hurts")
-	var winners := {}
-	var o := Resort.new(FakeTerrain.new(), 5).olympics
-	for n in range(1, 60):
-		o.resort.day = Olympics.vote_day(n)
-		o._vote(n)
-		winners[o.results[-1].winner] = winners.get(o.results[-1].winner, 0) + 1
-		check(n == 1 or o.results[-1].winner != o.results[-2].winner, "nobody hosts twice in a row")
-	print("59 votes without you: ", winners)
-	check(winners.size() >= 7, "different resorts win")
-
-	# A save from before this.
+	# Saves from before, without any events and with only the Olympics.
 	var old: Dictionary = FileAccess.open("res://tests/version_10.save", FileAccess.READ).get_var()
 	var s := Resort.new(land, 1)
-	check(s.restore(old) and s.notice.contains(Olympics.NAME) and s.cash == old.cash, "a save from before the Olympics loads and says what's new")
+	check(s.restore(old) and s.notice.contains("ladder") and s.cash == old.cash and not s.events.national.is_unlocked(), "a save from before events loads and says what's new")
 	var again := Resort.new(land, 2)
 	again.restore(bytes_to_var(var_to_bytes(s.save())))
-	check(not again.notice.contains(Olympics.NAME) and again.olympics.seed_value == s.olympics.seed_value, "but only once")
+	check(not again.notice.contains("ladder") and again.events.regional.seed_value == s.events.regional.seed_value, "but only once")
 	Autopilot.run_days(s, Balance.YEAR * 4)
-	check(s.olympics.results.size() == 1 and not s.olympics.results[0].bid, "and votes go on without the player")
+	check(s.events.regional.results.size() == 4 and s.events.olympics.results.size() == 1 and not s.events.olympics.results[0].bid, "and votes go on without the player")
+	old.olympics = {"seed": 42, "applied": 1, "results": [], "host_year": 0}
+	s = Resort.new(land, 1)
+	check(s.restore(old) and s.events.olympics.has_applied() and s.events.olympics.is_unlocked() and s.notice.contains("still stands"), "an Olympic bid already in still stands")
+	s.day = s.events.olympics.vote_day(1) - 1
+	s.next_day()
+	check(s.events.olympics.results.size() == 1 and s.events.olympics.results[0].bid, "and gets its vote")
+	old.olympics = {"seed": 42, "applied": 1, "results": [{"vote": 1, "year": 4, "bid": true, "won": true, "winner": "You", "bids": [], "praise": "", "doubt": ""}], "host_year": 5}
+	old.day = 4 * Balance.YEAR + 100
+	s = Resort.new(land, 1)
+	check(s.restore(old) and s.events.olympics.is_host() and s.events.olympics.results[0].held == 5 and s.events.xgames.is_unlocked(), "and so does an Olympics already won")
+
+func test_event_odds() -> void:
+	for event: String in Balance.EVENTS:
+		var odds := {}
+		for level: float in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]:
+			odds[level] = win_rate(event, level)
+		print("%s, chance to win from only the minimum (0) to the top (1): %s" % [event, odds])
+		check(odds[1.0] > 0.95, "the best possible bid for %s wins" % event)
+	# What Nick's resort had on Dec 27, when they said it should be about right for nationals.
+	var nick := {"acres": 350, "black": 6, "drop": 1465, "room": 5592}
+	print("that resort at regionals %.2f, nationals %.2f with small shops and a hotel, %.2f with better ones" % [win_rate("regional", 0.7, nick), win_rate("national", 0.1, nick), win_rate("national", 0.4, nick)])
+	check(win_rate("regional", 0.7, nick) > 0.8, "a resort that size nearly always gets regionals")
+	check(win_rate("national", 0.3, nick) > 0.25 and win_rate("national", 0.3, nick) < 0.75, "and has a fair chance at nationals")
+	check(win_rate("olympics", 0.0) == 0.0 and win_rate("olympics", 0.5) < 0.05, "the Olympics stay very hard")
+	check(win_rate("olympics", 0.9, {"village": 5000}) < win_rate("olympics", 0.9) - 0.1, "a weak spot hurts")
+	var was := {"acres": 900, "black": 50, "drop": 1700, "room": 14_000, "village": 10_000, "rooms": 3500, "parks": 95, "snow": 90, "fame": 95}
+	print("a bid that always won the Olympics before: %.2f now" % win_rate("olympics", 1.0, was))
+	check(win_rate("olympics", 1.0, was) < 0.75, "harder than they were")
+	for event: String in Balance.EVENTS:
+		var winners := {}
+		var o: Contest = Resort.new(FakeTerrain.new(), 5).events[event]
+		for n in range(1, 60):
+			o.resort.day = o.vote_day(n)
+			o._vote(n)
+			winners[o.results[-1].winner] = winners.get(o.results[-1].winner, 0) + 1
+			check(n == 1 or o.results[-1].winner != o.results[-2].winner, "nobody hosts twice in a row")
+		check(winners.size() >= 5, "different resorts win: %s" % winners)
 
 func test_hotels(land: Object) -> void:
 	var r := opened(land)

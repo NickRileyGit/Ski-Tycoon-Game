@@ -2,9 +2,9 @@ class_name Office
 extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
-const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "games": "Olympic organizers"}
+const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "games": "Event organizers"}
 const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain park crews", "services": "Patrol and guest services", "snowmaking": "Snowmaking", "chalet": "Chalet staff", "supplies": "Food and drink supplies",
-	"parking": "Parking upkeep", "shops": "Village staff and supplies", "hotels": "Hotel staff and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Olympic bid", "closed": "Closed days (land tax, office)"}
+	"parking": "Parking upkeep", "shops": "Village staff and supplies", "hotels": "Hotel staff and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
 signal closed
@@ -28,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Village", "Money", "Years", "Olympics"]:
+	for t: String in ["Overview", "Skiers", "Village", "Money", "Years", "Events"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -40,6 +40,7 @@ func _init() -> void:
 
 func open(which := tab) -> void:
 	tab = which
+	custom_minimum_size.x = 940 if tab == "Events" else 840
 	visible = true
 	for t: String in _tabs:
 		_tabs[t].set_pressed_no_signal(t == tab)
@@ -52,14 +53,15 @@ func open(which := tab) -> void:
 		"Village": _village()
 		"Money": _money()
 		"Years": _years()
-		"Olympics": OlympicsPage.fill(self, _body)
+		"Events": EventsPage.fill(self, _body)
 	for i in 2:
 		await get_tree().process_frame
 		reset_size()
 
 func close() -> void:
 	_year = -1
-	OlympicsPage.show_vote = false
+	EventsPage.show_vote = false
+	EventsPage.picked = ""
 	if visible:
 		visible = false
 		closed.emit()
