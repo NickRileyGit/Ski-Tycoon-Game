@@ -2,9 +2,9 @@ class_name Office
 extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
-const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "games": "Event organizers"}
-const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain park crews", "services": "Patrol and guest services", "snowmaking": "Snowmaking", "chalet": "Chalet staff", "supplies": "Food and drink supplies",
-	"parking": "Parking upkeep", "shops": "Village staff and supplies", "hotels": "Hotel staff and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "closed": "Closed days (land tax, office)"}
+const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "goals": "Winter goal", "games": "Event organizers"}
+const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
+	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
 signal closed
@@ -28,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Village", "Money", "Years", "Events"]:
+	for t: String in ["Overview", "Skiers", "Crews", "Village", "Money", "Goals", "Years", "Events"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -40,8 +40,9 @@ func _init() -> void:
 
 func open(which := tab) -> void:
 	tab = which
-	custom_minimum_size.x = 940 if tab == "Events" else 840
+	custom_minimum_size.x = 940 if tab in ["Events", "Crews", "Goals"] else 840
 	visible = true
+	_body.add_theme_constant_override("separation", 6 if tab in ["Crews", "Goals"] else 10)     # The tallest ones.
 	for t: String in _tabs:
 		_tabs[t].set_pressed_no_signal(t == tab)
 	for c in _body.get_children():
@@ -50,6 +51,8 @@ func open(which := tab) -> void:
 	match tab:
 		"Overview": _overview()
 		"Skiers": _skiers()
+		"Crews": CrewsPage.fill(self, _body)
+		"Goals": GoalsPage.fill(self, _body)
 		"Village": _village()
 		"Money": _money()
 		"Years": _years()
@@ -115,6 +118,9 @@ func headline() -> String:
 	for k: String in resort.today.losses:
 		if resort.today.losses[k] > resort.today.losses.get(worst, 2.0):
 			worst = k
+	var crew := resort.staff.shortest()
+	if resort.staff.any_strike() or crew and worst in ["", "lines", "snow", "food", "staff"]:
+		return "%s %s. %s" % [Balance.CREWS[crew].name, "is on strike" if resort.staff.on_strike(crew) else "is short of people", Balance.CREWS[crew].short]
 	return "Skiers are having a great day." if worst == "" else "Biggest complaint: %s. %s" % [SkiDay.loss_text(worst).to_lower(), advice(worst)]
 
 func advice(k: String) -> String:
@@ -126,6 +132,7 @@ func advice(k: String) -> String:
 		"snow": return "Click a run and raise its care."
 		"crowds": return "Cut another run to spread people out."
 		"food": return "Build another chalet."
+		"staff": return "Your crews are unhappy. Open Crews to see why."
 		"shop_prices": return "Click a shop in the village and lower its price."
 		"price": return "Lower the ticket price."
 		"menu": return "Click the chalet and lower its prices."
@@ -184,6 +191,11 @@ func _village() -> void:
 	var total := 0
 	for kind: String in Balance.SHOPS:
 		var mine := resort.shops.filter(func(x: Dictionary) -> bool: return x.kind == kind)
+		if Balance.SHOPS[kind].has("for_staff"):
+			var spent: int = mine.reduce(func(n: int, x: Dictionary) -> int: return n - int(s.items.get(x.id, {}).get("cost", 0)), 0)
+			total += spent
+			_cells(grid, [Balance.SHOPS[kind].name, str(mine.size()) if mine else "None", "%s of %s beds needed" % [Resort.coins(resort.staff.beds()), Resort.coins(resort.staff.beds_needed())], "-", "-", _signed(spent)])
+			continue
 		var made := 0
 		for x: Dictionary in mine:
 			var it: Dictionary = s.items.get(x.id, {})

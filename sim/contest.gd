@@ -210,7 +210,7 @@ func measure() -> Dictionary:
 	# A village is only as good as the thing it is shortest of.
 	var room := {}
 	for kind: String in Balance.SHOPS:
-		if kind != "hotel":
+		if kind != "hotel" and not Balance.SHOPS[kind].has("for_staff"):
 			room[kind] = 0
 	for s in resort.shops:
 		if room.has(s.kind):

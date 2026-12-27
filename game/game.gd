@@ -99,6 +99,9 @@ func start(saved := {}) -> void:
 	resort.went_broke.connect(show_broke)
 	for k: String in resort.events:
 		resort.events[k].voted.connect(show_vote.bind(k))
+	resort.winter_goals.offered.connect(_stop_for.bind("Goals"))
+	resort.staff.threatened.connect(_strike_card.bind(true))
+	resort.staff.walked_out.connect(_strike_card.bind(false))
 	_clear(resort.cleared.keys())
 	_show_snow(true)
 	world.setup(resort, crowd)
@@ -291,8 +294,13 @@ func next_step() -> String:
 		return "Next: build a chalet near the bottom of your lift."
 	if not kinds.has("parking"):
 		return "Next: add parking. Only %d skiers can park on the road." % Balance.ROADSIDE_SKIERS
+	for k: String in resort.staff.crews:
+		if resort.staff.crews[k].notice or resort.staff.on_strike(k):
+			return "%s %s %s. Open the Office and press Crews." % [Balance.CREWS[k].name, "will strike from" if resort.staff.crews[k].notice else "is on strike until", resort.date_text(resort.staff.crews[k].notice + resort.staff.crews[k].strike)]
 	if resort.in_season():
 		return "" if resort.today.get("open", false) else resort.today.get("why", "")
+	if resort.winter_goals.can_pick():
+		return "Open the Office and press Goals to pick a goal for this winter."
 	return "Ready for winter. Build more, or skip ahead."
 
 # ---------------------------------------------------------------- input
@@ -982,7 +990,9 @@ func show_upgrade(item: Dictionary) -> void:
 		rows.append(["Park crew", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(Balance.PARK_LEVELS[item.level].daily)]])
 	elif item.type == "shop":
 		var old := Balance.shop(item)
-		if spec.has("rooms"):
+		if spec.has("beds"):
+			rows.append(["Beds", "%s, now %s" % [Resort.coins(spec.beds), Resort.coins(old.beds)]])
+		elif spec.has("rooms"):
 			rows.append(["Rooms", "%s, now %s" % [Resort.coins(spec.rooms), Resort.coins(old.rooms)]])
 		else:
 			rows.append(["Looks after", "%s skiers a day, now %s" % [Resort.coins(spec.enough), Resort.coins(old.enough)]])
@@ -1045,14 +1055,12 @@ func show_shop() -> void:
 	var rows := [["You have", Balance.tokens(resort.tokens)],
 		"%s finish building work right away. One skips %d days. Click anything under construction to use them." % [many, Balance.DAYS_PER_TOKEN]]
 	rows.append("Earn them")
-	if Goals.LIST.is_empty():
-		rows.append(["   Goals", "Coming later"])
-	for g in Goals.LIST:
-		rows.append(["   " + g.name, "Done" if resort.goals_done.has(g.id) else "+%d" % g.tokens, Look.GOOD if resort.goals_done.has(g.id) else Look.INK])
+	rows.append(["   Achievements", "%d of %d done" % [resort.goals_done.size(), Goals.LIST.size()]])
+	rows.append(["   The hardest winter goal", "+%d" % Balance.GOAL_TOKENS])
 	rows.append("Buy them")
 	for p: Dictionary in Balance.TOKEN_PACKS:
 		rows.append(["   %s, %s" % [p.name, Resort.coins(p.tokens)], "Coming later"])
-	hud.show_card("%s shop" % Balance.TOKEN.one, rows)
+	hud.show_card("%s shop" % Balance.TOKEN.one, rows, [["See the goals", open_office.bind("Goals")]])
 
 func show_forecast() -> void:
 	_refresh_card = Callable()
@@ -1143,6 +1151,8 @@ func show_season(s: Dictionary) -> void:
 		["Skiers", Resort.coins(s.visitors)], ["Days open", "%d, %s to %s" % [s.days_open, s.get("first_day", ""), s.get("final_day", "")] if s.get("first_day", "") else str(s.days_open)], ["Average happiness", "%d out of 100" % s.happy], ["Reputation", str(roundi(s.reputation))]]
 	if s.worst:
 		rows.append("What held you back: %s." % SkiDay.loss_text(s.worst).to_lower())
+	if s.get("goal", {}):
+		rows.insert(2, ["Goal: " + s.goal.text, "Reached" if s.goal.won else "Missed", Look.GOOD if s.goal.won else Look.BAD])
 	if s.turned_away > 50:
 		rows.append("%s people were turned away because parking was full." % Resort.coins(s.turned_away))
 	_refresh_card = Callable()
@@ -1171,6 +1181,48 @@ func _open_vote(event: String) -> void:
 	EventsPage.show_vote = true
 	hud.office.open("Events")
 	_refresh_bar()
+
+## Stops the clock and opens a page of the office, for something you should see today.
+func _stop_for(tab: String) -> void:
+	skipping = false
+	part = 0.0
+	(func() -> void:
+		pick_tool("")
+		hud.close_card()
+		hud.office.open(tab)
+		_refresh_bar()).call_deferred()
+
+## A crew is about to strike, or has. The clock waits until you answer.
+func _strike_card(crew: String, warning: bool) -> void:
+	skipping = false
+	part = 0.0
+	(func() -> void:
+		var before := speed if speed else 1
+		pick_tool("")
+		hud.office.close()
+		speed = 0
+		_refresh_card = Callable()
+		var s := resort.staff
+		var c: Dictionary = s.crews[crew]
+		var spec: Dictionary = Balance.CREWS[crew]
+		var go_on := func() -> void:
+			speed = before
+			hud.close_card()
+		var rows := [["Mood", "%s, %d" % [Staff.mood_name(c.mood), floori(c.mood)], Look.BAD], ["Pay", "%d a day, going rate %d" % [c.pay, s.rates[crew]]], ["They ask for", "%d a day" % s.demand(crew)]]
+		if warning:
+			rows.push_front("They will stop work on %s, unless things get better." % resort.date_text(c.notice))
+			rows.append("In a strike, managers do about a quarter of the work. %s Fewer skiers come, and your reputation drops each day." % spec.short)
+			rows.append("You can also raise pay or build staff housing yourself. If their mood is heading up enough, they call it off.")
+		else:
+			rows.push_front("They will be back by %s, or as soon as you make a deal." % resort.date_text(c.strike))
+			rows.append(spec.short)
+		hud.show_card("%s %s" % [spec.name, "plans a strike" if warning else "is on strike"], rows, [["Agree to %d a day" % s.demand(crew), func() -> void:
+			s.make_deal(crew)
+			hud.say("You have a deal. %s is happy to work." % spec.name)
+			go_on.call()], ["See the crews", func() -> void:
+			go_on.call()
+			open_office("Crews")], ["Risk it" if warning else "Wait it out", go_on]])
+		_refresh_bar()).call_deferred()
 
 func show_broke() -> void:
 	_refresh_card = Callable()

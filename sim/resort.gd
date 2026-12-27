@@ -45,6 +45,8 @@ var broke_days := 0
 var winter_on := false               ## the ski season is under way
 var idle_days := 0                   ## closed days in a row
 var over := false
+var staff: Staff
+var winter_goals: WinterGoals
 var country := ""                    ## a name from Countries, or empty until the player has picked
 var notice := ""                     ## something to tell the player after loading an older save
 var today := {}                      ## how the current ski day is going to go
@@ -67,6 +69,8 @@ func _init(terrain_: Object, seed_value := 0) -> void:
 	weather.start(seed_value if seed_value else randi(), day)
 	for k: String in Balance.EVENTS:
 		events[k] = Contest.new(self, k, seed_value if seed_value else randi())
+	staff = Staff.new(self, seed_value if seed_value else randi())
+	winter_goals = WinterGoals.new(self, seed_value if seed_value else randi())
 	season = _blank_season()
 	refresh()
 
@@ -884,6 +888,7 @@ func refresh() -> void:
 	_by_id = {}
 	for i: Dictionary in runs + lifts + buildings + snowmakers + shops + _park_features():
 		_by_id[i.id] = i
+	staff.count()
 	net.rebuild()
 	if in_season():
 		today = SkiDay.play(self)
@@ -964,9 +969,11 @@ func next_day() -> void:
 	_overnight_snow()
 	_work_on_projects()
 	_turn_season()
+	staff.new_day()
 	refresh()
 	for k: String in events:
 		events[k].new_day()
+	winter_goals.new_day()
 	Goals.check(self)
 
 ## Winter starts once you can ski, or on Nov 15 whatever the snow. It ends when the snow runs out after Apr 15.
@@ -1091,6 +1098,7 @@ func _overnight_snow() -> void:
 	for m in snowmakers:
 		m.made = 0.0
 		m.cost = 0
+		m.wages = 0.0
 		m.why = "Waiting for October"
 	var sun := sun_strength(day_of_year())
 	_settle_pack(pack, w, sun)
@@ -1119,7 +1127,7 @@ func _overnight_snow() -> void:
 		elif temp > 37.0 or here.rain > 0.05:
 			r.surface = lerpf(r.surface, 0.3, 0.45)
 		else:
-			r.surface = lerpf(r.surface, Balance.RUN_CARE[r.care].rest, 0.18) - minf(0.05, traffic * 0.0002)
+			r.surface = lerpf(r.surface, Balance.RUN_CARE[r.care].rest * lerpf(0.6, 1.0, staff.effect("grooming")), 0.18) - minf(0.05, traffic * 0.0002)
 	for m in snowmakers:
 		_run_snowmaker(m)
 	for r in runs:
@@ -1220,8 +1228,10 @@ func _run_snowmaker(m: Dictionary) -> void:
 		m.why = "Too warm last night"
 	else:
 		m.why = ""
-		m.made = inches_made(thin.size(), wet)
-		m.cost = Balance.SNOWMAKER.nightly
+		m.made = inches_made(thin.size(), wet) * staff.effect("snowmaking")
+		var share: float = Balance.CREWS.snowmaking.share
+		m.wages = Balance.SNOWMAKER.nightly * share * staff.pay_factor("snowmaking")
+		m.cost = roundi(Balance.SNOWMAKER.nightly * (1.0 - share) + m.wages)
 		for t: Array in thin:
 			t[0].sections[t[1]] = minf(t[0].needs + extra, t[0].sections[t[1]] + m.made)
 			t[0].surface = maxf(t[0].surface, 0.55)
@@ -1289,7 +1299,9 @@ func _blank_season() -> Dictionary:
 func _end_season() -> void:
 	winter_on = false
 	idle_days = 0
+	var goal := winter_goals.finish()
 	last_season = season.duplicate(true)
+	last_season.goal = goal
 	last_season.year = year()
 	last_season.winter = weather.winter
 	last_season.runs = runs.size() - parks().size()
@@ -1309,7 +1321,7 @@ func _end_season() -> void:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country}
+	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country, "staff": staff.save(), "winter_goals": winter_goals.save()}
 	for k: String in events:
 		d.events[k] = events[k].save()
 	for k: String in _saved():
@@ -1385,6 +1397,11 @@ func restore(d: Dictionary) -> bool:
 			p.item = find(p.item.id)
 	if whole_run_guns:
 		_spread_snowmakers()
+	if d.has("staff"):
+		staff.restore(d.staff)
+		winter_goals.restore(d.winter_goals)
+	else:
+		staff.move_in()
 	refresh()
 	if fixed_market:
 		# The pool used to stay at 250 however big you got. Catch up half way, and word spreads from there.
@@ -1400,6 +1417,8 @@ func restore(d: Dictionary) -> bool:
 		_explain_village()
 	if not d.has("events") and d.seasons:
 		_explain_events()
+	if not d.has("staff") and d.lifts:
+		_explain_crews()
 	return true
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
@@ -1453,6 +1472,10 @@ func _explain_needs() -> void:
 
 func _explain_village() -> void:
 	var text := "You have a village now. Press Village at the bottom, or point at a chalet, to build shops there. Skiers won't mind an empty one until the winter of year %d. After that, a resort without rentals, guest services and the rest loses happiness and reputation." % [village_from / Balance.YEAR + 1]
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_crews() -> void:
+	var text := "Your %d people now work in five crews, all hired at the going rate. Open the Office and press Crews to set their pay. Nobody will strike or complain about housing until the winter of year %d. Each fall you can also pick a goal for the winter, under Goals." % [staff.total(staff.hired), staff.calm_until / Balance.YEAR + 1]
 	notice = text if notice == "" else notice + "\n\n" + text
 
 func _explain_events() -> void:
