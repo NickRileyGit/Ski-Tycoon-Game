@@ -768,6 +768,24 @@ func test_village(land: Object) -> void:
 	big.next_day()
 	check(big.season.income.shops > 0 and big.season.items[big.shops[0].id].sales > 0, "sales count toward the season")
 
+	# In summer the village is nearly empty, and nothing is sold.
+	var walk := Villagers.new()
+	walk.resort = big
+	walk.fill()
+	for i in 600:
+		walk.step(0.1)
+	var busy := walk.all.size()
+	big.winter_on = false
+	big.day = 400
+	big.refresh()
+	for i in 250:
+		walk.step(0.1)
+	print("people in the village: %d in winter, %d in summer" % [busy, walk.all.size()])
+	check(busy > 50 and walk.all.size() <= 3, "the winter crowd goes home for the summer")
+	var cash := big.cash
+	big.next_day()
+	check(big.last_day.income.get("shops", 0) == 0 and big.last_day.costs.get("shops", 0) == 0 and big.cash <= cash, "shops sell nothing and cost nothing in summer")
+
 	# An older save gets time to build before it matters.
 	var old: Dictionary = FileAccess.open("res://tests/version_9.save", FileAccess.READ).get_var()
 	old.market = 4000.0

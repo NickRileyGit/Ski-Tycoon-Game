@@ -49,7 +49,7 @@ func setup(g: Game) -> void:
 func _process(_dt: float) -> void:
 	var spots: Array[Vector2] = []
 	_row.visible = not game.village.is_open
-	if not (game.village.is_open or Terrain.from_behind or Terrain.from_above or turning or game.is_drawing() or game.hud.office.visible or game.resort.plots.is_empty()):
+	if not (game.village.is_open or game.village.is_moving() or Terrain.from_behind or Terrain.from_above or turning or game.is_drawing() or game.hud.office.visible or game.resort.plots.is_empty()):
 		spots = _spots()
 	while _buttons.size() < spots.size():
 		var b := game.hud.button("Show back runs", func() -> void: pass)

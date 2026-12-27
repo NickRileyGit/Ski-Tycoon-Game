@@ -158,7 +158,7 @@ func _process(dt: float) -> void:
 
 ## Time stands still while you build or read the office.
 func is_busy() -> bool:
-	return tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+	return village.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
 
 func day_length() -> float:
 	if skipping:

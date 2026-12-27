@@ -20,6 +20,8 @@ var _static := Node2D.new()
 var _moving := Node2D.new()
 var _paths := {}          ## item id -> {pic, hid}
 var _some_snow := false
+var _last_zoom := 1.0
+var _rested := 0.0        ## seconds since the zoom last changed
 
 func setup(r: Resort, c: Crowd) -> void:
 	resort = r
@@ -42,11 +44,17 @@ func turned() -> void:
 func redraw() -> void:
 	_static.queue_redraw()
 
-func _process(_dt: float) -> void:
+## Drawing everything again takes a big resort long enough to stutter, so while the camera zooms
+## the last drawing is only stretched. It is redone once the zoom rests or has gone a long way.
+func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_2d()
-	if cam and absf(cam.zoom.x / zoom - 1.0) > 0.03:
-		zoom = cam.zoom.x
-		redraw()
+	if cam:
+		_rested = _rested + dt if is_equal_approx(cam.zoom.x, _last_zoom) else 0.0
+		_last_zoom = cam.zoom.x
+		var off := maxf(cam.zoom.x / zoom, zoom / cam.zoom.x)
+		if off > 1.03 and _rested > 0.1 or off > 2.0 or (cam.zoom.x < DETAIL_ZOOM) != (zoom < DETAIL_ZOOM):
+			zoom = cam.zoom.x
+			redraw()
 	_moving.queue_redraw()
 
 func path_of(item: Dictionary) -> Dictionary:
