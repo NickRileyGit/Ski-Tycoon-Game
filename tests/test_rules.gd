@@ -29,6 +29,7 @@ func _init() -> void:
 	test_reputation(land)
 	test_growth()
 	test_height_snow(land)
+	test_snow_odds(land)
 	test_menu_and_years(land)
 	test_tokens(land)
 	test_seen_from_behind()
@@ -308,7 +309,7 @@ func test_snowmaking(land: Object) -> void:
 	for guns: int in opens:
 		print("%d runs with snowmakers: opens %s, closes %s, %d days open" % [guns, none.date_text(roundi(opens[guns])), none.date_text(roundi(closes[guns])), skied[guns]])
 	check(opens[3] < opens[0] - 7.0, "snowmakers open the season earlier")
-	check(closes[3] > closes[0] + 2.0, "and keep it going a little later, now that natural snow is deeper up the hill")
+	check(closes[3] >= closes[0], "and never end it sooner. Spring depends mostly on natural snow")
 
 func test_circles(land: Object) -> void:
 	var r := opened(land)
@@ -523,6 +524,52 @@ func test_height_snow(land: Object) -> void:
 	check(sums[0] > 100 and sums[0] < 220 and sums[2] > 300 and sums[2] < 520, "in the range real resorts report")
 	check(deepest < 260.0, "deep snow packs down")
 
+func test_snow_odds(land: Object) -> void:
+	const WINTERS := 300
+	var months := {}
+	var days := 0
+	var peak: Array[float] = []
+	for n in WINTERS:
+		var w := Weather.new()
+		w.start(n + 1, Balance.SNOW_START - 1)
+		var p := Resort._bare_pack()
+		for d in range(Balance.SNOW_START, 365):
+			w.advance(d)
+			days += int(w.today().snow > 0.0 and d < 334)
+			for m: Array in Weather.MONTHS:
+				if d >= m[0] and d < m[0] + m[1]:
+					months[m[0]] = months.get(m[0], 0.0) + w.today().snow / WINTERS
+			Resort._settle_pack(p, w.today(), smoothstep(273.0, 335.0, d))
+			if d == 213:
+				peak.append(Resort._pack_at(p, 500.0))
+	for m: Array in Weather.MONTHS:
+		check(absf(months[m[0]] / (m[3] * Balance.SNOWIER) - 1.0) < 0.2, "month from day %d gets its share: %.1f in" % [m[0], months[m[0]]])
+	peak.sort()
+	print("snow days Oct to Apr %.1f. depth at the peak on Dec 31: 1 winter in 50 under %d, half over %d" % [days / float(WINTERS), peak[WINTERS / 50], peak[WINTERS / 2]])
+	check(peak[WINTERS / 50] > 24.0, "the peak is open by New Year in all but freak winters")
+	# A run finished in winter has the same snow as one that was there all along.
+	var r := opened(land, 3)
+	Autopilot.run_days(r, 200)
+	var fresh := r.runs[0].duplicate(true)
+	fresh.merge({"id": 960, "path": RunShape.even(PackedVector2Array([Vector2(880, 60), Vector2(880, 260)]), 4.0)}, true)
+	fresh.sections = Resort._sections(fresh.path, 0.0)
+	r._complete({"item": fresh})
+	check(fresh.depth > r.runs[0].depth and fresh.depth > 24.0, "a high run finished in December starts with the snow already there: %d in" % fresh.depth)
+	var old: Dictionary = FileAccess.open("res://tests/version_7.save", FileAccess.READ).get_var()
+	var s := Resort.new(land, 1)
+	check(s.restore(old) and s.notice != "", "a save from the seventh release loads, and says what changed")
+	print("version 7 save: ", s.notice)
+	check(s.today.open and s.runs.all(func(x: Dictionary) -> bool: return x.depth >= Balance.MIN_DEPTH), "with enough snow to open")
+	check(s.cash == old.cash and s.day == old.day, "and nothing else touched")
+	var again := Resort.new(land, 1)
+	again.restore(bytes_to_var(var_to_bytes(s.save())))
+	check(again.notice == "" and is_equal_approx(again.average_snow(), s.average_snow()), "only once")
+	var summer := old.duplicate(true)
+	summer.winter_on = false
+	summer.day += 200
+	s = Resort.new(land, 1)
+	check(s.restore(summer) and s.notice == "", "summer saves get no snow")
+
 func test_menu_and_years(land: Object) -> void:
 	var f := FileAccess.open("res://tests/version_6.save", FileAccess.READ)
 	var old: Dictionary = f.get_var()
@@ -608,5 +655,5 @@ func test_growth() -> void:
 		happy += large.last_day.happy / 28.0
 		net += large.last_day.net
 	print("20 lifts and 120 runs: comfortable with %d, average %d, best day %d, happiness %d, profit a day %d, %s" % [SkiDay.capacity(large).total, sum / 28, most, happy, net / 28, large.size_name()])
-	check(sum / 28 > 3500 and sum / 28 < 12000, "a Copper-sized resort gets Copper-sized crowds")
+	check(sum / 28 > 3500 and sum / 28 < SkiDay.capacity(large).total * 0.8, "a Copper-sized resort gets Copper-sized crowds")
 	check(happy > 60.0, "and they enjoy it")

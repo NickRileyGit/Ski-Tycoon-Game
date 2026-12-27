@@ -1,14 +1,21 @@
 class_name Weather
 extends RefCounted
 ## Rolls one day at a time. Cold snaps and storms last a few days, and each winter
-## is secretly a dry, normal or big one.
+## is secretly drier or snowier than average.
 
-const KINDS := {"dry": 0.72, "normal": 1.0, "big": 1.35}
+## Real odds by month for the town of Vail, 1991 to 2020: [first day of the year, days with snow, inches].
+## Vail's 189 in a year is what the bottom of the mountain gets. Resort.falls_at adds the snow higher up.
+const MONTHS := [[122, 31, 3.5, 8.6], [153, 30, 8.9, 25.9], [183, 31, 10.7, 28.0], [214, 31, 12.0, 35.3], [245, 28, 11.7, 35.7],
+	[273, 31, 9.2, 28.2], [304, 30, 7.9, 21.2], [334, 31, 2.4, 4.8]]
+const STORMS_LAST := 0.35   ## how much likelier snow is the day after snow
+const SPREAD := 0.8         ## most snow days are small and a few are huge. Vail gets 10 in or more about twice a winter
+## How far whole winters stray from average. Steamboat, Vail, Winter Park, Breckenridge and Alta since 2012
+## mostly land between 70% and 140% of their own average.
+const YEAR_SPREAD := 0.17
 
 var rng := RandomNumberGenerator.new()
 var drift := 0.0
-var storm_days := 0
-var storm_power := 0.0
+var power := 1.0          ## this winter's snow, against an average one
 var winter := "normal"
 var days: Array[Dictionary] = []   ## today, then the next three
 
@@ -19,8 +26,8 @@ func start(seed_value: int, day: int) -> void:
 		days.append(_roll(day + i))
 
 func roll_winter() -> void:
-	var r := rng.randf()
-	winter = "dry" if r < 0.25 else "normal" if r < 0.75 else "big"
+	power = exp(rng.randfn(0.0, YEAR_SPREAD))
+	winter = "dry" if power < 0.87 else "normal" if power < 1.14 else "big"
 
 func advance(day: int) -> void:
 	days.pop_front()
@@ -44,21 +51,32 @@ func _roll(day: int) -> Dictionary:
 	var cold := cos((t - 228) / float(Balance.YEAR) * TAU)
 	drift = drift * 0.78 + rng.randfn(0.0, 4.2)
 	var temp := 46.0 - 25.0 * cold + drift
-	var chance := lerpf(0.06, 0.17, clampf(cold, 0.0, 1.0)) * sqrt(KINDS[winter])
-	if storm_days == 0 and rng.randf() < chance:
-		storm_days = rng.randi_range(1, 3)
-		storm_power = rng.randf_range(1.5, 7.5) * KINDS[winter]
-	var wet := 0.0
-	if storm_days > 0:
-		storm_days -= 1
-		wet = storm_power * rng.randf_range(0.5, 1.4)
-		temp -= 2.0
-	var snowy := clampf((36.0 - temp) / 5.0, 0.0, 1.0)
+	var snow := _roll_snow(t)
+	var rain := 0.0
+	if snow > 0.0:
+		temp = minf(temp, 33.0) - 2.0
+	elif temp > 38.0 and rng.randf() < 0.07:
+		rain = rng.randf_range(0.1, 0.7)
+	var wet := snow + rain
 	var wind := maxf(2.0, rng.randfn(12.0, 6.0) + (9.0 if wet > 0.0 else 0.0))
 	# Colorado nights are dry unless something is falling.
 	var humid := clampf(rng.randfn(90.0, 4.0) if wet > 0.0 else rng.randfn(50.0, 14.0), 20.0, 100.0)
-	return {"day": day, "humid": roundi(humid), "temp": roundi(temp), "snow": snappedf(wet * snowy, 0.5), "rain": snappedf(wet * (1.0 - snowy) * 0.1, 0.01),
+	return {"day": day, "humid": roundi(humid), "temp": roundi(temp), "snow": snappedf(snow, 0.5), "rain": snappedf(rain, 0.01),
 		"wind": roundi(wind), "guess_temp": rng.randfn(0.0, 1.6), "guess_snow": rng.randf_range(-0.25, 0.25)}
+
+func _roll_snow(t: int) -> float:
+	for m: Array in MONTHS:
+		if t < m[0] or t >= m[0] + m[1]:
+			continue
+		# A big winter has both more storms and bigger ones.
+		var share: float = m[2] / m[1] * sqrt(power)
+		var after_snow: bool = not days.is_empty() and days[-1].snow > 0.0
+		var chance := (1.0 - STORMS_LAST) * share + (STORMS_LAST if after_snow else 0.0)
+		if rng.randf() >= chance:
+			return 0.0
+		var average: float = m[3] / m[2] * sqrt(power) * Balance.SNOWIER
+		return maxf(0.5, average * exp(rng.randfn(-SPREAD * SPREAD / 2.0, SPREAD)))
+	return 0.0
 
 ## How cold it gets overnight. Dry, clear nights cool off the most.
 static func night_low(d: Dictionary) -> float:
@@ -72,16 +90,14 @@ static func wet_bulb(temp: float, humid: float) -> float:
 	return w * 1.8 + 32.0
 
 func save() -> Dictionary:
-	return {"seed": rng.seed, "state": rng.state, "drift": drift, "storm_days": storm_days,
-		"storm_power": storm_power, "winter": winter, "days": days.duplicate(true)}
+	return {"seed": rng.seed, "state": rng.state, "drift": drift, "power": power, "winter": winter, "days": days.duplicate(true)}
 
 func restore(d: Dictionary) -> void:
 	rng.seed = d.seed
 	rng.state = d.state
 	drift = d.drift
-	storm_days = d.storm_days
-	storm_power = d.storm_power
 	winter = d.winter
+	power = d.get("power", {"dry": 0.78, "normal": 1.0, "big": 1.3}[winter])
 	days.assign(d.days)
 	for x in days:
 		# Saves from before snowmaking have no humidity.
