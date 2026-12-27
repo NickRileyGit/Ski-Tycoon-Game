@@ -37,6 +37,7 @@ func _init() -> void:
 		"tokens": test_tokens.bind(land),
 		"seen_from_behind": test_seen_from_behind,
 		"village": test_village.bind(land),
+		"hotels": test_hotels.bind(land),
 		"seasons": test_seasons.bind(land),
 		"parks": test_parks.bind(land),
 	}
@@ -748,7 +749,7 @@ func test_village(land: Object) -> void:
 		missed += without.losses[kind]
 		check(is_equal_approx(without.losses[kind], Balance.SHOPS[kind].misses), "with no %s, a big resort loses all of its points" % kind)
 	check(without.losses.rental > without.losses.gift and without.losses.help > without.losses.gift, "rentals and guest services matter most")
-	check(without.income.shops == 0 and without.costs.shops == 0, "no shops, no sales")
+	check(without.income.shops + without.income.hotels == 0 and without.costs.shops + without.costs.hotels == 0, "no shops, no sales")
 	for kind: String in Balance.SHOPS:
 		big.shops.append({"type": "shop", "kind": kind, "level": 2, "lot": big.shops.size(), "tiles": [], "name": kind, "id": 90_000 + big.shops.size(), "paid": 0})
 	big.refresh()
@@ -760,7 +761,7 @@ func test_village(land: Object) -> void:
 	for s in big.shops:
 		sales += with.items[s.id].sales
 		check(with.items[s.id].customers > 0 and with.items[s.id].sales == with.items[s.id].customers * big.shop_prices[s.kind], "%s sells" % s.kind)
-	check(sales == with.income.shops, "each shop's sales add up to the total")
+	check(sales == with.income.shops + with.income.hotels, "each shop's sales add up to the total")
 	big.set_shop_price("coffee", 12)
 	check(big.today.shops.coffee.customers < with.shops.coffee.customers and big.today.losses.shop_prices > 0.0, "a high price loses customers and goodwill")
 	big.set_shop_price("coffee", 6)
@@ -958,3 +959,53 @@ func test_parks(land: Object) -> void:
 	var old := Resort.new(land, 1)
 	old.restore(FileAccess.open("res://tests/version_9.save", FileAccess.READ).get_var())
 	check(old.parks().is_empty() and old.parks_rating() == 0.0 and old.today.losses.keys().all(func(k: String) -> bool: return not k.contains("park") or k == "parking"), "an older save has no parks and loses nothing for it")
+
+func test_hotels(land: Object) -> void:
+	var r := opened(land)
+	r.tokens = 1000
+	r.cash = 9_000_000
+	check(r.build(r.plan_shop("hotel", 0)) == "" and r.hotel_rooms() == 0, "a hotel has no rooms until it is finished")
+	while r.projects:
+		r.rush(r.projects[0])
+	check(r.hotel_rooms() == 80, "then it has 80")
+	r.upgrade(r.shops[0])
+	r.next_day()
+	check(r.hotel_rooms() == 80 and r.open_rooms() == 0, "during an upgrade they are counted but can't be slept in")
+	r.rush(r.projects[0])
+	check(r.hotel_rooms() == 250 and r.shops[0].name == "Resort hotel", "and there are more after it")
+
+	var big := big_resort(6, 6)
+	big.market = 4000.0
+	big.refresh()
+	var without: Dictionary = big.today
+	for i in 2:
+		big.shops.append({"type": "shop", "kind": "hotel", "level": 1 + i, "lot": i, "tiles": [], "name": "H", "id": 90_000 + i, "paid": 0})
+	big.refresh()
+	var with: Dictionary = big.today
+	check(with.visitors > without.visitors and with.guests == with.rooms_filled * 2, "beds bring more skiers")
+	check(with.items[90_000].customers + with.items[90_001].customers <= with.rooms_filled and with.items[90_001].customers <= 800, "no hotel sells more rooms than it has")
+	check(with.income.hotels > with.costs.hotels, "a busy resort's hotels earn money")
+	print("hotels at %d skiers (%d without): %d of %d rooms, %d a day" % [with.visitors, without.visitors, with.rooms_filled, big.open_rooms(), with.income.hotels - with.costs.hotels])
+	big.set_shop_price("hotel", 160)
+	check(big.today.rooms_filled < with.rooms_filled, "dear rooms stay empty")
+	big.set_shop_price("hotel", 95)
+	for b in big.buildings:
+		b.level = 0
+	big.refresh()
+	check(big.today.visitors == 40 + 6 * 150 + big.today.guests, "guests come on top of the parking limit")
+	big.market = 200.0
+	big.refresh()
+	check(big.today.income.hotels < big.today.costs.hotels, "a huge hotel at a tiny resort loses money")
+
+	# A save from before hotels, with a village already in it.
+	var d := bytes_to_var(var_to_bytes(big.save())) as Dictionary
+	d.shop_prices.erase("hotel")
+	d.shop_prices.coffee = 9
+	d.shops = d.shops.filter(func(s: Dictionary) -> bool: return s.kind != "hotel")
+	for part: String in ["income", "costs"]:
+		d.season[part].erase("hotels")
+	var old := Resort.new(land, 1)
+	check(old.restore(d) and old.shop_prices.hotel == 95 and old.shop_prices.coffee == 9 and old.hotel_rooms() == 0, "a save from before hotels loads with its prices")
+	old.next_day()
+	old.next_day()
+	check(old.season.income.has("shops"), "and plays on")

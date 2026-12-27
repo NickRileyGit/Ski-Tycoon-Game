@@ -69,6 +69,9 @@ func _arrive(side: float) -> Dictionary:
 		"path": [], "goal": 0, "inside": 0.0, "carry": "", "still": 0.0, "seat": randf()}
 	p.at = Vector2(-150.0 if side < 0.0 else VillageView.WIDTH + 150.0, VillageView.STREETS.pick_random() + p.lane)
 	_choose(p)
+	var first := resort.find(p.goal)
+	if first and first.get("kind", "") == "hotel":
+		p.carry = "bag"     # Checking in.
 	return p
 
 ## Where to next: a shop, the chalet, a rest by the tree, or home. Busy kinds of shop draw more people.
@@ -171,6 +174,8 @@ func _come_out(p: Dictionary, paid := true) -> void:
 		doors[s.id] = 0.6
 		if s.kind in ["rental", "coffee", "gift"]:
 			p.carry = s.kind
+		elif s.kind == "hotel":
+			p.carry = ""
 		if paid and resort.today.get("open", false) and resort.in_season():
 			sales.append({"at": p.at - Vector2(0, 14), "text": "+%d" % resort.shop_prices[s.kind], "t": 0.0})
 	_choose(p)
