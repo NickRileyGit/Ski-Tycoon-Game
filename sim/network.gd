@@ -32,6 +32,26 @@ func rebuild() -> void:
 		_join(r)
 		_shape = shape
 	_open(r)
+	if r.staff and r.staff.effect("patrol") < 0.93:
+		_rope_off(r, r.staff.effect("patrol"))
+
+## Too few patrollers can only look after some of the runs, so the steepest stay closed.
+## The resort never shuts altogether for this: when that would happen, fewer runs are roped off.
+func _rope_off(r: Resort, share: float) -> void:
+	var some := open_runs.duplicate()
+	var keep := maxi(1, ceili(r.runs.size() * share))
+	some.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.steepest > b.steepest)
+	var most := some.size()
+	some = some.slice(0, maxi(0, most - keep))
+	while some:
+		var roped := {}
+		for run: Dictionary in some:
+			roped[run.id] = true
+		_open(r, roped)
+		if open_runs.size() >= mini(keep, most) * 0.6:
+			return
+		some = some.slice(0, some.size() / 2)
+	_open(r)
 
 ## Call after loading, when the same numbers can mean different runs.
 func forget() -> void:
@@ -122,7 +142,7 @@ func _touches(line: PackedVector2Array, zone: PackedVector2Array, reach: float, 
 				return true
 	return false
 
-func _open(r: Resort) -> void:
+func _open(r: Resort, roped := {}) -> void:
 	open_lifts = []
 	open_runs = []
 	var ready_runs := {}
@@ -132,6 +152,8 @@ func _open(r: Resort) -> void:
 			problems[run.id] = "Roped off while %s is being built" % shut[run.id]
 		elif not run.enabled:
 			problems[run.id] = "You closed it"
+		elif roped.has(run.id):
+			problems[run.id] = "Roped off, not enough ski patrol"
 		elif run.depth < run.needs:
 			problems[run.id] = "Needs %s of snow, thinnest part has %s" % [Balance.feet(run.needs), Balance.feet(run.depth)]
 		else:

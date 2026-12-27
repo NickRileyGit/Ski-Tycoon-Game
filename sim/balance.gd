@@ -112,16 +112,21 @@ const SHOPS := {
 		"misses": 2.0, "text": "Nowhere to relax", "about": "Steaming pools for sore legs. Expensive to build."},
 	"hotel": {"name": "Hotel", "cost": 600_000, "days": 45, "daily": 2800, "sells": "Room", "fair": 95, "buyers": 0.15, "supplies": 20,
 		"misses": 0.0, "text": "Nowhere to stay", "about": "Guests need no parking, and some only come because they can stay."},
+	## Not for skiers, so it sells nothing.
+	"housing": {"name": "Staff housing", "cost": 220_000, "days": 25, "daily": 650, "sells": "", "fair": 1, "buyers": 0.0, "supplies": 0,
+		"misses": 0.0, "text": "", "about": "Rooms your crews can afford. They like living close to work, and big crews can't all find a place in town.", "for_staff": true},
 }
 ## Each level up, for every kind. enough: the skiers a day one can look after. cost and daily multiply the numbers above.
 const SHOP_LEVELS := [{"enough": 600, "cost": 1.0, "daily": 1.0}, {"enough": 2500, "cost": 3.2, "daily": 3.8}, {"enough": 10_000, "cost": 10.0, "daily": 14.0}]
 ## A hotel is counted in rooms instead. buyers is the rooms each skier would book: about a third stay, two to a room.
 const HOTEL_ROOMS := [80, 250, 800]
+## Staff housing is counted in beds.
+const HOUSING_BEDS := [60, 200, 650]
 const PER_ROOM := 2          ## guests
 const FROM_AFAR := 0.3       ## of the guests would not have come without a bed
 const SHOP_NAMES := {"hotel": ["Hotel", "Resort hotel", "Grand hotel"], "rental": ["Rental shop", "Rental center", "Rental hall"], "help": ["Guest services", "Welcome center", "Visitor hall"],
 	"school": ["Ski school", "Ski academy", "Mountain academy"], "coffee": ["Coffee shop", "Cafe", "Grand cafe"],
-	"gift": ["Gift shop", "Souvenir store", "Gift emporium"], "pools": ["Hot pools", "Hot springs", "Grand spa"]}
+	"gift": ["Gift shop", "Souvenir store", "Gift emporium"], "pools": ["Hot pools", "Hot springs", "Grand spa"], "housing": ["Staff housing", "Staff lodge", "Staff quarters"]}
 const LOTS := 12             ## places to build in the village
 const SHOP_CHARM := 0.5      ## happiness points for each kind of shop that looks after everyone
 ## Nobody expects shops at a tiny hill. They do more and more as the usual crowd grows between these two.
@@ -163,6 +168,53 @@ const PARK_RIDERS := [0.08, 0.3]   ## share of skiers who ride a park rated 0 an
 const LAND_DAILY := 60       ## tax per plot, all year
 const OFFICE_DAILY := 260    ## insurance and bookkeeping, once something is built
 const ROADSIDE_SKIERS := 40  ## who can park along the road with no lot
+
+# --- Crews. sim/staff.gd explains how they work ---
+## pay: coins a day at an ordinary resort. share: how much of the running costs in its care is people's pay.
+## services: the same for the cost of looking after a crowd. short: what happens when there are too few.
+const CREWS := {
+	"lifts": {"name": "Lift crew", "pay": 150, "share": 0.55, "services": 0.0, "short": "Lifts run slower, so lines grow."},
+	"patrol": {"name": "Ski patrol", "pay": 180, "share": 0.0, "services": 0.25, "short": "Some runs stay roped off, steepest first."},
+	"grooming": {"name": "Grooming crew", "pay": 165, "share": 0.5, "services": 0.0, "short": "Runs get rough and icy."},
+	"snowmaking": {"name": "Snowmaking crew", "pay": 155, "share": 0.35, "services": 0.0, "short": "Snowmakers make less."},
+	"village": {"name": "Village crew", "pay": 135, "share": 0.45, "services": 0.4, "short": "Shops and chalets serve fewer people."},
+}
+const CREW_HARM := 1.0       ## how much a missing crew hurts. 0.5 is half as much, 0 is not at all
+const EXPERIENCE := 0.15     ## more work done by a crew where everyone has been here for years
+const LEARNS := 0.003        ## of that, each winter day
+const FIRST_MOOD := 62.0
+const FAIR_MOOD := 60.0      ## with the going rate, enough people and somewhere to live
+const MOOD_MOVES := 0.025    ## of the way each winter day
+const MOODS := [[0, "Furious"], [25, "Unhappy"], [45, "Grumbling"], [55, "Content"], [72, "Happy"], [85, "Proud"]]
+const LEAVE_BELOW := 45.0    ## people start to quit
+const FEWEST_STAY := 0.45    ## of a crew, at a mood of 0
+const RATES_MOVE := [0.95, 1.09]   ## the going rate each year, against the ordinary one
+const FAMOUS_PAY := 0.25     ## higher rates around a legendary resort
+const FALL := 92             ## Sept 1, when rates change, crews come back and winter goals are offered
+const TOWN_BEDS := 40        ## people who find a home without your help
+const NEED_BEDS := 0.5       ## of the rest who can't
+const HOUSED := 8.0          ## mood points when everyone has a bed
+const UNHOUSED := 18.0       ## and lost when nobody does
+const STRIKE_BELOW := 28.0   ## mood that starts talk of a strike
+const STRIKE_OFF := 45.0     ## they drop it once things are heading here
+const STRIKE_SIZE := 12      ## smaller crews just quit
+const STRIKE_WARNING := 14   ## days
+const STRIKE_LASTS := 13     ## days. Park City's patrol was out for 13 in 2024
+const STRIKE_COVER := 0.25   ## of the work managers can do. Park City had about a quarter of its runs open
+const STRIKE_FAME := 0.25    ## reputation lost each day
+const STRIKE_ASKS := 1.1     ## times the going rate to settle
+const STRIKE_REST := 45      ## days before they would do it again
+const STRIKE_CROWD := 0.7    ## of the usual skiers come while a crew is out
+const OVERTIME := 1.25       ## times the pay, for each job nobody fills
+const GLOOM_BELOW := 50.0    ## average mood. Skiers notice when it is lower
+const GLOOM := 14.0          ## happiness points, at a mood of 0
+const GLOOM_CROWD := 0.35    ## fewer skiers, the same way
+
+# --- Winter goals. sim/winter_goals.gd has the list ---
+const GOAL_COINS := 60_000.0 ## the least a goal is worth
+const GOAL_SHARE := 0.05     ## of last winter's profit, when that is more
+const GOAL_PAYS := [1.0, 2.5]    ## times that, for the first and second goal
+const GOAL_TOKENS := 25      ## for the third
 
 # --- Skiers ---
 ## How many would come on an ordinary day. It follows the size of the resort with no ceiling.
@@ -293,6 +345,9 @@ static func shop(s: Dictionary, level := -1) -> Dictionary:
 	if s.kind == "hotel":
 		spec.rooms = HOTEL_ROOMS[level]
 		spec.enough = int(spec.rooms / spec.buyers)
+	elif s.kind == "housing":
+		spec.beds = HOUSING_BEDS[level]
+		spec.enough = 0
 	return spec
 
 ## Snow on the ground in feet. Rounds down, so a run just short of enough never looks ready.

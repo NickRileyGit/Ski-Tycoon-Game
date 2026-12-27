@@ -434,9 +434,11 @@ func show_facts(kind: String) -> void:
 	var room := game.resort.shop_room(kind)
 	game.hud.show_facts(kind, spec.name, [["Price", "%s coins" % Resort.coins(spec.cost)], _size_row(spec),
 		["Running cost", "%s a day" % Resort.coins(spec.daily)], ["Takes", "%d days to build" % spec.days],
-		["You have", "None" if not room else "%s rooms" % Resort.coins(game.resort.hotel_rooms()) if kind == "hotel" else "enough for %s a day" % Resort.coins(room)], spec.about])
+		["Your crews need", "%s beds, have %s" % [Resort.coins(game.resort.staff.beds_needed()), Resort.coins(game.resort.staff.beds())]] if kind == "housing" else ["You have", "None" if not room else "%s rooms" % Resort.coins(game.resort.hotel_rooms()) if kind == "hotel" else "enough for %s a day" % Resort.coins(room)], spec.about])
 
 func _size_row(spec: Dictionary) -> Array:
+	if spec.has("beds"):
+		return ["Beds", Resort.coins(spec.beds)]
 	return ["Rooms", Resort.coins(spec.rooms)] if spec.has("rooms") else ["Looks after", "%s skiers a day" % Resort.coins(spec.enough)]
 
 func _show_plan(plan: Dictionary) -> void:
@@ -455,6 +457,9 @@ func _show_plan(plan: Dictionary) -> void:
 func show_shop(s: Dictionary) -> void:
 	var r := game.resort
 	var spec := Balance.shop(s)
+	if spec.has("beds"):
+		_show_housing(s, spec)
+		return
 	var price: int = r.shop_prices[s.kind]
 	var open: bool = r.in_season() and r.today.get("open", false)
 	var t: Dictionary = r.today.items.get(s.id, {}) if open else {}
@@ -500,6 +505,21 @@ func show_shop(s: Dictionary) -> void:
 		game._refresh_bar()])
 	buttons.append(["Remove", game.ask_remove.bind(s)])
 	game.hud.show_card(s.name, rows, buttons, details)
+
+func _show_housing(s: Dictionary, spec: Dictionary) -> void:
+	var staff := game.resort.staff
+	var need := staff.beds_needed()
+	var rows := [_size_row(spec), ["All your crews need", "%s beds" % Resort.coins(need)], ["You have", "%s beds" % Resort.coins(staff.beds()), Look.GOOD if staff.beds() >= need else Look.BAD],
+		["Running cost", "%s a day" % Resort.coins(spec.daily)], "Everyone has a home, and it shows in their mood." if staff.beds() >= need else "Not enough yet, so crews are less happy than they could be.", spec.about]
+	var buttons := [["See the crews", game.open_office.bind("Crews")]]
+	if game.resort.plan_upgrade(s):
+		buttons.append(["Upgrade", game.show_upgrade.bind(s)])
+	buttons.append(["Move", func() -> void:
+		game.hud.close_card()
+		moving = s
+		game._refresh_bar()])
+	buttons.append(["Remove", game.ask_remove.bind(s)])
+	game.hud.show_card(s.name, rows, buttons)
 
 ## What the village does to your reputation, for the Reputation card.
 func fame_rows() -> Array:

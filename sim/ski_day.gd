@@ -5,7 +5,7 @@ extends RefCounted
 const LOSS_TEXT := {
 	"lines": "Long lift lines", "snow": "Poor snow", "terrain": "Not enough runs for their level",
 	"crowds": "Crowded runs", "food": "No room in the chalet", "price": "The ticket price",
-	"menu": "Food and drink prices", "parking": "Paying to park", "shop_prices": "Prices in the village",
+	"staff": "Grumpy staff", "menu": "Food and drink prices", "parking": "Paying to park", "shop_prices": "Prices in the village",
 }
 
 ## What a complaint is about, in words. Shops are listed by kind.
@@ -57,6 +57,9 @@ static func play(r: Resort) -> Dictionary:
 	visitors *= weather_pull(w) * quality * (0.7 + 0.5 * surface) * fame_pull(r.buzz) * price_pull(r.ticket, out.fair)
 	visitors *= 1.0 - clampf(_menu_over(r) * 0.18, 0.0, 0.4)
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
+	visitors *= 1.0 - Balance.GLOOM_CROWD * r.staff.gloom()
+	if r.staff.any_strike():
+		visitors *= Balance.STRIKE_CROWD
 	var room := Balance.ROADSIDE_SKIERS
 	var seats := 0
 	var charm := 0.0
@@ -77,7 +80,7 @@ static func play(r: Resort) -> Dictionary:
 	for id: int in out.lift_share:
 		var l := r.find(id)
 		var trips: float = minf(14.0, 300.0 / maxf(1.0, out.cycle[id] + out.waits[id]))
-		out.items[id].rides = mini(int(out.visitors * out.lift_share[id] * trips), per_hour(l) * 6)
+		out.items[id].rides = mini(int(out.visitors * out.lift_share[id] * trips), int(per_hour(l) * 6 * r.staff.effect("lifts")))
 	for run in r.net.open_runs:
 		out.items[run.id].skiers = int(out.run_load[run.id]) if not Resort.is_park(run) else _park_riders(out.visitors, run)
 	var wait := 0.0
@@ -88,7 +91,7 @@ static func play(r: Resort) -> Dictionary:
 	for run in r.net.open_runs:
 		var here: float = out.visitors * 0.6 * 0.45 * out.run_load[run.id] / maxf(1.0, out.visitors)
 		crowd = maxf(crowd, here / (run.length_ft / 55.0))
-	var fed := minf(1.0, seats * Balance.SEATINGS / maxf(1.0, out.visitors))
+	var fed := minf(1.0, seats * r.staff.effect("village") * Balance.SEATINGS / maxf(1.0, out.visitors))
 
 	out.losses = {
 		"lines": minf(40.0, maxf(0.0, wait - 1.0) * 2.4),
@@ -96,6 +99,7 @@ static func play(r: Resort) -> Dictionary:
 		"terrain": (1.0 - choice(out.fits)) * 26.0,
 		"crowds": clampf(crowd - 0.6, 0.0, 1.0) * 20.0,
 		"food": (1.0 - fed) * 10.0,
+		"staff": r.staff.gloom() * Balance.GLOOM,
 		"menu": clampf(_menu_over(r) * 16.0, 0.0, 20.0),
 		"parking": minf(15.0, _fee(r) * 0.7),
 		"price": clampf((r.ticket / float(out.fair) - 1.0) * 45.0, 0.0, 25.0),
@@ -108,19 +112,23 @@ static func play(r: Resort) -> Dictionary:
 	out.happy = clampf(happy, 0.0, 100.0)
 	out.care = clampf(happy + out.losses.terrain, 0.0, 100.0)   ## how well it is run, whatever its size
 	out.income.tickets = out.visitors * r.ticket
-	out.costs.services = int(out.visitors * Balance.SERVICES * out.visitors / (out.visitors + Balance.SERVICES_HALF))
+	out.costs.services = int(services_cost(out.visitors))
 	_sell_lunch(r, out, seats)
 	_park(r, out)
+	r.staff.charge(out)
 	out.limits = _limits(r, out, room, seats)
 	return out
+
+static func services_cost(visitors: float) -> float:
+	return visitors * Balance.SERVICES * visitors / (visitors + Balance.SERVICES_HALF)
 
 ## About how many skiers a day each part of the resort can take. Parking is a hard limit.
 ## Past the others people still come, but lines, crowds and hunger make them unhappy.
 static func _limits(r: Resort, out: Dictionary, room: int, seats: int) -> Dictionary:
 	var lifts := 0.0
 	for l in r.net.open_lifts:
-		lifts += _lift_room(l, out.cycle[l.id])
-	return {"parking": room, "food": int(seats * Balance.SEATINGS), "lifts": int(lifts), "runs": int(_run_room(r.net.open_runs))}
+		lifts += _lift_room(l, out.cycle[l.id]) * r.staff.effect("lifts")
+	return {"parking": room, "food": int(seats * r.staff.effect("village") * Balance.SEATINGS), "lifts": int(lifts), "runs": int(_run_room(r.net.open_runs))}
 
 ## Skiers a day before a lift's line gets long. About 62% are out on the hill at once.
 static func _lift_room(l: Dictionary, cycle: float) -> float:
@@ -187,7 +195,7 @@ static func standing_costs(r: Resort) -> Dictionary:
 
 static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 	var c := standing_costs(r)
-	c.merge({"lifts": 0, "runs": 0, "parks": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0, "hotels": 0})
+	c.merge({"lifts": 0, "runs": 0, "parks": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0, "hotels": 0, "crews": 0})
 	for l in r.net.open_lifts:
 		var cost := lift_cost(l)
 		c.lifts += cost
@@ -234,7 +242,7 @@ static func _sell_lunch(r: Resort, out: Dictionary, seats: int) -> void:
 		if b.kind != "chalet":
 			continue
 		var room: float = Balance.building(b).seats
-		var guests: float = minf(out.visitors * room / seats, room * Balance.SEATINGS)
+		var guests: float = minf(out.visitors * room / seats, room * Balance.SEATINGS) * r.staff.effect("village")
 		var it: Dictionary = out.items[b.id]
 		it.guests = int(guests)
 		for k: String in Balance.MENU:
@@ -258,10 +266,16 @@ static func _sell_in_village(r: Resort, out: Dictionary) -> float:
 		var price: int = r.shop_prices[kind]
 		var room := r.shop_room(kind)
 		var served := minf(1.0, room / maxf(1.0, out.visitors))
+		if spec.has("for_staff"):
+			out.losses[kind] = 0.0
+			out.shops[kind] = {"served": 1.0, "customers": 0, "sales": 0, "cost": 0}
+			continue
 		var into := "shops"
 		if kind == "hotel":
 			into = "hotels"
 			served = minf(1.0, beds / maxf(1.0, out.visitors * buyers(kind, price)))
+		else:
+			served *= r.staff.effect("village")
 		out.losses[kind] = spec.misses * (1.0 - served) * expected
 		out.shops[kind] = {"served": served, "customers": 0, "sales": 0, "cost": 0}
 		if room == 0:
@@ -334,7 +348,7 @@ static func _spread(r: Resort, out: Dictionary) -> void:
 		for id: int in pull:
 			var share: float = pull[id] / (1.0 + out.waits[id] / 6.0) / total
 			out.lift_share[id] = share
-			var per_hour_: float = per_hour(r.find(id))
+			var per_hour_: float = per_hour(r.find(id)) * r.staff.effect("lifts")
 			var line := maxf(0.4, here * share / per_hour_ * 60.0 - cycle[id])
 			out.waits[id] = lerpf(out.waits[id], line, 0.5)
 	for run in r.net.open_runs:

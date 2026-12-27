@@ -45,6 +45,11 @@ func _init() -> void:
 		"events": test_events.bind(land),
 		"ladder": test_ladder.bind(land),
 		"event_odds": test_event_odds,
+		"crews": test_crews.bind(land),
+		"strikes": test_strikes.bind(land),
+		"housing": test_housing,
+		"winter_goals": test_winter_goals.bind(land),
+		"crews_in_old_saves": test_crews_in_old_saves.bind(land),
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -765,6 +770,9 @@ func test_village(land: Object) -> void:
 		Resort.sum(without.income) - Resort.sum(without.costs), Resort.sum(with.income) - Resort.sum(with.costs)])
 	var sales := 0
 	for s in big.shops:
+		if s.kind == "housing":
+			check(not with.items[s.id].has("sales") and with.items[s.id].cost > 0, "staff housing sells nothing")
+			continue
 		sales += with.items[s.id].sales
 		check(with.items[s.id].customers > 0 and with.items[s.id].sales == with.items[s.id].customers * big.shop_prices[s.kind], "%s sells" % s.kind)
 	check(sales == with.income.shops + with.income.hotels, "each shop's sales add up to the total")
@@ -931,7 +939,7 @@ func test_parks(land: Object) -> void:
 	r.next_day()
 	check(r.net.is_open(park.id) and r.park_score() > 90.0, "it counts once it has been open")
 	var with: Dictionary = r.today
-	check(with.costs.parks == SkiDay.run_cost(park) and with.costs.parks > 9000 and with.items[park.id].skiers > with.visitors * 0.25, "the crew costs money and people ride it")
+	check(absi(with.items[park.id].cost - SkiDay.run_cost(park)) < 900 and with.items[park.id].cost > 9000 and with.items[park.id].skiers > with.visitors * 0.25, "the crew costs money and people ride it")
 	var filled: Array = park.features
 	park.features = []
 	r.refresh()
@@ -1029,7 +1037,7 @@ func test_events(land: Object) -> void:
 	big.runs[2].enabled = false
 	check(bid.measure().black == 23 and bid.measure().drop == 900, "closed runs don't count")
 	big.runs[2].enabled = true
-	for kind: String in Balance.SHOPS.keys().filter(func(k: String) -> bool: return k != "hotel"):
+	for kind: String in Balance.SHOPS.keys().filter(func(k: String) -> bool: return k not in ["hotel", "housing"]):
 		check(bid.measure().village == 0, "one missing kind of shop leaves the village at nothing")
 		big.shops.append({"type": "shop", "kind": kind, "level": 1, "lot": big.shops.size(), "tiles": [], "name": kind, "id": 90_000 + big.shops.size(), "paid": 0})
 	check(bid.measure().village == 2500 and bid.measure().rooms == 0, "the whole village counts, and has no hotel yet")
@@ -1104,6 +1112,9 @@ func test_ladder(land: Object) -> void:
 		check(e.is_on() and r.today.income.games == e.spec.pay and r.today.visitors > usual * 1.15, "%s bring a crowd and pay" % keys[i])
 		r.day = (held - 1) * Balance.YEAR + e.spec.days[1]
 		var before := r.market
+		for g in Goals.LIST:
+			if not r.events.has(g.id):
+				r.goals_done[g.id] = 0     # Only the event is counted here.
 		var tokens := r.tokens
 		r.next_day()
 		check(r.market > before * (e.spec.fame - 0.02) and not e.is_host() and e.has_hosted(), "and leave fame behind")
@@ -1265,3 +1276,212 @@ func test_hotels(land: Object) -> void:
 	old.next_day()
 	old.next_day()
 	check(old.season.income.has("shops"), "and plays on")
+
+## Puts every mood where it is heading, as if a long time had passed.
+func settle_moods(r: Resort) -> void:
+	for i in 6:
+		for k: String in r.staff.crews:
+			r.staff.crews[k].mood = r.staff.heading(k)
+			r.staff.crews[k].fill = clampf(lerpf(Balance.FEWEST_STAY, 1.0, r.staff.crews[k].mood / Balance.LEAVE_BELOW), 0.0, 1.0)
+	r.refresh()
+
+func test_crews(land: Object) -> void:
+	var r := opened(land)
+	check(r.staff.total(r.staff.needed) == 0, "nobody works at a resort with nothing built")
+	Autopilot.run_days(r, Balance.SEASON_START + 5)
+	var small := r.staff.total(r.staff.hired)
+	check(small >= 3 and small <= 10, "a first hill runs with a handful of people (%d)" % small)
+	check(r.staff.crews.keys().all(func(k: String) -> bool: return r.staff.cover(k) == 1.0), "hired without being asked")
+
+	var big := big_resort(8, 6)
+	big.market = 5000.0
+	big.staff.housing_from = 99_999
+	for k: String in big.staff.crews:
+		big.staff.crews[k].pay = Balance.CREWS[k].pay
+		big.staff.rates[k] = Balance.CREWS[k].pay
+	big.refresh()
+	var full: Dictionary = big.today
+	print("a resort with 48 runs and %d skiers: %s, %d coins a day in pay out of %d" % [full.visitors, big.staff.crews.keys().map(func(k: String) -> String: return "%s %d" % [k, big.staff.hired(k)]), full.costs.crews, Resort.sum(full.costs)])
+	# A full crew at the ordinary rate costs what the resort did before there were crews.
+	var before := SkiDay.standing_costs(big)
+	var plain: int = Resort.sum(before) + full.costs.supplies + int(SkiDay.services_cost(full.visitors))
+	for l in big.lifts:
+		plain += SkiDay.lift_cost(l)
+	for run in big.runs:
+		plain += SkiDay.run_cost(run)
+	for b in big.buildings:
+		plain += Balance.building(b).daily
+	check(absf(Resort.sum(full.costs) / float(plain) - 1.0) < 0.01, "fair pay adds nothing to the bill: %d, was %d" % [Resort.sum(full.costs), plain])
+	var on_items: int = big.lifts.reduce(func(n: int, l: Dictionary) -> int: return n + full.items[l.id].cost, 0)
+	check(absi(on_items - full.costs.lifts - full.wages.lifts) < 20, "lift cards add up to the lifts and their crew")
+	check(full.costs.values().all(func(c: int) -> bool: return c >= 0), "no cost is negative")
+
+	# Each crew matters.
+	for k: String in ["lifts", "patrol", "village"]:
+		big.staff.set_want(k, big.staff.needed(k) / 2)
+		var short: Dictionary = big.today
+		check(big.staff.shortest() == k and short.costs.crews < full.costs.crews, "half a crew costs less")
+		match k:
+			"lifts": check(short.wait > full.wait * 1.5 and short.losses.lines > full.losses.lines, "but lines grow, from %.1f to %.1f min" % [full.wait, short.wait])
+			"patrol":
+				check(big.net.open_runs.size() < 48 and big.net.open_runs.size() >= 20, "but runs are roped off, %d open" % big.net.open_runs.size())
+				check(short.open and big.net.problems.values().any(func(p: String) -> bool: return p.contains("patrol")), "and say why")
+			"village": check(short.losses.food > full.losses.food or short.limits.food < full.limits.food, "but fewer people get served")
+		big.staff.set_auto(k, true)
+	check(big.net.open_runs.size() == 48, "a full patrol opens everything again")
+	big.staff.set_want("grooming", 0)
+	for i in 8:
+		big.next_day()
+	var rough: float = big.runs[0].surface
+	var kept := big_resort(8, 6)
+	for i in 8:
+		kept.next_day()
+	check(rough < kept.runs[0].surface - 0.05, "without groomers the snow gets rough: %.2f, not %.2f" % [rough, kept.runs[0].surface])
+
+	# Mood.
+	var s := kept.staff
+	s.housing_from = 99_999
+	settle_moods(kept)
+	check(absf(s.crews.lifts.mood - Balance.FAIR_MOOD) < 3.0, "fair pay keeps people content (%d)" % s.crews.lifts.mood)
+	s.set_pay("lifts", roundi(s.rates.lifts * 1.15))
+	check(s.heading("lifts") > 72.0 and s.heading("patrol") < 65.0, "better pay makes that crew happy")
+	s.set_pay("lifts", roundi(s.rates.lifts * 0.75))
+	check(s.heading("lifts") < Balance.STRIKE_BELOW and s.says("lifts").contains("elsewhere"), "poor pay makes it unhappy, and it says so")
+	settle_moods(kept)
+	check(s.hired("lifts") < s.needed("lifts") and s.cover("lifts") < 1.0, "and people leave")
+	s.pay_going_rate()
+	settle_moods(kept)
+	check(s.cover("lifts") == 1.0, "a fair rate brings them back, so nothing is lost for good")
+	s.crews.lifts.skill = 1.0
+	var fresh := s.needed("lifts")
+	s.crews.lifts.skill = 0.0
+	check(fresh < s.needed("lifts"), "old hands get more done")
+	s.crews.lifts.skill = 0.8
+	s.crews.village.skill = 0.8
+	s.crews.lifts.mood = 80.0
+	s.crews.village.mood = 25.0
+	s._new_fall()
+	check(s.crews.lifts.skill > 0.7 and s.crews.village.skill < 0.2, "happy crews come back in the fall, unhappy ones don't")
+
+func test_strikes(land: Object) -> void:
+	var angry := func() -> Resort:
+		var r := big_resort(8, 6)
+		r.market = 5000.0
+		r.staff.housing_from = 99_999
+		r.staff.calm_until = 0
+		r.refresh()
+		r.staff.set_pay("patrol", int(r.staff.rates.patrol * 0.7))
+		return r
+	var r: Resort = angry.call()
+	var seen := []
+	r.staff.threatened.connect(func(k: String) -> void: seen.append("warned " + k))
+	r.staff.walked_out.connect(func(k: String) -> void: seen.append("out " + k))
+	var days := 0
+	while seen.is_empty() and days < 100:
+		r.next_day()
+		days += 1
+	check(seen == ["warned patrol"] and days > 20, "bad pay takes weeks to become a strike notice (%d days)" % days)
+	check(not r.staff.on_strike("patrol") and r.staff.crews.patrol.notice == r.day + Balance.STRIKE_WARNING, "with two weeks to act")
+	var kept := Resort.new(r.terrain, 9)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.staff.crews.hash() == r.staff.crews.hash() and kept.staff.rates.hash() == r.staff.rates.hash(), "which survives saving")
+	kept.staff.make_deal("patrol")
+	for i in 40:
+		kept.next_day()
+	check(not kept.staff.crews.patrol.notice and not kept.staff.crews.patrol.strike and kept.staff.crews.patrol.pay > kept.staff.rates.patrol, "a deal ends it, for more than the going rate")
+	var raised := Resort.new(r.terrain, 9)
+	raised.restore(bytes_to_var(var_to_bytes(r.save())))
+	raised.staff.set_pay("patrol", raised.staff.rates.patrol)
+	raised.next_day()
+	check(raised.staff.crews.patrol.notice == 0, "so does fair pay before it starts")
+	# Risk it.
+	var fame := r.buzz
+	for i in Balance.STRIKE_WARNING:
+		check(not r.staff.on_strike("patrol"), "nobody walks out early")
+		r.next_day()
+	check(seen == ["warned patrol", "out patrol"] and r.staff.on_strike("patrol"), "then they walk out")
+	check(r.today.open and r.net.open_runs.size() <= 48 * 0.4 and r.today.wages.patrol > 0, "about a quarter of the runs stay open (%d), and temps still cost money" % r.net.open_runs.size())
+	for i in Balance.STRIKE_LASTS + 1:
+		r.next_day()
+	check(not r.staff.on_strike("patrol") and r.net.open_runs.size() > 25 and r.buzz < fame, "it ends by itself, and costs reputation")
+	check(r.staff.crews.patrol.calm > r.day, "and doesn't start again at once")
+	for i in 400:
+		r.next_day()
+	check(not r.over, "a strike never closes the resort for good")
+	r = opened(land)
+	Autopilot.run_days(r, Balance.YEAR)
+	r.staff.set_pay("lifts", 50)
+	Autopilot.run_days(r, Balance.YEAR)
+	check(r.staff.crews.lifts.strike == 0 and r.staff.crews.lifts.notice == 0, "two lift operators don't strike")
+
+func test_housing() -> void:
+	var r := big_resort(8, 6)
+	r.market = 5000.0
+	r.refresh()
+	var s := r.staff
+	check(s.beds_needed() > 60 and s.beds() == 0, "a big resort needs beds for its crews (%d)" % s.beds_needed())
+	var without := s.heading("lifts")
+	check(without < 50.0 and without > Balance.STRIKE_BELOW and s.says("lifts").contains("live"), "without them moods drop, but not to a strike (%d)" % without)
+	r.shops.append({"type": "shop", "kind": "housing", "level": 2, "lot": 0, "tiles": [], "name": "Housing", "id": 90_000, "paid": 0})
+	r.refresh()
+	check(s.beds() == 650 and s.heading("lifts") > Balance.FAIR_MOOD, "with them they rise (%d)" % s.heading("lifts"))
+	check(r.shop_room("housing") == 0 and r.hotel_rooms() == 0 and r.today.losses.housing == 0.0, "skiers can't stay there")
+
+func test_winter_goals(land: Object) -> void:
+	var r := opened(land)
+	check(r.winter_goals.offers.is_empty(), "no goals before fall")
+	Autopilot.run_days(r, Balance.FALL + 1)
+	var g := r.winter_goals
+	check(g.offers.size() == 3 and g.can_pick() and g.offers.map(func(o: Dictionary) -> String: return o.kind).size() == 3, "three goals each fall")
+	check(g.offers[0].coins > 0 and g.offers[1].coins > g.offers[0].coins and g.offers[2].tokens > 0, "harder ones pay more")
+	g.pick(1)
+	g.pick(2)
+	check(g.picked == 1, "you pick one, and can't swap it")
+	var kept := Resort.new(land, 2)
+	kept.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(kept.winter_goals.save().hash() == g.save().hash(), "and it is saved")
+	# Every kind can be won and lost.
+	for kind: String in WinterGoals.KINDS:
+		for win: bool in [true, false]:
+			var x := Resort.new(land, 3)
+			x.restore(bytes_to_var(var_to_bytes(r.save())))
+			var easy := {"early": 200, "crews": 1}
+			x.winter_goals.offers[1] = {"kind": kind, "target": easy.get(kind, 1) if win else 130 if kind == "early" else 90_000_000, "coins": 77_000, "tokens": 0}
+			if kind == "profit" or not win or kind in ["days", "early", "fame"]:
+				Autopilot.run_days(x, Balance.LATEST_CLOSE - x.day_of_year() + 1)
+				check(x.last_season.goal.won == win and x.last_season.income.has("goals") == win, "%s can be %s" % [kind, "won" if win else "lost"])
+			check(x.winter_goals.text(x.winter_goals.offers[1]) != "" and x.winter_goals.progress(x.winter_goals.offers[1]) != "", "it has words")
+	# The goals fit any size, year after year.
+	var kinds := {}
+	for size: int in [1, 4, 12]:
+		var big := big_resort(size, 6)
+		big.last_season = {"days_open": 160, "visitors": 160 * 400 * size, "best_day": 900 * size, "happy": 71.0, "profit": 900_000 * size, "income": {}}
+		for y in 12:
+			big.day = Balance.YEAR * (y + 2) + Balance.FALL
+			big.winter_on = false
+			big.winter_goals.new_day()
+			for i in 3:
+				var o: Dictionary = big.winter_goals.offers[i]
+				kinds[o.kind] = kinds.get(o.kind, 0) + 1
+				if y == 0:
+					print("size %d, goal %d: %s, for %s" % [size, i + 1, big.winter_goals.text(o), WinterGoals.prize(o)])
+				check(o.target > 0, "it asks for something")
+	check(kinds.size() == WinterGoals.KINDS.size(), "every kind comes up: %s" % kinds)
+	var ids := Goals.LIST.map(func(x: Dictionary) -> String: return x.id)
+	for id: String in ids:
+		check(ids.count(id) == 1, "%s is one achievement" % id)
+
+func test_crews_in_old_saves(land: Object) -> void:
+	for v in range(1, 11):
+		var old: Dictionary = FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()
+		var r := Resort.new(land, 1)
+		check(r.restore(old) and r.cash == old.cash, "version %d loads" % v)
+		var s := r.staff
+		check(s.crews.keys().all(func(k: String) -> bool: return s.cover(k) == 1.0 and s.crews[k].pay == s.rates[k]), "with full crews at fair pay")
+		check(not r.lifts or r.notice.contains("crews"), "and says so")
+		var again := Resort.new(land, 2)
+		again.restore(bytes_to_var(var_to_bytes(r.save())))
+		check(not again.notice.contains("crews"), "once")
+		s.crews.lifts.pay = 60
+		while r.day < s.calm_until:
+			r.next_day()
+			check(s.crews.lifts.notice == 0, "no strike in the first winter")
