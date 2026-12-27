@@ -6,13 +6,13 @@ extends RefCounted
 const INK := Sprites.INK
 const HEAD := 26             ## px a picture may stick up above its place
 const DYE := Color("2b6fdb") ## the blue lines painted on snow so riders can see an edge
-## Snow from bright to deep shade, and the same shapes under grass.
+## Snow from bright to deep shade, and grass in summer.
 const SNOW := ["ffffff", "eef4fd", "d6e4f7", "b4cbec", "8fabd4", "6d8bbd"]
 const GRASS := ["c6e384", "b0d46c", "97c25a", "7aa94c", "5d8c43", "487237"]
 const LETTERS := {"B": ["##.", "#.#", "##.", "#.#", "##."], "I": ["#", "#", "#", "#", "#"], "G": [".##", "#..", "#.#", "#.#", ".##"],
 	"A": [".#.", "#.#", "###", "#.#", "#.#"], "R": ["##.", "#.#", "##.", "#.#", "#.#"]}
 
-static var features := {}            ## kind -> its picture. Sprites.dressed has the summer one
+static var features := {}            ## kind -> its picture. Sprites.dressed has the summer one for those that don't melt
 static var backdrop: Texture2D
 static var summer_backdrop: Texture2D
 static var fence: Texture2D
@@ -26,7 +26,8 @@ static func load_all() -> void:
 	VillageArt.load_all()
 	for kind: String in Balance.FEATURES:
 		features[kind] = _feature(kind, SNOW)
-		Sprites._summer[features[kind]] = _feature(kind, GRASS)
+		if not Balance.FEATURES[kind].get("snow", false):
+			Sprites._summer[features[kind]] = _feature(kind, GRASS)
 	backdrop = _backdrop(true)
 	summer_backdrop = _backdrop(false)
 	fence = _fence()
@@ -59,7 +60,7 @@ static func _jump(im: Image, c: Array, wide: int, lip: int, drop: int, land: int
 		Sprites._r(im, tone, mid - w / 2, HEAD + y, w, 1)
 		Sprites._r(im, c[4], mid + w / 2 - 1, HEAD + y, 2, 1)
 		Sprites._r(im, c[3], mid - w / 2 - 1, HEAD + y, 1, 1)
-	Sprites._r(im, _dye(c), mid - wide / 2, HEAD + lip, wide, 2)
+	Sprites._r(im, DYE, mid - wide / 2, HEAD + lip, wide, 2)
 	for y in drop:
 		var w := wide - 2 * (y / 5)
 		Sprites._r(im, c[4] if y < drop * 0.6 else c[5], mid - w / 2, HEAD + lip + 2 + y, w, 1)
@@ -77,7 +78,7 @@ static func _landing(im: Image, c: Array, wide: int, y0: int, long: int) -> void
 		Sprites._r(im, c[4], mid + w / 2 - 1, y0 + y, 2, 1)
 		if y % 4 < 2:
 			for side: int in [-1, 1]:
-				Sprites._r(im, _dye(c), mid + side * (w / 2 - 4), y0 + y, 1, 1)
+				Sprites._r(im, DYE, mid + side * (w / 2 - 4), y0 + y, 1, 1)
 	Sprites._r(im, c[3], mid - wide / 2 + 1, y0 - 1, wide - 2, 1)
 	Sprites._r(im, c[3], mid - wide / 2, y0 + long - 1, wide + long / 2, 1)
 
@@ -138,7 +139,7 @@ static func _pipe(im: Image, c: Array, wide: int, deep: int) -> void:
 			tone += (_dither(x, y) - 0.5) * 0.8
 			im.set_pixel(mid + x, HEAD + y, c[clampi(roundi(tone), 0, 5)])
 		for side: int in [-1, 1]:
-			Sprites._r(im, _dye(c), mid + side * half, HEAD + y, 1, 1)
+			Sprites._r(im, DYE, mid + side * half, HEAD + y, 1, 1)
 			Sprites._r(im, c[3], mid + side * (half + deck), HEAD + y, 1, 1)
 	for x in range(-half - deck, half + deck + 1):
 		var bend := clampf((absf(x) / half - 0.42) / 0.58, 0.0, 1.0)
@@ -154,10 +155,6 @@ static func _pipe(im: Image, c: Array, wide: int, deep: int) -> void:
 		for y in range(6, long, 26):
 			Sprites._r(im, INK, mid + side * (half + deck - 2), HEAD + y - 9, 1, 10)
 			Sprites._r(im, Color("ff7a2f") if (y / 26) % 2 else Color("ffd23f"), mid + side * (half + deck - 2) + (1 if side > 0 else -4), HEAD + y - 9, 4, 4)
-
-## Painted lines go with the snow.
-static func _dye(c: Array) -> Color:
-	return DYE if c[0] == Color.WHITE else c[0]
 
 static func _dither(x: int, y: int) -> float:
 	const BAYER := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -179,7 +176,7 @@ static func _big_air(im: Image, c: Array) -> void:
 		Sprites._r(im, INK, mid - 13, HEAD + y, 27, 1)
 		Sprites._r(im, c[1] if y % 6 < 3 else c[0], mid - 12, HEAD + y, 25, 1)
 		Sprites._r(im, c[3], mid + 10, HEAD + y, 3, 1)
-	Sprites._r(im, _dye(c), mid - 14, HEAD + lip, 29, 2)
+	Sprites._r(im, DYE, mid - 14, HEAD + lip, 29, 2)
 	Sprites._r(im, INK, mid - 20, HEAD + lip + 2, 41, 18)
 	Sprites._r(im, Color("c8322a"), mid - 19, HEAD + lip + 3, 39, 15)
 	Sprites._r(im, Color("ffd23f"), mid - 19, HEAD + lip + 3, 39, 1)
@@ -201,7 +198,7 @@ static func _big_air(im: Image, c: Array) -> void:
 	Sprites._r(im, INK, mid - 9, HEAD - 6, 19, 11)
 	Sprites._r(im, Color("ffe9a8"), mid - 8, HEAD - 5, 17, 5)
 	Sprites._r(im, INK, mid - 20, HEAD - 18, 41, 5)
-	Sprites._r(im, c[0] if c[0] == Color.WHITE else Color("a9afc8"), mid - 19, HEAD - 18, 39, 3)
+	Sprites._r(im, c[0], mid - 19, HEAD - 18, 39, 3)
 	for k: int in [-19, 18]:
 		Sprites._r(im, INK, mid + k, HEAD - 25, 1, 8)
 		Sprites._r(im, Color("e8413a"), mid + k + 1, HEAD - 25, 5, 3)

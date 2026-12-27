@@ -144,7 +144,7 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 		if show_ratings:
 			return
 		for f: Dictionary in resort.features_in(run) if not building else []:
-			if resort.find(f.id):
+			if resort.find(f.id) and not Resort.has_melted(run, f.kind):
 				_draw_feature(c, run, f)
 
 ## A spot in a park: along is 0 at the top and 1 at the bottom, across is -1 at one edge and 1 at the other.

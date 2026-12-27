@@ -939,6 +939,18 @@ func test_parks(land: Object) -> void:
 	kept.restore(bytes_to_var(var_to_bytes(r.save())))
 	check(kept.save().hash() == r.save().hash() and kept.parks()[0].features.size() == 7, "a full park is saved")
 
+	# Snow features melt in summer and come back for nothing.
+	var gone := func(x: Dictionary) -> Array: return x.features.filter(func(f: Dictionary) -> bool: return Resort.has_melted(x, f.kind))
+	var bare: Dictionary = kept.parks()[0]
+	check(gone.call(bare).is_empty(), "every feature stands while the park has its snow")
+	while kept.in_season() or bare.depth > 0.0:
+		kept.next_day()
+	check(gone.call(bare).size() == 6 and gone.call(bare).all(func(f: Dictionary) -> bool: return f.kind not in ["box", "rail", "rainbow"]), "only rails and boxes are left in summer")
+	while not kept.net.is_open(bare.id) and kept.day < 2000:
+		check(bare.depth >= bare.needs or not gone.call(bare).is_empty(), "nothing made of snow stands before there is enough")
+		kept.next_day()
+	check(kept.net.is_open(bare.id) and gone.call(bare).is_empty() and bare.features.size() == 7 and Resort.park_rating(bare) == Resort.park_rating(park), "and they are all back when it opens")
+
 	# People ride every place without ever leaving the picture.
 	var riders := ParkRiders.new()
 	riders.enter(r, park)

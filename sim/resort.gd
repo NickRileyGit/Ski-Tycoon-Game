@@ -627,6 +627,11 @@ func _park_on(line: PackedVector2Array, wide: float) -> Dictionary:
 			return p
 	return {}
 
+## Ramps, pipes and stairs are built out of snow, so they melt in summer. You still own them, and the crew
+## builds them again as soon as the park has the snow it needs to open. Boxes and rails stand all year.
+static func has_melted(park: Dictionary, kind: String) -> bool:
+	return Balance.FEATURES[kind].get("snow", false) and park.depth < park.needs
+
 ## The places a feature takes up, counted across and then down. Empty when it would stick out of the bottom.
 static func feature_spots(kind: String, spot: int) -> Array:
 	var out := range(spot, spot + Balance.FEATURES[kind].rows * Balance.PARK_LANES, Balance.PARK_LANES)

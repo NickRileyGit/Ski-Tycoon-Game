@@ -183,25 +183,30 @@ func _on_screen(picture: Vector2) -> Vector2:
 
 func _draw() -> void:
 	var c := _art
-	_snowy = game.world.is_white(park.at)
+	_snowy = game.world.is_white(park.at) or park.depth >= park.needs
 	c.draw_texture(ParkArt.backdrop if _snowy else ParkArt.summer_backdrop, BACK.position)
 	_draw_edges(c)
 	var choosing: String = moving.kind if moving else game.tool if Balance.FEATURES.has(game.tool) else ""
 	var picked: Dictionary = game.world.picked.get("item", {})
 	var there := game.resort.features_in(park)
+	var under := game.resort.feature_on(park, _hover)
 	var used := {}
 	for f: Dictionary in there:
 		for s: int in Resort.feature_spots(f.kind, f.spot):
 			used[s] = true
 	for spot in Balance.PARK_LANES * Balance.PARK_ROWS:
-		if not used.has(spot):
+		if not used.has(spot) and (_snowy or choosing or spot == _hover):
 			_outline(c, spot, 1, Color(Look.GOLD, 0.9) if choosing else Color("8fabd4" if _snowy else "5d8c43", 0.7), 0.16 if choosing else 0.0)
 	there.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.spot < b.spot)
 	for f: Dictionary in there:
 		if f == picked:
 			_outline(c, f.spot, Balance.FEATURES[f.kind].rows, Look.GOLD, 0.3)
 		var made: bool = park.features.has(f)
-		_draw_feature(c, f.kind, f.spot, Color(1, 1, 1, 0.45) if f == moving or not made else Color.WHITE)
+		if not Resort.has_melted(park, f.kind):
+			_draw_feature(c, f.kind, f.spot, Color(1, 1, 1, 0.45) if f == moving or not made else Color.WHITE)
+		elif choosing or f == picked or f == under:
+			# Shows what will stand here in winter.
+			_draw_feature(c, f.kind, f.spot, Color(1, 1, 1, 0.4))
 		if not made:
 			var mid := corner(f.spot) + Vector2(LANE, ROW * Balance.FEATURES[f.kind].rows) / 2.0
 			c.draw_texture(Sprites.works, (mid - Vector2(6, 8)).round())
@@ -235,8 +240,10 @@ func _outline(c: Node2D, spot: int, rows: int, col: Color, fill: float) -> void:
 func _draw_feature(c: Node2D, kind: String, spot: int, tint: Color) -> void:
 	c.draw_texture(Sprites.dressed(ParkArt.features[kind], _snowy), corner(spot) - Vector2(0, ParkArt.HEAD), tint)
 
-## Fences down both sides, and more around the park the better it is.
+## Fences down both sides, and more around the park the better it is. The crew packs it all away for summer.
 func _draw_edges(c: Node2D) -> void:
+	if not _snowy:
+		return
 	for y in range(36, 330, 18):
 		for x: float in [15.0, 424.0]:
 			c.draw_line(Vector2(x + 1.0, y + 3.0), Vector2(x + 1.0, y + 21.0), Color("ff7a2f", 0.45), 1.0)
@@ -297,6 +304,8 @@ func _draw_name(c: Node2D) -> void:
 		for p in game.resort.projects:
 			if p.item == f:
 				text += ", %d days left" % p.days_left if p.started else ", starts tomorrow"
+		if park.features.has(f) and Resort.has_melted(park, f.kind):
+			text += ", back when there is snow"
 	_text(c, at, text, Color.WHITE, true)
 
 ## Text at its normal size on screen, whatever the art is scaled to.
@@ -355,6 +364,8 @@ func next_step() -> String:
 		return "Tap an empty spot to build here." if rows == 1 else "Tap the top spot. It needs %d in a line downhill." % rows
 	if game.resort.features_in(park).is_empty():
 		return "Your park is empty. Pick a feature below, then tap a spot."
+	if not game.resort.in_season() and park.features.any(func(f: Dictionary) -> bool: return Resort.has_melted(park, f.kind)):
+		return "Your ramps have melted. They come back, already paid for, once the park has %s of snow." % Balance.feet(park.needs)
 	return "" if game.resort.net.open_runs.has(park) or not game.resort.in_season() else "Closed today: %s" % game.resort.net.problems.get(park.id, "the resort is closed")
 
 # ---------------------------------------------------------------- cards
@@ -384,6 +395,8 @@ func _show_plan(plan: Dictionary) -> void:
 		["Cost", "%s coins" % Resort.coins(plan.cost), Look.INK if plan.ok else Look.BAD], ["Work takes", "%d days, starting tomorrow" % plan.days], "The park stays open during the work."]
 	if park.features.any(func(f: Dictionary) -> bool: return f.kind == plan.item.kind):
 		rows.append("You have one of these already, so another adds less. Riders like a mix.")
+	if Resort.has_melted(park, plan.item.kind):
+		rows.append("It is made of snow, so you will see it once the park has %s." % Balance.feet(park.needs))
 	if not plan.ok:
 		rows.append(plan.why)
 	game._refresh_card = Callable()
@@ -394,6 +407,8 @@ func show_feature(f: Dictionary) -> void:
 	var without := Resort.park_rating({"features": park.features.filter(func(x: Dictionary) -> bool: return x != f)})
 	var rows := [spec.about, ["Adds to rating", "+%d" % roundi(Resort.park_rating(park) - without)], ["Park rating", "%d out of 100" % roundi(Resort.park_rating(park))],
 		["Running cost", "%s a day" % Resort.coins(spec.daily)]]
+	if Resort.has_melted(park, f.kind):
+		rows.append("Melted for now. It comes back, already paid for, once the park has %s of snow." % Balance.feet(park.needs))
 	game.hud.show_card(f.name, rows, [["Move", func() -> void:
 		game.hud.close_card()
 		moving = f

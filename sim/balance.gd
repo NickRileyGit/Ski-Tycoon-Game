@@ -141,17 +141,18 @@ const PARK_LEVELS := [
 	{"name": "World-class park", "cost": 5_000_000, "days": 50, "daily": 5500}]
 ## What goes in a park, in the order of the buttons. level: the park level that unlocks it. rows: places it takes up, downhill.
 ## thrill: points toward the park's rating. The second of a kind adds half as much, the third a quarter.
+## snow: built out of snow, so it is gone in summer.
 const FEATURES := {
 	"box": {"name": "Box", "level": 0, "rows": 1, "cost": 8_000, "days": 2, "daily": 20, "thrill": 4.0, "about": "Wide and flat. The first thing most people learn to slide on."},
 	"rail": {"name": "Rail", "level": 0, "rows": 1, "cost": 10_000, "days": 2, "daily": 25, "thrill": 5.0, "about": "A straight steel rail. Narrower than a box, so harder to stay on."},
-	"kicker": {"name": "Small jump", "level": 0, "rows": 1, "cost": 15_000, "days": 3, "daily": 45, "thrill": 6.0, "about": "A gentle ramp for a first bit of air."},
+	"kicker": {"name": "Small jump", "snow": true, "level": 0, "rows": 1, "cost": 15_000, "days": 3, "daily": 45, "thrill": 6.0, "about": "A gentle ramp for a first bit of air."},
 	"rainbow": {"name": "Rainbow rail", "level": 1, "rows": 1, "cost": 28_000, "days": 3, "daily": 40, "thrill": 7.0, "about": "A rail bent into an arch. Slide up, over and down."},
-	"table": {"name": "Tabletop jump", "level": 1, "rows": 1, "cost": 45_000, "days": 4, "daily": 110, "thrill": 10.0, "about": "A bigger ramp with a flat top, so a short jump still lands safely."},
-	"stairs": {"name": "Stair set", "level": 2, "rows": 1, "cost": 80_000, "days": 5, "daily": 90, "thrill": 10.0, "about": "City stairs with handrails to slide."},
-	"jump": {"name": "Pro jump", "level": 2, "rows": 1, "cost": 160_000, "days": 6, "daily": 260, "thrill": 16.0, "about": "A steep ramp and a long gap, for spins and flips."},
-	"halfpipe": {"name": "Halfpipe", "level": 3, "rows": 2, "cost": 600_000, "days": 14, "daily": 900, "thrill": 24.0, "about": "Two walls of snow, 13 ft high. It takes a special machine to cut."},
-	"superpipe": {"name": "Superpipe", "level": 4, "rows": 3, "cost": 2_000_000, "days": 25, "daily": 2400, "thrill": 40.0, "about": "Walls 22 ft high, the size the Olympics use."},
-	"bigair": {"name": "Big air", "level": 4, "rows": 3, "cost": 2_500_000, "days": 25, "daily": 2200, "thrill": 40.0, "about": "One giant jump off a tower. Crowds come just to watch."},
+	"table": {"name": "Tabletop jump", "snow": true, "level": 1, "rows": 1, "cost": 45_000, "days": 4, "daily": 110, "thrill": 10.0, "about": "A bigger ramp with a flat top, so a short jump still lands safely."},
+	"stairs": {"name": "Stair set", "snow": true, "level": 2, "rows": 1, "cost": 80_000, "days": 5, "daily": 90, "thrill": 10.0, "about": "City stairs with handrails to slide."},
+	"jump": {"name": "Pro jump", "snow": true, "level": 2, "rows": 1, "cost": 160_000, "days": 6, "daily": 260, "thrill": 16.0, "about": "A steep ramp and a long gap, for spins and flips."},
+	"halfpipe": {"name": "Halfpipe", "snow": true, "level": 3, "rows": 2, "cost": 600_000, "days": 14, "daily": 900, "thrill": 24.0, "about": "Two walls of snow, 13 ft high. It takes a special machine to cut."},
+	"superpipe": {"name": "Superpipe", "snow": true, "level": 4, "rows": 3, "cost": 2_000_000, "days": 25, "daily": 2400, "thrill": 40.0, "about": "Walls 22 ft high, the size the Olympics use."},
+	"bigair": {"name": "Big air", "snow": true, "level": 4, "rows": 3, "cost": 2_500_000, "days": 25, "daily": 2200, "thrill": 40.0, "about": "One giant jump off a tower. Crowds come just to watch."},
 }
 const FULL_THRILL := 125.0   ## points for a rating of 100. It takes the biggest features and a good mix of the rest
 const PARK_SHARES := [1.0, 0.4, 0.2]   ## how much your best, second and third park count together
