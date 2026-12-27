@@ -42,6 +42,7 @@ var tip_text := Label.new()
 var office_button := Button.new()
 var village := Button.new()
 var office := Office.new()
+var country_picker := CountryPicker.new()
 var _details_open := false
 var _toast_left := 0.0
 
@@ -265,6 +266,7 @@ func _build_extras() -> void:
 	facts.add_child(facts_body)
 	tip.add_theme_stylebox_override("panel", Look.box(Color.WHITE, Look.INK, 6))
 	tip.add_child(tip_text)
+	root.add_child(country_picker)
 
 func show_facts(tool: String, title: String, rows: Array) -> void:
 	for c in facts_body.get_children():

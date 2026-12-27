@@ -79,6 +79,7 @@ func _ready() -> void:
 	hud.guests.pressed.connect(open_office.bind("Skiers"))
 	hud.ticket.pressed.connect(show_ticket)
 	hud.menu.pressed.connect(show_menu)
+	hud.country_picker.picked.connect(_settle)
 	hud.shop.pressed.connect(show_shop)
 	hud.speeds[1].button_pressed = true
 	start(load_save())
@@ -109,6 +110,13 @@ func start(saved := {}) -> void:
 		show_broke()
 	elif resort.notice:
 		hud.show_card("What changed", [resort.notice])
+	if resort.country == "" and not resort.over:
+		hud.country_picker.ask(not resort.plots.is_empty())
+	_changed()
+
+func _settle(country: String) -> void:
+	resort.country = country
+	hud.say("Welcome to %s!" % Countries.in_sentence(country))
 	_changed()
 
 ## Lets the camera scroll far enough down to see the road above the build buttons.
@@ -177,9 +185,9 @@ func _process(dt: float) -> void:
 		save()
 	_refresh_clock()
 
-## Time stands still while you build or read the office.
+## Time stands still while you build, read the office or pick a country.
 func is_busy() -> bool:
-	return village.is_moving() or park.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+	return hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
 
 ## Whether the village or a park fills the screen, instead of the mountain.
 func is_inside() -> bool:
@@ -295,6 +303,8 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
+	if hud.country_picker.visible:
+		return
 	if tool in ["run", "tow", "double"] and _draw_input(e):
 		# Otherwise the camera would scroll as well.
 		get_viewport().set_input_as_handled()
@@ -1169,7 +1179,7 @@ func show_broke() -> void:
 func show_menu() -> void:
 	_refresh_card = Callable()
 	world.picked = {}
-	hud.show_card("Menu", ["The game saves by itself."], [["New game", func() -> void:
+	hud.show_card("Menu", ([["Country", resort.country]] if resort.country else []) + ["The game saves by itself."], [["New game", func() -> void:
 		hud.show_card("Start over?", ["This erases your resort."], [["Start over", new_game], ["Keep playing", hud.close_card]])],
 		["Save and quit", func() -> void:
 			save()

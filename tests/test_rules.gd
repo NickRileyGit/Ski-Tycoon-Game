@@ -40,6 +40,7 @@ func _init() -> void:
 		"hotels": test_hotels.bind(land),
 		"seasons": test_seasons.bind(land),
 		"parks": test_parks.bind(land),
+		"country": test_country.bind(land),
 		"events": test_events.bind(land),
 		"ladder": test_ladder.bind(land),
 		"event_odds": test_event_odds,
@@ -1155,6 +1156,30 @@ func test_event_odds() -> void:
 			winners[o.results[-1].winner] = winners.get(o.results[-1].winner, 0) + 1
 			check(n == 1 or o.results[-1].winner != o.results[-2].winner, "nobody hosts twice in a row")
 		check(winners.size() >= 5, "different resorts win: %s" % winners)
+
+func test_country(land: Object) -> void:
+	var r := opened(land)
+	check(r.country == "", "a new resort has no country until one is picked")
+	r.country = "Canada"
+	var kept := Resort.new(land, 2)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.country == "Canada", "the country is saved")
+	for v: int in [1, 10]:
+		var old: Dictionary = FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()
+		var s := Resort.new(land, 1)
+		check(s.restore(old) and s.country == "" and s.cash == old.cash and s.day == old.day, "a version %d save loads unharmed and is asked for its country" % v)
+	var seen := {}
+	for c: String in Countries.NAMES:
+		check(not seen.has(c), "%s is listed once" % c)
+		seen[c] = true
+	var used := Countries.SOUTHERN.duplicate()
+	for event: String in Contest.RIVALS:
+		for who: Dictionary in Contest.RIVALS[event]:
+			if who.has("country"):
+				used.append(who.country)
+	for c: String in used:
+		check(seen.has(c), "%s is on the list" % c)
+	check(not seen.has("Guatemala"), "countries without skiing are not")
+	check(Countries.in_sentence("United States") == "the United States" and Countries.in_sentence("Canada") == "Canada", "names read well in a sentence")
 
 func test_hotels(land: Object) -> void:
 	var r := opened(land)

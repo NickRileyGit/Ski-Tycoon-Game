@@ -100,9 +100,12 @@ func _overview() -> void:
 	charts.add_child(_chart("Profit", "net"))
 	var parts := "%d of %d runs and %d of %d lifts are open" % [resort.net.open_runs.size(), resort.runs.size(), resort.net.open_lifts.size(), resort.lifts.size()]
 	if resort.in_season():
-		_body.add_child(_label(parts + ".", 21, Look.SOFT))
+		_body.add_child(_label(parts + _in_country() + ".", 21, Look.SOFT))
 	else:
-		_body.add_child(_label("You have %d runs and %d lifts." % [resort.runs.size(), resort.lifts.size()], 21, Look.SOFT))
+		_body.add_child(_label("You have %d runs and %d lifts%s." % [resort.runs.size(), resort.lifts.size(), _in_country()], 21, Look.SOFT))
+
+func _in_country() -> String:
+	return " at your resort in " + Countries.in_sentence(resort.country) if resort.country else ""
 
 ## The one thing most worth fixing, in plain words.
 func headline() -> String:
