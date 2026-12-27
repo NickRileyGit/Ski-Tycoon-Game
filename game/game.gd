@@ -179,7 +179,7 @@ func _refresh_bar() -> void:
 	hud.money.add_theme_color_override("font_color", Look.BAD if resort.cash < 0 else Look.INK)
 	hud.sky.text = "%d°F  %s" % [w.temp, _sky(w)]
 	hud.snow.visible = not resort.runs.is_empty()
-	hud.snow.text = "Snow: %d in" % roundi(resort.average_snow())
+	hud.snow.text = "Snow: %s" % Balance.feet(resort.average_snow())
 	hud.fame.visible = not resort.plots.is_empty()
 	hud.fame.text = "Reputation: %d" % roundi(resort.buzz)
 	hud.guests.visible = resort.in_season()
@@ -427,7 +427,7 @@ func _read_drawn() -> void:
 		var note: String = "\nCan't be built. " + _brief(look.why) if look.why else ""
 		if look.uphill and not look.why:
 			note = "\nRed is uphill. Still fine to build:\nskiers can coast up %d ft in all, and this is %d." % [look.uphill_limit, look.uphill]
-		hud.show_tip("%s ft   %s\n%s coins%s" % [Resort.coins(item.length_ft), _rating(item.rating), Resort.coins(look.cost), note], at, tone)
+		hud.show_tip("%s ft   %s\n%s coins\nOpens with %s of snow%s" % [Resort.coins(item.length_ft), _rating(item.rating), Resort.coins(look.cost), Balance.feet(item.needs), note], at, tone)
 
 func _pen_up(at: Vector2) -> void:
 	_drawing = false
@@ -569,6 +569,7 @@ func _show_plan() -> void:
 			_show_drawn(plan)
 			rows.append(["Rating", "%s, %d%% at its steepest" % [_rating(item.rating), item.steepest * 100]])
 			rows.append(["Length", "%s ft" % Resort.coins(item.length_ft)])
+			rows.append(["Opens with", "%s of snow%s" % [Balance.feet(item.needs), ", rocky ground" if item.rocky >= Balance.PART_ROCKY else ""]])
 			if plan.uphill and plan.ok:
 				rows.append(["Uphill (red)", "%d of %d ft allowed" % [plan.uphill, plan.uphill_limit]])
 			if plan.joins.top and plan.joins.bottom:
@@ -707,7 +708,7 @@ func _show_facts(t: String) -> void:
 		"run":
 			var bare := roundi(Balance.GRADE_COST * 2.4 / 8.0 / Balance.FT_PER_PX)
 			var wooded := roundi((Balance.GRADE_COST + Balance.TREE_COST * 0.85) * 2.4 / 8.0 / Balance.FT_PER_PX)
-			hud.show_facts(t, "Run", [["Price", "about %d a foot, %d through forest" % [bare, wooded]], ["Boulders", "%s extra for each one" % Resort.coins(Balance.BOULDER_COST)],
+			hud.show_facts(t, "Run", [["Price", "about %d a foot, %d through forest" % [bare, wooded]], ["Boulders", "%s extra for each one" % Resort.coins(Balance.BOULDER_COST)], ["Snow to open", "1.5 ft, up to 5.5 if steep and rocky"],
 				["Length", "No limit"], ["Running cost", "%d a day" % Balance.RUN_CARE.normal.cost], "Has to go downhill and stay on your land."])
 		"tow", "double":
 			var spec: Dictionary = Balance.LIFTS[t]
@@ -756,9 +757,10 @@ func show_item(item: Dictionary) -> void:
 	match item.get("kind", "run"):
 		"run":
 			rows.append(["Rating", _rating(item.rating)])
-			rows.append(["Snow", "%d in, %s" % [roundi(item.mean), _surface(item.surface)]])
-			if item.mean - item.depth > 1.5:
-				rows.append(["Thinnest part", "%d in, needs %d" % [item.depth, Balance.MIN_DEPTH], Look.BAD if item.depth < Balance.MIN_DEPTH else Look.INK])
+			rows.append(["Snow", "%s, %s" % [Balance.feet(item.mean), _surface(item.surface)]])
+			rows.append(["Thinnest part", Balance.feet(item.depth), Look.BAD if item.depth < item.needs else Look.INK])
+			rows.append(["Opens with", Balance.feet(item.needs)])
+			rows.append(RunShape.why_needs(item))
 			if resort.snowmakers:
 				rows.append(["Snowmakers cover", "%d%%" % roundi(resort.share_covered(item) * 100)])
 			if t:
@@ -813,13 +815,13 @@ func show_item(item: Dictionary) -> void:
 					least = minf(least, part[0].sections[k])
 			rows.append(["Covers part of", ", ".join(names) if names else "No run"])
 			if names:
-				rows.append(["Snow in the circle", "%d in at the thinnest" % least])
+				rows.append(["Snow in the circle", "%s at the thinnest" % Balance.feet(least)])
 			rows.append(["Last night", "Made %.1f in" % item.made if item.made > 0.0 else item.why if item.why else "Just installed", Look.GOOD if item.made > 0.0 else Look.INK])
 			rows.append(["Wet bulb last night", "%d°F, needs %d°F" % [roundi(resort.wet_bulb_at(item.at, resort.weather.today())), Balance.SNOWMAKER.warmest]])
-			rows.append(_choice("Until", Balance.SNOW_TARGETS, item.target, func(v: String) -> void: set_to.call("target", v)))
+			rows.append(_choice("Make snow to", Balance.SNOW_TARGETS, item.target, func(v: String) -> void: set_to.call("target", v)))
 			rows.append(["Costs", "%d a night it runs" % Balance.SNOWMAKER.nightly])
-			rows.append("A deeper base costs more nights but lasts longer into spring.")
-			details = [["Nights run this winter", s.get("nights", 0)], ["Snow made this winter", "%d in" % s.get("made", 0.0)], ["Cost this winter", Resort.coins(-s.get("cost", 0))]]
+			rows.append("Just open is what each run here needs, plus a little to spare. A deeper base costs more nights but lasts longer into spring.")
+			details = [["Nights run this winter", s.get("nights", 0)], ["Snow made this winter", Balance.feet(s.get("made", 0.0))], ["Cost this winter", Resort.coins(-s.get("cost", 0))]]
 	if t and item.type == "building":
 		rows.append(["Resort today", "%d skiers, %d / 100 happy" % [resort.today.visitors, resort.today.happy]])
 	var up := resort.plan_upgrade(item)
@@ -932,24 +934,24 @@ func show_forecast() -> void:
 	rows.append("The third day is the least certain. The bigger number is at your highest lift.")
 	hud.show_card("Next three days", rows)
 
-## Snow on every run, thinnest first.
+## Snow on every run, the ones furthest from opening first.
 func show_snow() -> void:
 	_refresh_card = show_snow
 	world.picked = {}
-	var rows := [["Average", "%d in" % roundi(resort.average_snow())], "A run opens once its thinnest part has %d inches." % Balance.MIN_DEPTH]
+	var rows := [["Average", Balance.feet(resort.average_snow())], "A run opens once its thinnest part has enough. Steep and rocky runs need the most."]
 	if resort.runs:
 		var by_height := resort.snow_by_height()
 		for i: int in [2, 1, 0]:
-			rows.append([["Low runs", "Middle", "High runs"][i], "%d in" % roundi(by_height[i])])
+			rows.append([["Low runs", "Middle", "High runs"][i], Balance.feet(by_height[i])])
 		if resort.season.get("fell", {}).get("base", 0.0) > 0.0:
 			rows.append(["Fallen this winter, top", "%d in" % roundi(resort.season.fell.top)])
 			rows.append(["Fallen this winter, base", "%d in" % roundi(resort.season.fell.base)])
 	var by_depth := resort.runs.duplicate()
-	by_depth.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.depth < b.depth)
+	by_depth.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.depth - a.needs < b.depth - b.needs)
 	for run: Dictionary in by_depth.slice(0, 12):
-		rows.append([run.name, "%d in, thinnest %d" % [roundi(run.mean), run.depth], Look.INK if run.depth >= Balance.MIN_DEPTH else Look.BAD])
+		rows.append([run.name, "%s, needs %s" % [Balance.feet(run.depth), Balance.feet(run.needs)], Look.INK if run.depth >= run.needs else Look.BAD])
 	if by_depth.size() > 12:
-		rows.append("And %d more runs with deeper snow." % (by_depth.size() - 12))
+		rows.append("And %d more runs with snow to spare." % (by_depth.size() - 12))
 	hud.show_card("Snow on your runs", rows)
 
 func show_reputation() -> void:

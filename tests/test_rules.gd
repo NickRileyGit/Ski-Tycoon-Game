@@ -23,6 +23,7 @@ func _init() -> void:
 	test_old_save(land)
 	test_wet_bulb()
 	test_snowmaking(land)
+	test_snow_needed(land)
 	test_circles(land)
 	test_way_in(land)
 	test_upgrades(land)
@@ -311,6 +312,41 @@ func test_snowmaking(land: Object) -> void:
 	check(opens[3] < opens[0] - 7.0, "snowmakers open the season earlier")
 	check(closes[3] >= closes[0], "and never end it sooner. Spring depends mostly on natural snow")
 
+## A smooth beginner run opens on the base real resorts start with, and steep rocky ground needs several feet.
+func test_snow_needed(land: Object) -> void:
+	check(RunShape.depth_needed(0.1, 0.0) == 18.0, "gentle, smooth ground opens with 1.5 ft")
+	check(RunShape.depth_needed(0.4, 0.0) == 36.0 and RunShape.depth_needed(0.4, 1.0) == 48.0, "a steep run needs 3 ft, or 4 over rocks")
+	check(RunShape.depth_needed(0.9, 1.0) == 66.0, "and nothing needs more than 5.5 ft")
+	for s in 20:
+		check(RunShape.depth_needed(s * 0.04 + 0.04, 0.3) >= RunShape.depth_needed(s * 0.04, 0.3), "steeper never needs less")
+	check(Balance.feet(23.9) == "1.9 ft" and Balance.feet(24.0) == "2 ft" and Balance.feet(66.0) == "5.5 ft", "a run just short never looks ready")
+	var r := opened(land)
+	Autopilot.run_days(r, 60)
+	var run := r.runs[0]
+	r.winter_on = true
+	run.sections.fill(run.needs)
+	Resort._measure(run)
+	r.refresh()
+	check(not r.net.problems.get(run.id, "").begins_with("Needs"), "a run opens at its own depth")
+	run.needs += 6.0
+	r.refresh()
+	check(r.net.problems.get(run.id, "").begins_with("Needs"), "and one that needs more stays shut in the same snow")
+	run.needs -= 6.0
+	var m := {"id": 990, "type": "snowmaker", "name": "S", "at": run.path[4], "tiles": [], "target": "deep", "made": 0.0, "cost": 0, "why": "", "paid": 0}
+	r.snowmakers.append(m)
+	run.sections.fill(run.needs)
+	for n in 200:
+		r.weather.days[0].merge({"temp": 5.0}, true)
+		r._run_snowmaker(m)
+	check(absf(run.sections[1] - run.needs - 12.0) < 0.1, "a snowmaker stops a foot above what the run needs")
+	r = Resort.new(land, 1)
+	var old: Dictionary = FileAccess.open("res://tests/version_8.save", FileAccess.READ).get_var()
+	check(r.restore(old) and r.runs.all(func(x: Dictionary) -> bool: return x.needs >= 18.0), "a save from the eighth release learns what its runs need")
+	check(r.notice.contains("Waiting for more snow now: "), "and says which ones that shuts")
+	var again := Resort.new(land, 2)
+	again.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(not again.notice.contains("Waiting"), "but only once")
+
 func test_circles(land: Object) -> void:
 	var r := opened(land)
 	Autopilot.run_days(r, 60)
@@ -432,7 +468,7 @@ func big_resort(lifts: int, runs_each: int) -> Resort:
 		for k in runs_each:
 			var out := Vector2(30.0 * (k - runs_each / 2.0), 0)
 			var path := RunShape.even(PackedVector2Array([Vector2(x, 540), Vector2(x, 700) + out, Vector2(x, 900)]), 4.0)
-			r.runs.append({"id": id + 1 + k, "type": "run", "name": "R", "path": path, "tiles": [], "rating": ["green", "blue", "black"][k % 3], "steepest": 0.3,
+			r.runs.append({"id": id + 1 + k, "type": "run", "name": "R", "path": path, "tiles": [], "rating": ["green", "blue", "black"][k % 3], "steepest": 0.3, "rocky": 0.0, "needs": 24.0,
 				"length_ft": int(RunShape.length(path) * 10), "drop_ft": 900, "depth": 40.0, "mean": 40.0, "sections": Resort._sections(path, 40.0),
 				"surface": 0.7, "enabled": true, "care": "extra"})
 		r.buildings.append({"id": id + 50, "type": "building", "kind": "chalet", "level": 2, "name": "Lodge", "tiles": [], "at": Vector2(x + 20, 900), "paid": 0})
@@ -521,7 +557,8 @@ func test_height_snow(land: Object) -> void:
 		var levels := r.snow_by_height()
 		check(levels[2] > levels[0], "high ground holds more snow than low ground")
 	print("average winter to Apr 1: %d in at the base, %d in the middle, %d at the peak. deepest high run %d" % [sums[0], sums[1], sums[2], deepest])
-	check(sums[0] > 100 and sums[0] < 220 and sums[2] > 300 and sums[2] < 520, "in the range real resorts report")
+	# These are all first winters, so the storm that opens them adds up to 45 in at the peak.
+	check(sums[0] > 100 and sums[0] < 220 and sums[2] > 300 and sums[2] < 550, "in the range real resorts report")
 	check(deepest < 260.0, "deep snow packs down")
 
 func test_snow_odds(land: Object) -> void:
@@ -559,7 +596,7 @@ func test_snow_odds(land: Object) -> void:
 	var s := Resort.new(land, 1)
 	check(s.restore(old) and s.notice != "", "a save from the seventh release loads, and says what changed")
 	print("version 7 save: ", s.notice)
-	check(s.today.open and s.runs.all(func(x: Dictionary) -> bool: return x.depth >= Balance.MIN_DEPTH), "with enough snow to open")
+	check(s.today.open and s.runs.all(func(x: Dictionary) -> bool: return x.depth >= x.needs), "with enough snow to open")
 	check(s.cash == old.cash and s.day == old.day, "and nothing else touched")
 	var again := Resort.new(land, 1)
 	again.restore(bytes_to_var(var_to_bytes(s.save())))
@@ -568,7 +605,7 @@ func test_snow_odds(land: Object) -> void:
 	summer.winter_on = false
 	summer.day += 200
 	s = Resort.new(land, 1)
-	check(s.restore(summer) and s.notice == "", "summer saves get no snow")
+	check(s.restore(summer) and not s.notice.contains("snows more"), "summer saves get no snow")
 
 func test_menu_and_years(land: Object) -> void:
 	var f := FileAccess.open("res://tests/version_6.save", FileAccess.READ)

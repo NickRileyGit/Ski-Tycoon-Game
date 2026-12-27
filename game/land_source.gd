@@ -8,6 +8,11 @@ var _cover := {}   ## tile -> 0 bare, 1 trees, 2 boulder
 func height_at(p: Vector2) -> float:
 	return Terrain.height_at(p)
 
+## How rocky the ground is, 0 to 1: boulder fields, and bare rock above the tree line.
+## Clearing takes the boulders off a run, but the ground under it stays rough.
+func rock_at(p: Vector2) -> float:
+	return maxf(LandCover.rock_amount(p), smoothstep(360.0, 400.0, Terrain.height_at(p)))
+
 func has_trees(t: Vector2i) -> bool:
 	return _look(t) == 1
 
