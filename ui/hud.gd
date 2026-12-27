@@ -6,6 +6,7 @@ signal tool_picked(tool: String)
 signal speed_picked(speed: int)
 signal ratings_toggled(on: bool)
 signal card_closed
+signal village_pressed
 signal tool_hovered(tool: String)   ## empty when the pointer leaves
 
 const TOOLS := [["land", "Land"], ["run", "Run"], ["tow", "Rope tow"], ["double", "Chairlift"], ["chalet", "Chalet"], ["parking", "Parking"], ["snowmaker", "Snowmaker"]]
@@ -39,6 +40,7 @@ var facts_body := VBoxContainer.new()
 var tip := PanelContainer.new()         ## follows the pointer while you draw
 var tip_text := Label.new()
 var office_button := Button.new()
+var village := Button.new()
 var office := Office.new()
 var _details_open := false
 var _toast_left := 0.0
@@ -103,13 +105,19 @@ func _build_bottom() -> void:
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 8)
 	bar.add_child(row)
-	for t: Array in TOOLS:
+	var shops := Balance.SHOPS.keys().map(func(k: String) -> Array: return [k, Balance.SHOPS[k].name])
+	for t: Array in TOOLS + shops:
 		var b := button(t[1], func() -> void: tool_picked.emit(t[0]))
 		b.toggle_mode = true
 		tools[t[0]] = b
 		b.mouse_entered.connect(func() -> void: tool_hovered.emit(t[0]))
 		b.mouse_exited.connect(func() -> void: tool_hovered.emit(""))
 		row.add_child(b)
+	village.pressed.connect(func() -> void: village_pressed.emit())
+	village.focus_mode = Control.FOCUS_NONE
+	village.custom_minimum_size.y = 42
+	row.add_child(village)
+	in_village(false)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(gap)
@@ -122,6 +130,17 @@ func _build_bottom() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size.y = 42
 		row.add_child(b)
+
+## Swaps the build buttons between the mountain's and the village's.
+func in_village(on: bool) -> void:
+	for t: String in tools:
+		tools[t].visible = Balance.SHOPS.has(t) == on
+	ratings.visible = not on
+	village.text = "Back to mountain" if on else "Village"
+	if on:
+		village.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
+	else:
+		village.remove_theme_stylebox_override("normal")
 
 func _build_card() -> void:
 	card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)

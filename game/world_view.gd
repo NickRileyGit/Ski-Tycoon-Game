@@ -105,7 +105,8 @@ func _draw_static() -> void:
 	for t: Array in things:
 		_draw_thing(c, t[1], t[2], t[3])
 	for p in resort.projects:
-		_draw_sign(c, p)
+		if p.item.type != "shop":
+			_draw_sign(c, p)
 	if zoom < DETAIL_ZOOM:
 		_draw_far(c)
 

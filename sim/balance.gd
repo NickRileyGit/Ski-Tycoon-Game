@@ -91,6 +91,34 @@ const BUILDING_UPGRADES := {
 		{"name": "Bus terminal", "cost": 650_000, "days": 45, "daily": 1500, "skiers": 2500}],
 }
 
+# --- The village ---
+## What you can build in the village, in the order of the buttons. One price for each kind, whatever you own.
+## buyers: the share of skiers who buy at a fair price. supplies: what each sale costs you.
+## misses: happiness points a resort of full size loses with none. text: how the Office puts it.
+const SHOPS := {
+	"rental": {"name": "Rental shop", "cost": 140_000, "days": 18, "daily": 950, "sells": "Rental", "fair": 24, "buyers": 0.22, "supplies": 5,
+		"misses": 5.0, "text": "Not enough rental gear", "about": "Skis, boards and boots for people who don't own any."},
+	"help": {"name": "Guest services", "cost": 90_000, "days": 14, "daily": 560, "sells": "Locker", "fair": 5, "buyers": 0.15, "supplies": 0,
+		"misses": 4.0, "text": "Nobody to ask for help", "about": "Answers, lost gloves and lockers. It barely pays for itself, but people hate a resort without it."},
+	"school": {"name": "Ski school", "cost": 120_000, "days": 16, "daily": 1050, "sells": "Lesson", "fair": 55, "buyers": 0.06, "supplies": 20,
+		"misses": 3.0, "text": "Not enough ski lessons", "about": "Lessons for beginners. Few people buy one, but they pay well."},
+	"coffee": {"name": "Coffee shop", "cost": 70_000, "days": 12, "daily": 420, "sells": "Coffee", "fair": 6, "buyers": 0.35, "supplies": 1,
+		"misses": 3.0, "text": "Not enough coffee", "about": "Something hot before the first lift. Cheap, and lots of people want one."},
+	"gift": {"name": "Gift shop", "cost": 80_000, "days": 12, "daily": 480, "sells": "Gift", "fair": 22, "buyers": 0.12, "supplies": 10,
+		"misses": 1.0, "text": "Nowhere to buy gifts", "about": "Hats, mugs and postcards. Nobody goes home angry without one."},
+	"pools": {"name": "Hot pools", "cost": 240_000, "days": 30, "daily": 1350, "sells": "Swim", "fair": 28, "buyers": 0.14, "supplies": 5,
+		"misses": 2.0, "text": "Nowhere to relax", "about": "Steaming pools for sore legs. Expensive to build."},
+}
+## Each level up, for every kind. enough: the skiers a day one can look after. cost and daily multiply the numbers above.
+const SHOP_LEVELS := [{"enough": 600, "cost": 1.0, "daily": 1.0}, {"enough": 2500, "cost": 3.2, "daily": 3.8}, {"enough": 10_000, "cost": 10.0, "daily": 14.0}]
+const SHOP_NAMES := {"rental": ["Rental shop", "Rental center", "Rental hall"], "help": ["Guest services", "Welcome center", "Visitor hall"],
+	"school": ["Ski school", "Ski academy", "Mountain academy"], "coffee": ["Coffee shop", "Cafe", "Grand cafe"],
+	"gift": ["Gift shop", "Souvenir store", "Gift emporium"], "pools": ["Hot pools", "Hot springs", "Grand spa"]}
+const LOTS := 12             ## places to build in the village
+const SHOP_CHARM := 0.5      ## happiness points for each kind of shop that looks after everyone
+## Nobody expects shops at a tiny hill. They do more and more as the usual crowd grows between these two.
+const VILLAGE_EXPECTED := [200.0, 1500.0]
+
 const LAND_DAILY := 60       ## tax per plot, all year
 const OFFICE_DAILY := 260    ## insurance and bookkeeping, once something is built
 const ROADSIDE_SKIERS := 40  ## who can park along the road with no lot
@@ -165,6 +193,16 @@ static func building(b: Dictionary, level := -1) -> Dictionary:
 		level = b.get("level", 0)
 	if level > 0:
 		spec.merge(BUILDING_UPGRADES[b.kind][level - 1], true)
+	return spec
+
+## A village shop's numbers at its current level.
+static func shop(s: Dictionary, level := -1) -> Dictionary:
+	if level < 0:
+		level = s.level
+	var spec: Dictionary = SHOPS[s.kind].duplicate()
+	var step: Dictionary = SHOP_LEVELS[level]
+	spec.merge({"name": SHOP_NAMES[s.kind][level], "cost": roundi(spec.cost * step.cost), "daily": roundi(spec.daily * step.daily),
+		"enough": step.enough, "days": spec.days + level * 12}, true)
 	return spec
 
 ## Snow on the ground in feet. Rounds down, so a run just short of enough never looks ready.

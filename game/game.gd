@@ -14,6 +14,7 @@ var crowd: Crowd
 var world := WorldView.new()
 var hud := GameHud.new()
 var back := BackView.new()
+var village := VillageView.new()
 var speed := 1
 var part := 0.0          ## how much of today has passed
 var skipping := false
@@ -35,6 +36,8 @@ func _ready() -> void:
 	add_child(hud)
 	add_child(back)
 	back.setup(self)
+	add_child(village)
+	village.setup(self)
 	hud.tool_picked.connect(pick_tool)
 	hud.speed_picked.connect(func(s: int) -> void:
 		speed = s
@@ -60,6 +63,7 @@ func _ready() -> void:
 	hud.sky.pressed.connect(show_forecast)
 	hud.snow.pressed.connect(show_snow)
 	hud.fame.pressed.connect(show_reputation)
+	hud.village_pressed.connect(village.toggle)
 	hud.bottom_bar.resized.connect(_fit_camera)
 	_fit_camera.call_deferred()
 	hud.guests.pressed.connect(open_office.bind("Skiers"))
@@ -84,6 +88,7 @@ func start(saved := {}) -> void:
 	resort.went_broke.connect(show_broke)
 	_clear(resort.cleared.keys())
 	world.setup(resort, crowd)
+	village.people.clear()
 	part = 0.0
 	skipping = false
 	pick_tool("land" if resort.plots.is_empty() else "")
@@ -117,7 +122,7 @@ func _changed() -> void:
 # ---------------------------------------------------------------- clock
 
 func _process(dt: float) -> void:
-	var busy := tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+	var busy := is_busy()
 	if _drawing:
 		_scroll_at_edge(dt)
 		if world.draft.has("pen") and _stroke.size() > 2 and Time.get_ticks_msec() - _read_at >= 60:
@@ -150,6 +155,10 @@ func _process(dt: float) -> void:
 		_save_soon = false
 		save()
 	_refresh_clock()
+
+## Time stands still while you build or read the office.
+func is_busy() -> bool:
+	return tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
 
 func day_length() -> float:
 	if skipping:
@@ -184,6 +193,7 @@ func _refresh_bar() -> void:
 	hud.fame.text = "Reputation: %d" % roundi(resort.buzz)
 	hud.guests.visible = resort.in_season()
 	hud.guests.text = "%s skiers" % Resort.coins(resort.today.get("visitors", 0)) if resort.today.get("open", false) else "Closed today"
+	hud.village.visible = village.is_open or village.main_chalet().size() > 0
 	hud.ticket.text = "Ticket: %d" % resort.ticket
 	hud.shop.text = "%s: %s" % [Balance.TOKEN.many, Resort.coins(resort.tokens)]
 	hud.hint.text = next_step()
@@ -229,6 +239,8 @@ func next_step() -> String:
 		return "Tap beside a run. The yellow circle is the part it covers, so long runs need several."
 	if tool in ["chalet", "parking"]:
 		return "Tap flat ground near your lift."
+	if village.is_open:
+		return village.next_step()
 	if tool == "land":
 		return "Tap a plot to buy it or sell it."
 	var lifts := resort.all_of("lift")
@@ -273,7 +285,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.keycode:
 			KEY_ESCAPE:
 				if tool == "" and not hud.card.visible and not hud.office.visible:
-					back.turn(Vector2.INF)
+					if village.is_open:
+						village.leave()
+					else:
+						back.turn(Vector2.INF)
 				pick_tool("")
 				hud.close_card()
 				hud.office.close()
@@ -286,6 +301,7 @@ func _picture(p: Vector2) -> Vector2:
 func pick_tool(t: String) -> void:
 	tool = "" if t == tool and not resort.plots.is_empty() else t
 	first = Vector2.INF
+	village.moving = {}
 	_forget_drawing()
 	plan = {}
 	world.draft = {}
@@ -619,6 +635,7 @@ func _build() -> void:
 
 func _card_closed() -> void:
 	plan = {}
+	village.moving = {}
 	_forget_drawing()
 	first = Vector2.INF
 	world.draft = {}
@@ -696,6 +713,9 @@ func _show_facts(t: String) -> void:
 	if t == "":
 		hud.facts.visible = false
 		return
+	if Balance.SHOPS.has(t):
+		village.show_facts(t)
+		return
 	match t:
 		"snowmaker":
 			var spec: Dictionary = Balance.SNOWMAKER
@@ -741,6 +761,10 @@ func show_item(item: Dictionary) -> void:
 			return
 	if resort.find(item.id).is_empty():
 		hud.close_card()
+		return
+	if item.type == "shop":
+		village.show_shop(item)
+		_refresh_card = show_item.bind(item)
 		return
 	var rows := []
 	var details := []
@@ -827,19 +851,22 @@ func show_item(item: Dictionary) -> void:
 	var up := resort.plan_upgrade(item)
 	if up:
 		buttons.append(["Upgrade", show_upgrade.bind(item)])
+	if item.get("kind", "") == "chalet" and not village.is_open:
+		buttons.append(["Show Village", village.enter.bind(item)])
 	if item.type in ["run", "lift"]:
 		buttons.append(["Close" if item.enabled else "Open", func() -> void:
 			resort.set_enabled(item, not item.enabled)
 			show_item(item)])
-	var back := resort.salvage(item)
-	buttons.append(["Remove", func() -> void:
-		_refresh_card = Callable()
-		hud.show_card("Remove %s?" % item.name, ["You get %s coins back. This can't be undone." % Resort.coins(back)],
-			[["Remove it", func() -> void:
-				resort.remove(item)
-				hud.close_card()], ["Keep it", func() -> void: show_item(item)]])])
+	buttons.append(["Remove", ask_remove.bind(item)])
 	hud.show_card(item.name, rows, buttons, details)
 	_refresh_card = show_item.bind(item)
+
+func ask_remove(item: Dictionary) -> void:
+	_refresh_card = Callable()
+	hud.show_card("Remove %s?" % item.name, ["You get %s coins back. This can't be undone." % Resort.coins(resort.salvage(item))],
+		[["Remove it", func() -> void:
+			resort.remove(item)
+			hud.close_card()], ["Keep it", func() -> void: show_item(item)]])
 
 func show_upgrade(item: Dictionary) -> void:
 	_refresh_card = Callable()
@@ -849,6 +876,10 @@ func show_upgrade(item: Dictionary) -> void:
 	if item.type == "lift":
 		var old: Dictionary = Balance.LIFTS[item.kind]
 		rows.append(["Riders an hour", "%s, now %s" % [Resort.coins(spec.per_hour), Resort.coins(old.per_hour)]])
+		rows.append(["Running cost", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(old.daily)]])
+	elif item.type == "shop":
+		var old := Balance.shop(item)
+		rows.append(["Looks after", "%s skiers a day, now %s" % [Resort.coins(spec.enough), Resort.coins(old.enough)]])
 		rows.append(["Running cost", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(old.daily)]])
 	else:
 		var old := Balance.building(item)
@@ -968,6 +999,7 @@ func show_reputation() -> void:
 		var color: String = Balance.WANTS[level][0]
 		var n := known.filter(func(run: Dictionary) -> bool: return run.rating == color).size()
 		rows.append(["%ss, %d %s run%s" % [level.capitalize(), n, color, "" if n == 1 else "s"], "%d%% happy" % roundi(fits[level] * 100.0)])
+	rows.append_array(village.fame_rows())
 	rows.append("More runs of each color raise the best you can reach. Lines, poor snow and high prices pull you below it.")
 	var size := SkiDay.capacity(resort)
 	var goal := resort.market_target()
@@ -1004,7 +1036,7 @@ func show_season(s: Dictionary) -> void:
 	var rows := [["Profit from skiing", _signed(s.profit), Look.GOOD if s.profit >= 0 else Look.BAD], ["Coins in the bank", Resort.coins(s.cash)],
 		["Skiers", Resort.coins(s.visitors)], ["Days open", "%d, %s to %s" % [s.days_open, s.get("first_day", ""), s.get("final_day", "")] if s.get("first_day", "") else str(s.days_open)], ["Average happiness", "%d out of 100" % s.happy], ["Reputation", str(roundi(s.reputation))]]
 	if s.worst:
-		rows.append("What held you back: %s." % SkiDay.LOSS_TEXT[s.worst].to_lower())
+		rows.append("What held you back: %s." % SkiDay.loss_text(s.worst).to_lower())
 	if s.turned_away > 50:
 		rows.append("%s people were turned away because parking was full." % Resort.coins(s.turned_away))
 	_refresh_card = Callable()
@@ -1015,7 +1047,7 @@ func show_season(s: Dictionary) -> void:
 		open_office("Years")], ["On to summer", func() -> void:
 		speed = 1
 		hud.close_card()]], [words[s.winter], ["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
-		["Parking", _signed(s.income.parking)], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
+		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
 		["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
 
 func show_broke() -> void:

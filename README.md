@@ -33,6 +33,8 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **Snowflakes** finish building work right away. Everyone starts with 50. The shop button is in the bottom bar, but buying and earning them come later. Their name is `Balance.TOKEN`, and goals that pay them go in `sim/goals.gd`.
 
+**The village.** Point at a chalet and press **Show Village**, or press **Village** in the bottom bar. There are 12 lots for rental shops, guest services, ski schools, coffee shops, gift shops and hot pools. Click one to see its sales, change its price, upgrade it or move it. A big resort that lacks shops, or has too few for its crowd, loses happiness and reputation. The numbers are `Balance.SHOPS`. A resort has one village, however many chalets it has.
+
 **Office** shows how happy skiers are, how many come, and each stream of income and expenses. **Years** keeps every past winter's report. Food and drink prices are the same at every chalet. Click a chalet, parking lot, lift or run to see its numbers and change its prices, speed or care. The game saves by itself.
 
 **Behind a ridge.** Point at a ridge top for a **Show back runs** button (they all show while a build tool is picked). It turns the view round so you can build on the back slopes. It is the same resort, so a run can start on the front and end on the back.
@@ -61,6 +63,7 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 
 - `sim/` is the rules, with no drawing: land, building, weather, skiers, money and saving. `sim/balance.gd` holds every price and number to tune.
 - `game/` runs the clock, handles taps, and draws runs, lifts and skiers on the mountain.
+- `game/village_view.gd`, `game/villagers.gd` and `game/village_art.gd` are the village screen, the people in it and its pictures.
 - `ui/` is the menus.
 
 One tile is 8 by 8 art pixels, about 80 feet. Row 0 is at the summit and row 186 at the valley floor. Columns run left (negative) and right with no limit.
@@ -73,5 +76,7 @@ Check the game rules, or print how two years of money go on different plots:
 
     godot --headless --script res://tests/test_rules.gd
     godot --headless --script res://tests/balance_report.gd
+
+To run only some of the rule checks, name them: `godot --headless --script res://tests/test_rules.gd -- village tokens`
 
 The menus use Jersey 10 (`ui/fonts/JERSEY10_LICENSE.txt`). The other font is Pixelify Sans, under the SIL Open Font License (`fonts/PIXELIFY_SANS_LICENSE.txt`).

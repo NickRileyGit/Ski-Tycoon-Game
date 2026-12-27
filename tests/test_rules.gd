@@ -1,5 +1,6 @@
 extends SceneTree
 ## godot --headless --script res://tests/test_rules.gd
+## To run only some, name them after two dashes: ... test_rules.gd -- village tokens
 
 var failed := 0
 var checks := 0
@@ -12,28 +13,35 @@ func check(ok: bool, what: String) -> void:
 
 func _init() -> void:
 	var land := LandSource.new()
-	test_land(land)
-	test_build(land)
-	test_construction(land)
-	test_save(land)
-	test_weather(land)
-	test_debt(land)
-	test_drawn_runs(land)
-	test_prices(land)
-	test_old_save(land)
-	test_wet_bulb()
-	test_snowmaking(land)
-	test_snow_needed(land)
-	test_circles(land)
-	test_way_in(land)
-	test_upgrades(land)
-	test_reputation(land)
-	test_growth()
-	test_height_snow(land)
-	test_snow_odds(land)
-	test_menu_and_years(land)
-	test_tokens(land)
-	test_seen_from_behind()
+	var tests := {
+		"land": test_land.bind(land),
+		"build": test_build.bind(land),
+		"construction": test_construction.bind(land),
+		"save": test_save.bind(land),
+		"weather": test_weather.bind(land),
+		"debt": test_debt.bind(land),
+		"drawn_runs": test_drawn_runs.bind(land),
+		"prices": test_prices.bind(land),
+		"old_save": test_old_save.bind(land),
+		"wet_bulb": test_wet_bulb,
+		"snowmaking": test_snowmaking.bind(land),
+		"snow_needed": test_snow_needed.bind(land),
+		"circles": test_circles.bind(land),
+		"way_in": test_way_in.bind(land),
+		"upgrades": test_upgrades.bind(land),
+		"reputation": test_reputation.bind(land),
+		"growth": test_growth,
+		"height_snow": test_height_snow.bind(land),
+		"snow_odds": test_snow_odds.bind(land),
+		"menu_and_years": test_menu_and_years.bind(land),
+		"tokens": test_tokens.bind(land),
+		"seen_from_behind": test_seen_from_behind,
+		"village": test_village.bind(land),
+	}
+	var only := OS.get_cmdline_user_args()
+	for t: String in tests:
+		if only.is_empty() or t in only:
+			tests[t].call()
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
 
@@ -694,3 +702,80 @@ func test_growth() -> void:
 	print("20 lifts and 120 runs: comfortable with %d, average %d, best day %d, happiness %d, profit a day %d, %s" % [SkiDay.capacity(large).total, sum / 28, most, happy, net / 28, large.size_name()])
 	check(sum / 28 > 3500 and sum / 28 < SkiDay.capacity(large).total * 0.8, "a Copper-sized resort gets Copper-sized crowds")
 	check(happy > 60.0, "and they enjoy it")
+
+func test_village(land: Object) -> void:
+	# A small hill: shops can be built, moved, upgraded and removed, and hardly anyone minds going without.
+	var r := opened(land)
+	r.tokens = 1000
+	while r.projects:
+		r.rush(r.projects[0])
+	check(r.village_expected() < 0.1, "a new hill isn't expected to have shops")
+	r.cash = 5_000_000
+	var plan := r.plan_shop("coffee", 3)
+	check(plan.ok and plan.closes.is_empty() and r.build(plan) == "", "a shop can be built and closes nothing")
+	check(not r.plan_shop("gift", 3).ok and not r.plan_shop("gift", Balance.LOTS).ok, "but not on a taken lot or off the end")
+	check(r.cash == 5_000_000 - Balance.SHOPS.coffee.cost, "for the listed price")
+	for i in plan.days:
+		check(r.shops.is_empty(), "work takes the days it says")
+		r.next_day()
+	check(r.shops.size() == 1 and r.projects.is_empty(), "then it is finished")
+	r.build(r.plan_shop("gift", 5))
+	r.move_shop(r.shops[0], 5)
+	check(r.shop_on(5).kind == "coffee" and r.shop_on(3).kind == "gift", "shops swap places, even while one is being built")
+	var kept := Resort.new(land, 1)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.shop_on(5).kind == "coffee" and kept.shop_on(3).kind == "gift", "the village is saved")
+	r.upgrade(r.shops[0])
+	r.next_day()
+	check(r.open_shops().is_empty(), "a shop is shut during an upgrade")
+	kept = Resort.new(land, 1)
+	kept.restore(bytes_to_var(var_to_bytes(r.save())))
+	for x: Resort in [r, kept]:
+		while x.projects:
+			x.rush(x.projects[0])
+		check(x.shops.any(func(s: Dictionary) -> bool: return s.kind == "coffee" and s.level == 1 and s.name == "Cafe"), "and better after it, also when saved halfway")
+	r.remove(r.shop_on(5))
+	check(r.shop_on(5).is_empty() and r.shops.size() == 1, "a shop can be removed")
+
+	# A big resort: missing shops cost happiness, and with it reputation.
+	var big := big_resort(6, 6)
+	big.market = 4000.0
+	big.refresh()
+	var without: Dictionary = big.today
+	var missed := 0.0
+	for kind: String in Balance.SHOPS:
+		missed += without.losses[kind]
+		check(is_equal_approx(without.losses[kind], Balance.SHOPS[kind].misses), "with no %s, a big resort loses all of its points" % kind)
+	check(without.losses.rental > without.losses.gift and without.losses.help > without.losses.gift, "rentals and guest services matter most")
+	check(without.income.shops == 0 and without.costs.shops == 0, "no shops, no sales")
+	for kind: String in Balance.SHOPS:
+		big.shops.append({"type": "shop", "kind": kind, "level": 2, "lot": big.shops.size(), "tiles": [], "name": kind, "id": 90_000 + big.shops.size(), "paid": 0})
+	big.refresh()
+	var with: Dictionary = big.today
+	check(with.happy > without.happy + 10.0 and big.fame_target(with.care) > big.fame_target(without.care) + 3.0, "a full village lifts happiness and reputation")
+	print("village at %d skiers: happiness %d to %d, reputation heading for %d to %d, profit a day %d to %d" % [with.visitors, without.happy, with.happy, big.fame_target(without.care), big.fame_target(with.care),
+		Resort.sum(without.income) - Resort.sum(without.costs), Resort.sum(with.income) - Resort.sum(with.costs)])
+	var sales := 0
+	for s in big.shops:
+		sales += with.items[s.id].sales
+		check(with.items[s.id].customers > 0 and with.items[s.id].sales == with.items[s.id].customers * big.shop_prices[s.kind], "%s sells" % s.kind)
+	check(sales == with.income.shops, "each shop's sales add up to the total")
+	big.set_shop_price("coffee", 12)
+	check(big.today.shops.coffee.customers < with.shops.coffee.customers and big.today.losses.shop_prices > 0.0, "a high price loses customers and goodwill")
+	big.set_shop_price("coffee", 6)
+	big.shops[0].level = 0
+	big.refresh()
+	check(big.today.shops.rental.served < 0.5 and big.today.losses.rental > 1.0, "a shop that is too small only helps some")
+	big.next_day()
+	check(big.season.income.shops > 0 and big.season.items[big.shops[0].id].sales > 0, "sales count toward the season")
+
+	# An older save gets time to build before it matters.
+	var old: Dictionary = FileAccess.open("res://tests/version_9.save", FileAccess.READ).get_var()
+	old.market = 4000.0
+	var s := Resort.new(land, 1)
+	check(s.restore(old) and s.today.open and s.notice.contains("village"), "a save from before the village loads and says what changed")
+	check(s.buzz == old.buzz and s.cash == old.cash and s.today.losses.rental == 0.0, "losing nothing at first")
+	while s.day < s.village_from + 200:
+		s.next_day()
+		if s.day < s.village_from:
+			check(s.village_expected() == 0.0, "all through its first winter and summer")
+	check(s.village_from % Balance.YEAR == 0 and s.village_expected() > 0.5, "and then skiers expect shops")

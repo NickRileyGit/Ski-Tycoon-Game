@@ -10,7 +10,7 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 9
+const SAVE_VERSION := 10
 const HISTORY_DAYS := 400
 const PACK_STEP := 50.0              ## px of height between the entries of pack
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
@@ -29,6 +29,9 @@ var runs: Array[Dictionary] = []
 var lifts: Array[Dictionary] = []
 var buildings: Array[Dictionary] = []
 var snowmakers: Array[Dictionary] = []
+var shops: Array[Dictionary] = []    ## the village. lot is the place each one stands
+var shop_prices := _fair_prices()    ## kind -> price
+var village_from := 0                ## the first day skiers mind a village without shops
 var projects: Array[Dictionary] = []
 var next_id := 1
 var buzz := Balance.UNKNOWN          ## reputation, which follows fame_target()
@@ -482,11 +485,64 @@ func snap_run_end(p: Vector2) -> Vector2:
 
 ## Finished things and things being built.
 func all_of(type: String) -> Array:
-	var out: Array = {"run": runs, "lift": lifts, "building": buildings, "snowmaker": snowmakers}[type].duplicate()
+	var out: Array = {"run": runs, "lift": lifts, "building": buildings, "snowmaker": snowmakers, "shop": shops}[type].duplicate()
 	for p in projects:
 		if p.item.type == type and not p.has("to"):
 			out.append(p.item)
 	return out
+
+# ---------------------------------------------------------------- the village
+
+static func _fair_prices() -> Dictionary:
+	var out := {}
+	for k: String in Balance.SHOPS:
+		out[k] = Balance.SHOPS[k].fair
+	return out
+
+## The shop on a lot, finished or not. Empty when the lot is free.
+func shop_on(lot: int) -> Dictionary:
+	for s: Dictionary in all_of("shop"):
+		if s.lot == lot:
+			return s
+	return {}
+
+func plan_shop(kind: String, lot: int) -> Dictionary:
+	if lot < 0 or lot >= Balance.LOTS:
+		return _no("Pick one of the empty lots.")
+	if shop_on(lot):
+		return _no("%s is already there." % shop_on(lot).name)
+	var tiles: Array[Vector2i] = []
+	var item := {"type": "shop", "kind": kind, "level": 0, "lot": lot, "tiles": tiles, "name": Balance.SHOPS[kind].name}
+	var spec := Balance.shop(item)
+	return _plan(item, [[spec.name, spec.cost]], spec.days, PackedVector2Array(), true)
+
+## Moves a shop to another lot, swapping with whatever stands there. Free, so you can arrange the village as you like.
+func move_shop(shop: Dictionary, lot: int) -> void:
+	if lot < 0 or lot >= Balance.LOTS:
+		return
+	var other := shop_on(lot)
+	if other:
+		other.lot = shop.lot
+	shop.lot = lot
+	changed.emit()
+
+func set_shop_price(kind: String, price: int) -> void:
+	shop_prices[kind] = clampi(price, 1, 200)
+	refresh()
+
+## Shops that aren't shut for an upgrade.
+func open_shops() -> Array[Dictionary]:
+	return shops.filter(func(s: Dictionary) -> bool: return not net.shut.has(s.id))
+
+## Skiers a day that the open shops of one kind can look after.
+func shop_room(kind: String) -> int:
+	return open_shops().reduce(func(n: int, s: Dictionary) -> int: return n + (Balance.shop(s).enough if s.kind == kind else 0), 0)
+
+## How much skiers mind missing shops, 0 to 1.
+func village_expected() -> float:
+	if day < village_from:
+		return 0.0
+	return clampf(inverse_lerp(Balance.VILLAGE_EXPECTED[0], Balance.VILLAGE_EXPECTED[1], market), 0.0, 1.0)
 
 # ---------------------------------------------------------------- building
 
@@ -517,6 +573,9 @@ func plan_upgrade(item: Dictionary) -> Dictionary:
 		if item.length_ft < spec.min_ft:
 			out.ok = false
 			out.why = "Too short. A %s needs at least %d ft." % [spec.name.to_lower(), spec.min_ft]
+	elif item.type == "shop" and item.level + 1 < Balance.SHOP_LEVELS.size():
+		var spec := Balance.shop(item, item.level + 1)
+		out = {"to": item.level + 1, "spec": spec, "cost": spec.cost, "days": spec.days, "ok": true, "why": ""}
 	elif item.type == "building" and item.level < Balance.BUILDING_UPGRADES[item.kind].size():
 		var spec := Balance.building(item, item.level + 1)
 		out = {"to": item.level + 1, "spec": spec, "cost": spec.cost, "days": spec.days, "ok": true, "why": ""}
@@ -534,7 +593,7 @@ func upgrade(item: Dictionary) -> String:
 		return up.why
 	cash -= up.cost
 	season.building += up.cost
-	var zone := PackedVector2Array([item.at] if item.type == "building" else [item.bottom, item.top])
+	var zone := PackedVector2Array([] if item.type == "shop" else [item.at] if item.type == "building" else [item.bottom, item.top])
 	projects.append({"id": next_id, "item": item, "to": up.to, "cost": up.cost, "days": up.days, "days_left": up.days, "zone": zone, "started": false})
 	next_id += 1
 	refresh()
@@ -552,7 +611,7 @@ func _finish_upgrade(p: Dictionary) -> void:
 		item.name = "%s %d" % [Balance.LIFTS[p.to].name, n]
 	else:
 		item.level = p.to
-		item.name = Balance.building(item).name
+		item.name = Balance.shop(item).name if item.type == "shop" else Balance.building(item).name
 	item.paid += p.cost
 	news.emit("%s is now %s." % [was, item.name if item.type == "lift" else "a " + item.name.to_lower()])
 
@@ -582,6 +641,7 @@ func remove(item: Dictionary) -> void:
 	lifts.erase(item)
 	buildings.erase(item)
 	snowmakers.erase(item)
+	shops.erase(item)
 	refresh()
 
 func set_enabled(item: Dictionary, on: bool) -> void:
@@ -605,14 +665,14 @@ func set_ticket(price: int) -> void:
 func find(id: int) -> Dictionary:
 	if _by_id.has(id):
 		return _by_id[id]
-	for i: Dictionary in runs + lifts + buildings + snowmakers:
+	for i: Dictionary in runs + lifts + buildings + snowmakers + shops:
 		if i.id == id:
 			return i
 	return {}
 
 func refresh() -> void:
 	_by_id = {}
-	for i: Dictionary in runs + lifts + buildings + snowmakers:
+	for i: Dictionary in runs + lifts + buildings + snowmakers + shops:
 		_by_id[i.id] = i
 	net.rebuild()
 	if in_season():
@@ -965,6 +1025,7 @@ func _complete(p: Dictionary) -> void:
 		"lift": lifts.append(p.item)
 		"building": buildings.append(p.item)
 		"snowmaker": snowmakers.append(p.item)
+		"shop": shops.append(p.item)
 	news.emit("%s is finished." % p.item.name)
 
 # ---------------------------------------------------------------- tokens
@@ -1053,6 +1114,14 @@ func restore(d: Dictionary) -> bool:
 	if one_depth:
 		d = d.duplicate(true)
 		d.version = 9
+	var no_village: bool = d.get("version", 0) == 9
+	if no_village:
+		d = d.duplicate(true)
+		d.version = 10
+		d.shops = []
+		d.shop_prices = _fair_prices()
+		# A whole summer to build in before anyone minds.
+		d.village_from = (d.day / Balance.YEAR + 1) * Balance.YEAR
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -1086,6 +1155,8 @@ func restore(d: Dictionary) -> bool:
 		_catch_up_snow()
 	if one_depth and runs:
 		_explain_needs()
+	if no_village and has_chalet():
+		_explain_village()
 	return true
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
@@ -1135,6 +1206,10 @@ func _explain_needs() -> void:
 		if shut:
 			var names := shut.slice(0, 6).map(func(r: Dictionary) -> String: return r.name)
 			text += "\n\nWaiting for more snow now: %s%s." % [", ".join(names), " and %d more" % (shut.size() - 6) if shut.size() > 6 else ""]
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_village() -> void:
+	var text := "You have a village now. Press Village at the bottom, or point at a chalet, to build shops there. Skiers won't mind an empty one until the winter of year %d. After that, a resort without rentals, guest services and the rest loses happiness and reputation." % [village_from / Balance.YEAR + 1]
 	notice = text if notice == "" else notice + "\n\n" + text
 
 ## Reputation used to be plain happiness, so two good runs could reach 90. Score it the new way at once.
@@ -1245,7 +1320,7 @@ func _first_bare(run: Dictionary) -> int:
 	return -1
 
 func _saved() -> Array[String]:
-	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz", "market", "menu", "pack", "tokens", "goals_done",
+	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "shops", "shop_prices", "village_from", "projects", "next_id", "buzz", "market", "menu", "pack", "tokens", "goals_done",
 		"broke_days", "winter_on", "idle_days", "over", "season", "last_season", "last_day", "seasons", "history"]
 
 static func coins(n: int) -> String:
