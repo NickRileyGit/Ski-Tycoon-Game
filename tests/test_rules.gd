@@ -41,6 +41,7 @@ func _init() -> void:
 		"seasons": test_seasons.bind(land),
 		"parks": test_parks.bind(land),
 		"country": test_country.bind(land),
+		"southern_winter": test_southern_winter.bind(land),
 		"events": test_events.bind(land),
 		"ladder": test_ladder.bind(land),
 		"event_odds": test_event_odds,
@@ -1180,6 +1181,40 @@ func test_country(land: Object) -> void:
 		check(seen.has(c), "%s is on the list" % c)
 	check(not seen.has("Guatemala"), "countries without skiing are not")
 	check(Countries.in_sentence("United States") == "the United States" and Countries.in_sentence("Canada") == "Canada", "names read well in a sentence")
+
+## Southern countries have the same year, with dates half a year away.
+func test_southern_winter(land: Object) -> void:
+	var r := opened(land)
+	var seen := {}
+	for t in Balance.YEAR:
+		seen[Resort.date_in(t, true)] = true
+	check(seen.size() == Balance.YEAR and not seen.has(""), "every day has its own date")
+	check(r.date_text(0) == "Jun 1" and r.date_text(Balance.SEASON_START) == "Nov 15", "the north keeps its dates")
+	Autopilot.run_days(r, Balance.YEAR + 230)
+	check(r.in_season() and r.seasons.size() == 1 and r.season.first_day != "", "a resort in the middle of its second winter")
+	var saved := bytes_to_var(var_to_bytes(r.save())) as Dictionary
+	var day := r.day
+	var cash := r.cash
+	var opened_on: String = r.seasons[0].first_day
+	r.settle("Chile")
+	check(r.day == day and r.cash == cash and r.in_season(), "moving south in midwinter leaves the resort alone")
+	check(r.date_text(0) == "Dec 1" and r.date_text(Balance.SEASON_START) == "May 17" and r.date_text().begins_with("Jul"), "and midwinter is in July: %s" % r.date_text())
+	for s: Dictionary in [r.season, r.last_season, r.seasons[0]]:
+		for k: String in ["first_day", "final_day", "best_date"]:
+			check(s[k].left(3) in ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"], "past winters use the new dates too: %s" % s[k])
+	check(r.seasons[0].first_day != opened_on and r.last_season.first_day == r.seasons[0].first_day, "and agree with each other")
+	var kept := Resort.new(land, 2)
+	kept.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(kept.save().hash() == r.save().hash(), "dates change once, not again on loading")
+	# Picked in the release before, when Chile still had northern dates.
+	saved.country = "Chile"
+	saved.erase("southern_dates")
+	var early := Resort.new(land, 3)
+	check(early.restore(saved) and early.seasons.hash() == r.seasons.hash() and early.season.first_day == r.season.first_day, "a southern resort from the release before gets them on loading")
+	Autopilot.run_days(early, Balance.YEAR)
+	check(early.seasons.size() == 2 and early.seasons[1].final_day.left(3) in ["Oct", "Nov"], "and its winter ends in spring there: %s" % early.seasons[1].final_day)
+	var july := range(Balance.YEAR).filter(func(t: int) -> bool: return SkiDay.is_holiday(t, true)).map(func(t: int) -> String: return Resort.date_in(t, true))
+	check(july[0] == "Jul 5" and july[13] == "Jul 18" and july[14] == "Aug 17" and july.size() == 18, "southern holidays are in July and August")
 
 func test_hotels(land: Object) -> void:
 	var r := opened(land)
