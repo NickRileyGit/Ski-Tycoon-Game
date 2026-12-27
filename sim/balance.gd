@@ -121,6 +121,38 @@ const SHOP_CHARM := 0.5      ## happiness points for each kind of shop that look
 ## Nobody expects shops at a tiny hill. They do more and more as the usual crowd grows between these two.
 const VILLAGE_EXPECTED := [200.0, 1500.0]
 
+# --- Terrain parks ---
+## A park is a wide, straight run with places for features: LANES side by side and ROWS from top to bottom.
+const PARK := {"length": 100.0, "half_width": 18.0, "least_slope": 0.1, "most_slope": 0.4, "extra_snow": 12.0}   ## px, px, slopes, inches for shaping
+const PARK_LANES := 3
+const PARK_ROWS := 4
+## What a park is at each level. The first one is what you build. daily is the park crew.
+const PARK_LEVELS := [
+	{"name": "Starter park", "cost": 120_000, "days": 12, "daily": 350},
+	{"name": "Freestyle park", "cost": 260_000, "days": 18, "daily": 700},
+	{"name": "Slopestyle park", "cost": 650_000, "days": 25, "daily": 1400},
+	{"name": "Halfpipe park", "cost": 1_800_000, "days": 35, "daily": 2800},
+	{"name": "World-class park", "cost": 5_000_000, "days": 50, "daily": 5500}]
+## What goes in a park, in the order of the buttons. level: the park level that unlocks it. rows: places it takes up, downhill.
+## thrill: points toward the park's rating. The second of a kind adds half as much, the third a quarter.
+const FEATURES := {
+	"box": {"name": "Box", "level": 0, "rows": 1, "cost": 8_000, "days": 2, "daily": 20, "thrill": 4.0, "about": "Wide and flat. The first thing most people learn to slide on."},
+	"rail": {"name": "Rail", "level": 0, "rows": 1, "cost": 10_000, "days": 2, "daily": 25, "thrill": 5.0, "about": "A straight steel rail. Narrower than a box, so harder to stay on."},
+	"kicker": {"name": "Small jump", "level": 0, "rows": 1, "cost": 15_000, "days": 3, "daily": 45, "thrill": 6.0, "about": "A gentle ramp for a first bit of air."},
+	"rainbow": {"name": "Rainbow rail", "level": 1, "rows": 1, "cost": 28_000, "days": 3, "daily": 40, "thrill": 7.0, "about": "A rail bent into an arch. Slide up, over and down."},
+	"table": {"name": "Tabletop jump", "level": 1, "rows": 1, "cost": 45_000, "days": 4, "daily": 110, "thrill": 10.0, "about": "A bigger ramp with a flat top, so a short jump still lands safely."},
+	"stairs": {"name": "Stair set", "level": 2, "rows": 1, "cost": 80_000, "days": 5, "daily": 90, "thrill": 10.0, "about": "City stairs with handrails to slide."},
+	"jump": {"name": "Pro jump", "level": 2, "rows": 1, "cost": 160_000, "days": 6, "daily": 260, "thrill": 16.0, "about": "A steep ramp and a long gap, for spins and flips."},
+	"halfpipe": {"name": "Halfpipe", "level": 3, "rows": 2, "cost": 600_000, "days": 14, "daily": 900, "thrill": 24.0, "about": "Two walls of snow, 13 ft high. It takes a special machine to cut."},
+	"superpipe": {"name": "Superpipe", "level": 4, "rows": 3, "cost": 2_000_000, "days": 25, "daily": 2400, "thrill": 40.0, "about": "Walls 22 ft high, the size the Olympics use."},
+	"bigair": {"name": "Big air", "level": 4, "rows": 3, "cost": 2_500_000, "days": 25, "daily": 2200, "thrill": 40.0, "about": "One giant jump off a tower. Crowds come just to watch."},
+}
+const FULL_THRILL := 125.0   ## points for a rating of 100. It takes the biggest features and a good mix of the rest
+const PARK_SHARES := [1.0, 0.4, 0.2]   ## how much your best, second and third park count together
+const PARK_PULL := 0.1       ## more skiers with parks rated 100
+const PARK_CHARM := 5.0      ## happiness points, the same way
+const PARK_RIDERS := [0.08, 0.3]   ## share of skiers who ride a park rated 0 and 100
+
 const LAND_DAILY := 60       ## tax per plot, all year
 const OFFICE_DAILY := 260    ## insurance and bookkeeping, once something is built
 const ROADSIDE_SKIERS := 40  ## who can park along the road with no lot
@@ -158,9 +190,9 @@ const RUN_CARE := {
 }
 const MIX := {"beginner": 0.3, "intermediate": 0.5, "expert": 0.2}
 const SUITS := {
-	"beginner": {"green": 1.0, "blue": 0.35, "black": 0.0},
-	"intermediate": {"green": 0.5, "blue": 1.0, "black": 0.4},
-	"expert": {"green": 0.2, "blue": 0.6, "black": 1.0},
+	"beginner": {"green": 1.0, "blue": 0.35, "black": 0.0, "park": 0.1},
+	"intermediate": {"green": 0.5, "blue": 1.0, "black": 0.4, "park": 0.5},
+	"expert": {"green": 0.2, "blue": 0.6, "black": 1.0, "park": 0.7},
 }
 ## How many runs of its own color each kind of skier wants before a resort can't get any better for them.
 ## The first few help the most. Big resorts have 50 or more black runs open at their peak.

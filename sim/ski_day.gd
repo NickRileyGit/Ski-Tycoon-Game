@@ -48,7 +48,8 @@ static func play(r: Resort) -> Dictionary:
 	var quality := (0.5 + 0.5 * suit) * (0.35 + 0.75 * size) + comfort
 	out.fair = roundi(22.0 + 24.0 * quality)
 
-	var visitors: float = r.market * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
+	var parks := r.parks_rating() / 100.0
+	var visitors: float = r.market * (1.0 + Balance.PARK_PULL * parks) * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
 	visitors *= weather_pull(w) * quality * (0.7 + 0.5 * surface) * fame_pull(r.buzz) * price_pull(r.ticket, out.fair)
 	visitors *= 1.0 - clampf(_menu_over(r) * 0.18, 0.0, 0.4)
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
@@ -69,7 +70,7 @@ static func play(r: Resort) -> Dictionary:
 		var trips: float = minf(14.0, 300.0 / maxf(1.0, out.cycle[id] + out.waits[id]))
 		out.items[id].rides = mini(int(out.visitors * out.lift_share[id] * trips), per_hour(l) * 6)
 	for run in r.net.open_runs:
-		out.items[run.id].skiers = int(out.run_load[run.id])
+		out.items[run.id].skiers = int(out.run_load[run.id]) if not Resort.is_park(run) else _park_riders(out.visitors, run)
 	var wait := 0.0
 	for id: int in out.waits:
 		wait += out.waits[id] * out.lift_share[id]
@@ -90,7 +91,7 @@ static func play(r: Resort) -> Dictionary:
 		"parking": minf(15.0, _fee(r) * 0.7),
 		"price": clampf((r.ticket / float(out.fair) - 1.0) * 45.0, 0.0, 25.0),
 	}
-	charm += _sell_in_village(r, out)
+	charm += _sell_in_village(r, out) + Balance.PARK_CHARM * parks
 	# Cheap food makes people a little happier than fair food.
 	var happy := 97.0 + comfort * 30.0 + charm + clampf(-_menu_over(r) * 6.0, 0.0, 3.0)
 	for k: String in out.losses:
@@ -177,14 +178,15 @@ static func standing_costs(r: Resort) -> Dictionary:
 
 static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 	var c := standing_costs(r)
-	c.merge({"lifts": 0, "runs": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0})
+	c.merge({"lifts": 0, "runs": 0, "parks": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0})
 	for l in r.net.open_lifts:
 		var cost := lift_cost(l)
 		c.lifts += cost
 		out.items[l.id] = {"cost": cost}
 	for run in r.net.open_runs:
-		c.runs += Balance.RUN_CARE[run.care].cost
-		out.items[run.id] = {"cost": Balance.RUN_CARE[run.care].cost}
+		var cost := run_cost(run)
+		c["parks" if Resort.is_park(run) else "runs"] += cost
+		out.items[run.id] = {"cost": cost}
 	for b in r.open_buildings():
 		var cost: int = Balance.building(b).daily
 		c[b.kind] += cost
@@ -194,6 +196,18 @@ static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 		c.shops += cost
 		out.items[s.id] = {"cost": cost}
 	return c
+
+## Care for the snow, and in a park the crew and everything they look after.
+static func run_cost(run: Dictionary) -> int:
+	var cost: int = Balance.RUN_CARE[run.care].cost
+	if Resort.is_park(run):
+		cost += Balance.PARK_LEVELS[run.level].daily
+		for f: Dictionary in run.features:
+			cost += Balance.FEATURES[f.kind].daily
+	return cost
+
+static func _park_riders(visitors: int, park: Dictionary) -> int:
+	return int(visitors * lerpf(Balance.PARK_RIDERS[0], Balance.PARK_RIDERS[1], Resort.park_rating(park) / 100.0))
 
 static func lift_cost(l: Dictionary) -> int:
 	return roundi(Balance.LIFTS[l.kind].daily * Balance.LIFT_SPEEDS[l.speed].cost)

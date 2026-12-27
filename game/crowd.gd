@@ -4,7 +4,7 @@ extends RefCounted
 ## this moves them around at a speed that is nice to watch.
 
 const LIFT_SPEED := {"tow": 22.0, "double": 26.0, "quad": 26.0, "six": 40.0}      ## px a second
-const SKI_SPEED := {"green": 22.0, "blue": 30.0, "black": 38.0}
+const SKI_SPEED := {"green": 22.0, "blue": 30.0, "black": 38.0, "park": 24.0}
 const GAP := {"tow": 9.0, "double": 30.0, "quad": 34.0, "six": 48.0}              ## px between riders or chairs
 const MOST := 500
 const SEATS := {"tow": 1, "double": 2, "quad": 4, "six": 6}

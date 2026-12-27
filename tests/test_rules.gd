@@ -38,6 +38,7 @@ func _init() -> void:
 		"seen_from_behind": test_seen_from_behind,
 		"village": test_village.bind(land),
 		"seasons": test_seasons.bind(land),
+		"parks": test_parks.bind(land),
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -824,3 +825,136 @@ func test_seasons(land: Object) -> void:
 	check(Resort.snow_cover(20.0, 330) < Resort.snow_cover(20.0, 200), "the same snow is patchier in spring")
 	check(Resort.sun_strength(0) == 1.0 and Resort.sun_strength(Balance.YEAR - 1) == 1.0, "the sun stays strong into June")
 	check(Snowfall.fits(0, false) and Snowfall.fits(1, false) and not Snowfall.fits(2, false) and not Snowfall.fits(1, true), "falling snow shows only at normal speed or paused")
+
+## A chairlift with a run down it and a park beside it, all finished but not linked.
+func hill_with_park(land: Object) -> Dictionary:
+	var r := opened(land)
+	r.cash = 90_000_000
+	r.tokens = 100_000
+	for p: Vector2i in [Vector2i(4, 3), Vector2i(2, 3), Vector2i(3, 2)]:
+		r.buy_plot(p)
+	var chair := Autopilot.best_lift(r, Vector2i(3, 3), "double")
+	r.build(chair)
+	var a: Vector2 = chair.item.bottom
+	var b: Vector2 = chair.item.top
+	for dx in range(-160, 161, 20):
+		var plan := r.plan_park(b.lerp(a, 0.2) + Vector2(dx, 0))
+		if plan.ok:
+			var up := Autopilot.draw_run(r, b, plan.item.path[0], "steady")
+			var down := Autopilot.draw_run(r, plan.item.path[-1], a, "gentle")
+			if up.ok and down.ok:
+				r.build(plan)
+				while r.projects:
+					r.rush(r.projects[0])
+				return {"r": r, "park": r.parks()[0], "up": [b, plan.item.path[0]], "down": [plan.item.path[-1], a]}
+	check(false, "there is room for a park beside a chairlift")
+	return {}
+
+func test_parks(land: Object) -> void:
+	var made := hill_with_park(land)
+	var r: Resort = made.r
+	var park: Dictionary = made.park
+	var path: PackedVector2Array = park.path
+	check(land.height_at(path[0]) > land.height_at(path[-1]) and Resort.is_park(park) and park.level == 0, "a park runs downhill and starts at the first level")
+	check(not r.plan_park(path[0]).ok and not r.plan_park(Vector2(1100, 1460)).ok and not r.plan_park(Vector2(-3000, 900)).ok, "not on top of another, on flat ground, or on land you don't own")
+	var side := (path[-1] - path[0]).orthogonal().normalized() * 70.0
+	var mid: Vector2 = park.at
+	check(r.plan_run(PackedVector2Array([mid - side, mid + side])).why != "" and r.plan_lift("double", mid - side, mid + side).why != "", "no run or lift can cut across it")
+	check(not r.plan_building("chalet", mid).ok, "or building stand in it")
+
+	# It opens once trails lead to its top and away from its bottom.
+	while not r.in_season() or r.day_of_year() < 220:
+		r.next_day()
+	check(r.today.open and not r.net.is_open(park.id) and r.parks_rating() == 0.0 and r.park_score() == 0.0, "a park nobody can get to stays shut")
+	var up := Autopilot.draw_run(r, made.up[0], made.up[1], "steady")
+	check(up.ok and up.joins.bottom != "" and r.build(up) == "", "a run can lead to its top: " + up.why)
+	var down := Autopilot.draw_run(r, made.down[0], made.down[1], "gentle")
+	check(down.ok and down.joins.top == park.name and r.build(down) == "", "and another can start at its bottom: " + down.why)
+	while r.projects:
+		r.rush(r.projects[0])
+	for x: Dictionary in r.runs:
+		x.sections.fill(80.0)
+		Resort._measure(x)
+	r.refresh()
+	check(r.net.is_open(park.id), "then it opens: " + r.net.problems.get(park.id, ""))
+	var joins := r._run_joins(park.path, park)
+	check(joins.top != "" and joins.bottom != "", "and knows what it is linked to")
+
+	# Features go in places, the big ones need more, and better ones wait for upgrades.
+	check(r.plan_feature(park, "halfpipe", 0).why.contains("Upgrade"), "a new park can't have a halfpipe")
+	check(r.build(r.plan_feature(park, "rail", 1)) == "", "but it can have a rail")
+	check(not r.plan_feature(park, "box", 1).ok, "only one thing fits a place, even while it is being built")
+	check(r.net.is_open(park.id) and Resort.park_rating(park) == 0.0, "the park stays open meanwhile")
+	var kept := Resort.new(land, 1)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))), "it can be saved during the work")
+	for x: Resort in [r, kept]:
+		for i in Balance.FEATURES.rail.days + 1:
+			x.next_day()
+		check(x.parks()[0].features.size() == 1 and x.find(x.parks()[0].features[0].id).kind == "rail", "and the rail gets finished")
+	check(Resort.park_rating(park) == 5.0 / Balance.FULL_THRILL * 100.0, "which gives the park a rating")
+	var last := r.next_id
+	var levels := []
+	for level in range(1, Balance.PARK_LEVELS.size()):
+		var cash := r.cash
+		check(r.upgrade(park) == "" and r.cash == cash - Balance.PARK_LEVELS[level].cost, "it can be upgraded")
+		r.next_day()
+		check(not r.net.is_open(park.id), "and closes for that")
+		r.rush(r.projects[0])
+		check(park.level == level and park.features.size() == 1, "the features are still there after it")
+		levels.append(Balance.FEATURES.keys().filter(func(k: String) -> bool: return r.can_place(park, k, 0) == "").size())
+	check(levels[0] > 3 and levels == [5, 7, 8, 10], "each level unlocks more: %s" % [levels])
+	check(r.plan_upgrade(park).is_empty(), "until the last one")
+	check(r.can_place(park, "superpipe", 1) != "" and r.can_place(park, "superpipe", 6) != "" and r.can_place(park, "superpipe", 0) == "", "a superpipe needs three free places in a line")
+	for f: Array in [["superpipe", 0], ["bigair", 2], ["jump", 4], ["stairs", 7], ["table", 10], ["rainbow", 9], ["kicker", 11]]:
+		check(r.build(r.plan_feature(park, f[0], f[1])) == "", "%s fits" % f[0])
+		r.rush(r.projects[0])
+	check(r.next_id > last and range(12).all(func(s: int) -> bool: return r.feature_on(park, s).size() > 0), "every place is taken")
+	check(Resort.park_rating(park) > 95.0 and r.has_halfpipe(), "a full, mixed park rates near 100")
+	var same := {"features": []}
+	for i in 12:
+		same.features.append({"kind": "jump"})
+	check(Resort.park_rating(same) < 30.0, "twelve of the same thing don't")
+	var pipe: Dictionary = r.feature_on(park, 3)
+	check(pipe.kind == "superpipe" and r.move_feature(pipe, 3) != "", "it can't move onto the thing below it")
+	r.remove(r.feature_on(park, 9))
+	check(r.move_feature(pipe, 3) == "" and r.feature_on(park, 9) == pipe and r.feature_on(park, 0).is_empty(), "but it can slide down over its own place once that is gone")
+
+	# What it does for the resort.
+	r.refresh()
+	r.next_day()
+	check(r.net.is_open(park.id) and r.park_score() > 90.0, "it counts once it has been open")
+	var with: Dictionary = r.today
+	check(with.costs.parks == SkiDay.run_cost(park) and with.costs.parks > 9000 and with.items[park.id].skiers > with.visitors * 0.25, "the crew costs money and people ride it")
+	var filled: Array = park.features
+	park.features = []
+	r.refresh()
+	var without: Dictionary = r.today
+	park.features = filled
+	print("a park rated %d: skiers %d to %d, happiness %d to %d, costs %d a day" % [Resort.park_rating(park), without.visitors, with.visitors, without.happy, with.happy, with.costs.parks])
+	check(with.visitors + with.turned_away > without.visitors + without.turned_away and with.happy > without.happy + 3.0, "it draws people and pleases them")
+	r.set_enabled(park, false)
+	check(r.park_score() == 0.0, "a closed park doesn't count")
+	r.set_enabled(park, true)
+	kept.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(kept.save().hash() == r.save().hash() and kept.parks()[0].features.size() == 7, "a full park is saved")
+
+	# People ride every place without ever leaving the picture.
+	var riders := ParkRiders.new()
+	riders.enter(r, park)
+	var highest := 0.0
+	for i in 1500:
+		riders.step(0.05)
+		for p in riders.all:
+			var pose := riders.pose(p)
+			highest = maxf(highest, pose.up)
+			if pose.at.x < 0.0 or pose.at.x > ParkView.WIDTH:
+				check(false, "riders stay in the park")
+	check(riders.all.size() > 5 and highest > 25.0, "riders get big air: %d px" % highest)
+
+	r.build(r.plan_feature(park, "kicker", 0))
+	r.remove(park)
+	check(r.parks().is_empty() and r.projects.is_empty() and not r.has_halfpipe(), "removing a park takes everything in it along")
+	r.next_day()
+	var old := Resort.new(land, 1)
+	old.restore(FileAccess.open("res://tests/version_9.save", FileAccess.READ).get_var())
+	check(old.parks().is_empty() and old.parks_rating() == 0.0 and old.today.losses.keys().all(func(k: String) -> bool: return not k.contains("park") or k == "parking"), "an older save has no parks and loses nothing for it")

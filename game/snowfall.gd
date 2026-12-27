@@ -32,6 +32,8 @@ static func fits(speed: int, skipping: bool) -> bool:
 ## Inches today on the ground in the middle of the screen. A storm can be rain at the
 ## bottom of the mountain and snow at the top.
 func inches() -> float:
+	if game.park.is_open:
+		return Resort.falls_at(Terrain.height_at(game.park.park.at), game.resort.weather.today()).snow
 	if game.village.is_open:
 		return game.resort.weather.today().snow
 	return Resort.falls_at(Terrain.height_at(game.world.centre()), game.resort.weather.today()).snow
@@ -45,7 +47,7 @@ func _process(dt: float) -> void:
 		_moved += (here - _last) * cam.zoom.x
 	_last = here
 	var on := fits(game.speed, game.skipping)
-	layer = VillageView.LAYER if game.village.is_open else 1     # Over the picture, under the menus.
+	layer = VillageView.LAYER if game.is_inside() else 1     # Over the picture, under the menus.
 	var falling := inches() if on else 0.0
 	# It clears at once when time speeds up, and drifts in and out otherwise.
 	_shown = move_toward(_shown, 1.0 if falling >= LEAST else 0.0, dt * FADES) if on else 0.0

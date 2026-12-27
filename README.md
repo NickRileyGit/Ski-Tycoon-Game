@@ -37,6 +37,8 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **The village.** Point at a chalet and press **Show Village**, or press **Village** in the bottom bar. There are 12 lots for rental shops, guest services, ski schools, coffee shops, gift shops and hot pools. Click one to see its sales, change its price, upgrade it or move it. A big resort that lacks shops, or has too few for its crowd, loses happiness and reputation. The numbers are `Balance.SHOPS`. In summer it is nearly empty and nothing is sold. A resort has one village, however many chalets it has.
 
+**Terrain parks.** Pick **Terrain park** and tap a slope of 10 to 40%. Then link it up: one run has to lead to its top, and one from its bottom to a lift or another trail. Point at it and press **Show park** to go inside, where there are 12 spots for boxes, rails and jumps. Click it on the mountain to upgrade it. Each of the four upgrades unlocks more, up to a halfpipe, a superpipe and big air. A park is rated out of 100, and a mix of features rates higher than many of the same. Good parks draw more skiers and make them happier. The numbers are `Balance.PARK_LEVELS` and `Balance.FEATURES`.
+
 **Office** shows how happy skiers are, how many come, and each stream of income and expenses. **Years** keeps every past winter's report. Food and drink prices are the same at every chalet. Click a chalet, parking lot, lift or run to see its numbers and change its prices, speed or care. The game saves by itself.
 
 **Behind a ridge.** Point at a ridge top for a **Show back runs** button (they all show while a build tool is picked). It turns the view round so you can build on the back slopes. It is the same resort, so a run can start on the front and end on the back.
@@ -66,6 +68,7 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 - `sim/` is the rules, with no drawing: land, building, weather, skiers, money and saving. `sim/balance.gd` holds every price and number to tune.
 - `game/` runs the clock, handles taps, and draws runs, lifts and skiers on the mountain.
 - `game/village_view.gd`, `game/villagers.gd` and `game/village_art.gd` are the village screen, the people in it and its pictures.
+- `game/park_view.gd`, `game/park_riders.gd` and `game/park_art.gd` are the inside of a terrain park, the people riding it and its pictures. In the rules a park is a run with `kind` "park".
 - `game/snowfall.gd` is the falling snow.
 - `ui/` is the menus.
 

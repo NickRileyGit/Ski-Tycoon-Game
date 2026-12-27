@@ -73,6 +73,8 @@ static func depth_needed(steepest: float, rocky: float) -> float:
 
 ## Why a run needs as much snow as it does.
 static func why_needs(run: Dictionary) -> String:
+	if run.rating == "park":
+		return "Jumps and rails are set in snow, so a park takes a foot more than a run on the same ground."
 	var steep: bool = run.rating != "green"
 	var rock: bool = run.rocky >= Balance.PART_ROCKY
 	if steep and rock:
