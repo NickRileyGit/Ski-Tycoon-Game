@@ -1,4 +1,4 @@
-class_name OlympicsBanner
+class_name EventsBanner
 extends Control
 ## A night on the mountain with a torch burning, drawn in big square pixels like the rest of the game.
 

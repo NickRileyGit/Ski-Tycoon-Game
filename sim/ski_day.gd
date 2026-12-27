@@ -50,9 +50,10 @@ static func play(r: Resort) -> Dictionary:
 
 	var parks := r.parks_rating() / 100.0
 	var visitors: float = r.market * (1.0 + Balance.PARK_PULL * parks) * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
-	if r.olympics.is_games_day():
-		visitors *= Balance.GAMES_CROWD
-		out.income.games = Balance.GAMES_PAY
+	for k: String in r.events:
+		if r.events[k].is_on():
+			visitors *= r.events[k].spec.crowd
+			out.income.games = r.events[k].spec.pay
 	visitors *= weather_pull(w) * quality * (0.7 + 0.5 * surface) * fame_pull(r.buzz) * price_pull(r.ticket, out.fair)
 	visitors *= 1.0 - clampf(_menu_over(r) * 0.18, 0.0, 0.4)
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
