@@ -17,7 +17,9 @@ var back := BackView.new()
 var village := VillageView.new()
 var park := ParkView.new()
 var snowfall := Snowfall.new()
-var speed := 1
+var evening := EventEvening.new()
+var shows := EventShow.new()
+var speed := 1           ## the one picked. See pace()
 var part := 0.0          ## how much of today has passed
 var skipping := false
 var _skip_winter := false  ## skipping to the end of winter, not to opening day
@@ -42,8 +44,11 @@ func _ready() -> void:
 	village.setup(self)
 	add_child(park)
 	park.setup(self)
+	add_child(evening)
+	evening.setup(self)
 	add_child(snowfall)
 	snowfall.setup(self)
+	add_child(shows)
 	hud.tool_picked.connect(pick_tool)
 	hud.speed_picked.connect(func(s: int) -> void:
 		speed = s
@@ -107,6 +112,8 @@ func start(saved := {}) -> void:
 	world.setup(resort, crowd)
 	village.people.clear()
 	part = 0.0
+	_watched = -1
+	_get_shows_ready()
 	skipping = false
 	pick_tool("land" if resort.plots.is_empty() else "")
 	if resort.over:
@@ -161,12 +168,18 @@ func _process(dt: float) -> void:
 			_read_drawn()
 	if not busy and speed > 0:
 		var length := day_length()
-		part += dt * (1 if skipping else speed) / length
+		part += dt * (1 if is_skipping() else pace()) / length
 		var steps := 0
 		while part >= 1.0 and steps < 6:
 			part -= 1.0
 			steps += 1
 			resort.next_day()
+			_get_shows_ready()
+			if big_day():
+				# Even the fastest speed starts this day at the beginning.
+				part = 0.0
+				_refresh_bar()
+				break
 			if skipping and resort.in_season() != _skip_winter:
 				skipping = false
 				part = 0.0
@@ -182,7 +195,8 @@ func _process(dt: float) -> void:
 			_day_turned = false
 			if hud.card.visible and _refresh_card.is_valid():
 				_refresh_card.call()
-		crowd.step(minf(dt, 0.1) * sqrt(speed), part)
+		crowd.step(minf(dt, 0.1) * sqrt(pace()), part)
+		_play_show()
 	if _save_soon and not busy:
 		_save_soon = false
 		save()
@@ -190,13 +204,45 @@ func _process(dt: float) -> void:
 
 ## Time stands still while you build, read the office or pick a country.
 func is_busy() -> bool:
-	return hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+	return shows.is_on or hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+
+## The event whose first or last day is today, or null. Those days always pass at normal speed.
+func big_day() -> Contest:
+	var event := resort.event_on()
+	return event if event and event.big_day() else null
+
+## How fast time passes: the speed picked, but never faster than normal on an event's big days.
+func pace() -> int:
+	return mini(speed, 1) if big_day() else speed
+
+## Skipping waits for an event's big days too, and then goes on.
+func is_skipping() -> bool:
+	return skipping and not big_day()
+
+## Paints the scenes of an event you will host, long before they are needed.
+func _get_shows_ready() -> void:
+	for key: String in resort.events:
+		if resort.events[key].is_host():
+			shows.prepare(key)
+
+## The opening and the final of an event, each on its own day.
+func _play_show() -> void:
+	var event := big_day()
+	if not event or _watched == resort.day:
+		return
+	var which := int(event.big_day() == "final")
+	if part >= EventEvening.SHOW_AT[event.key][which]:
+		_watched = resort.day
+		shows.play(event.key, which, resort.year(), event.seen[which])
+		event.seen[which] = true
 
 ## Whether the village or a park fills the screen, instead of the mountain.
 func is_inside() -> bool:
 	return village.is_open or park.is_open
 
 func day_length() -> float:
+	if big_day():
+		return Balance.EVENT_DAY_SECONDS
 	if skipping:
 		return 0.03
 	if not resort.in_season():
@@ -212,12 +258,14 @@ func _refresh_clock() -> void:
 	elif speed == 0 or hud.office.visible:
 		text += "\nPaused"
 	elif resort.in_season():
-		var on: Array = resort.events.values().filter(func(e: Contest) -> bool: return e.is_on())
-		text += "\n" + on[0].spec.short if on else "\nSpring skiing" if resort.can_end_season() else "\nWinter season"
+		var on := resort.event_on()
+		text += "\n" + on.spec.short if on else "\nSpring skiing" if resort.can_end_season() else "\nWinter season"
 	else:
 		text += "\n%d days to opening" % resort.days_to_opening()
 	hud.date.text = text
-	hud.speeds[speed].button_pressed = true
+	hud.speeds[pace()].button_pressed = true
+	for s: int in [2, 4, 8]:
+		hud.speeds[s].disabled = big_day() != null
 
 func _refresh_bar() -> void:
 	var w := resort.weather.today()
@@ -235,7 +283,7 @@ func _refresh_bar() -> void:
 	hud.shop.text = "%s: %s" % [Balance.TOKEN.many, Resort.coins(resort.tokens)]
 	hud.hint.text = next_step()
 	hud.hint.visible = hud.hint.text != ""
-	hud.skip.visible = tool == "" and not resort.over and not resort.plots.is_empty()
+	hud.skip.visible = (skipping or not big_day()) and tool == "" and not resort.over and not resort.plots.is_empty()
 	hud.skip.text = "Stop" if skipping else "Skip to end of winter" if resort.in_season() else "Skip to opening day"
 	hud.finish.visible = hud.skip.visible and not skipping and resort.can_end_season()
 	hud.hint_box.visible = hud.hint.text != "" or hud.skip.visible
@@ -278,6 +326,8 @@ func next_step() -> String:
 		return "Tap flat ground near your lift."
 	if tool == "park":
 		return "Tap a slope to put the park there, next to a trail. A gold end already meets one."
+	if big_day() and tool == "":
+		return "%s day of the %s. Today can't be sped up." % ["First" if big_day().big_day() == "opening" else "Final", big_day().spec.name]
 	if village.is_open:
 		return village.next_step()
 	if park.is_open:
@@ -311,7 +361,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
-	if hud.country_picker.visible:
+	if shows.is_on or hud.country_picker.visible:
 		return
 	if tool in ["run", "tow", "double"] and _draw_input(e):
 		# Otherwise the camera would scroll as well.
@@ -625,6 +675,7 @@ func tap(at: Vector2) -> void:
 		_show_plan()
 
 var _day_turned := false
+var _watched := -1              ## the day whose event scene has been played
 var _pen_at := Vector2.ZERO
 var _pen_spot := Vector2.ZERO   ## where the pointer or finger is while drawing
 

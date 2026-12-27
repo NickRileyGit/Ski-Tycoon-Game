@@ -46,7 +46,7 @@ func _process(dt: float) -> void:
 	if _last != Vector2.INF:
 		_moved += (here - _last) * cam.zoom.x
 	_last = here
-	var on := fits(game.speed, game.skipping)
+	var on := fits(game.pace(), game.is_skipping())
 	layer = VillageView.LAYER if game.is_inside() else 1     # Over the picture, under the menus.
 	var falling := inches() if on else 0.0
 	# It clears at once when time speeds up, and drifts in and out otherwise.
@@ -56,7 +56,7 @@ func _process(dt: float) -> void:
 		return
 	if falling >= LEAST:
 		_heavy = lerpf(_heavy, clampf(sqrt(falling / STORM), 0.0, 1.0), 1.0 - exp(-dt * FADES))
-	if game.speed > 0 and not game.is_busy():
+	if game.pace() > 0 and not game.is_busy():
 		_clock += minf(dt, 0.1)
 	_look.set_shader_parameter("size", _air.size)
 	_look.set_shader_parameter("moved", _moved)

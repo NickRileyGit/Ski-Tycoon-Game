@@ -491,6 +491,7 @@ func _draw_moving() -> void:
 		_draw_circle(c, picked.item.at, true)
 	if draft.has("item") and draft.item.type == "snowmaker":
 		_draw_circle(c, draft.item.at, true)
+	_draw_event(c)
 	if zoom >= 0.45:
 		_draw_cars(c)
 		_draw_people(c)
@@ -499,6 +500,24 @@ func _draw_moving() -> void:
 		_draw_falls(c)
 	if not draft.is_empty():
 		_draw_draft(c)
+
+## While an event is on, a gate stands in front of the biggest chalet and flags fly at the lifts.
+func _draw_event(c: Node2D) -> void:
+	var event := resort.event_on()
+	if not event:
+		return
+	var clock := Time.get_ticks_msec() / 1000.0
+	var chalet := {}
+	for b in resort.buildings:
+		if b.kind == "chalet" and (chalet.is_empty() or b.level > chalet.level):
+			chalet = b
+	for i in resort.lifts.size():
+		var at: Vector2 = resort.lifts[i].bottom
+		if not _out_of_sight("station", at):
+			for k in 2:
+				EventDressing.flag(c, Terrain.to_picture(at) + Vector2(-17 + k * 30, 6), 22.0, 10, i + k, clock)
+	if chalet and not _out_of_sight("building", chalet.at):
+		EventDressing.draw_gate(c, event.key, Terrain.to_picture(chalet.at) + Vector2(0, 8), clock)
 
 func _draw_people(c: Node2D) -> void:
 	for s in crowd.skiers:

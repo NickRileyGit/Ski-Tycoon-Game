@@ -45,6 +45,8 @@ func _init() -> void:
 		"events": test_events.bind(land),
 		"ladder": test_ladder.bind(land),
 		"event_odds": test_event_odds,
+		"big_days": test_big_days.bind(land),
+		"shows": test_shows,
 		"crews": test_crews.bind(land),
 		"strikes": test_strikes.bind(land),
 		"housing": test_housing,
@@ -1141,6 +1143,67 @@ func test_ladder(land: Object) -> void:
 	old.day = 4 * Balance.YEAR + 100
 	s = Resort.new(land, 1)
 	check(s.restore(old) and s.events.olympics.is_host() and s.events.olympics.results[0].held == 5 and s.events.xgames.is_unlocked(), "and so does an Olympics already won")
+
+## The first and last day of an event stand out, and every year it was held is remembered.
+func test_big_days(land: Object) -> void:
+	var r := opened(land)
+	r.winter_on = true
+	for key: String in Balance.EVENTS:
+		var e: Contest = r.events[key]
+		e.results.assign([{"vote": 1, "won": true, "winner": "You", "held": 3}, {"vote": 2, "won": false, "winner": "X", "held": 4}, {"vote": 3, "won": true, "winner": "You", "held": 6}])
+		e.host_year = 6
+		var found := {}
+		for t in Balance.YEAR:
+			r.day = 5 * Balance.YEAR + t
+			if e.big_day():
+				found[t] = e.big_day()
+				check(r.event_on() == e, "%s is the event of the day" % key)
+		check(found == {e.spec.days[0]: "opening", e.spec.days[1]: "final"}, "%s has two big days: %s" % [key, found])
+		check(e.years_hosted() == [3, 6], "years it was held, without the vote that was lost")
+		r.day = 5 * Balance.YEAR + e.spec.days[1]
+		check(e.years_hosted() == [3], "but this year counts only once it is over")
+		r.winter_on = false
+		check(e.big_day() == "", "nothing special once the lifts are closed for summer")
+		r.winter_on = true
+		e.seen[1] = true
+		var saved: Dictionary = r.save()
+		var again := Resort.new(land, 1)
+		again.restore(bytes_to_var(var_to_bytes(saved)))
+		check(again.events[key].seen == [false, true] and again.events[key].years_hosted() == [3], "both are in the save")
+		saved.events[key].erase("seen")
+		again = Resort.new(land, 1)
+		again.restore(saved)
+		check(again.events[key].seen == [false, false] and again.events[key].has_hosted(), "a save from before the scenes keeps its years, and its sign")
+		e.results.clear()
+		e.host_year = 0
+	check(r.event_on() == null, "and then nothing is on")
+
+## Every scene can be drawn from start to end, at a few screen shapes, and has what it needs.
+func test_shows() -> void:
+	Look.theme()     # Loads the font.
+	Sprites.load_all()
+	VillageArt.load_all()
+	EventDressing.load_all()
+	for key: String in Balance.EVENTS:
+		check(EventDressing.SIGNS.has(key) and EventDressing.signs.has(key) and EventDressing.gates.has(key) and EventEvening.SHOW_AT.has(key) and EventEvening.DARK.has(key), "%s has its sign, gate and evening" % key)
+		var show_ := Show.make(key)
+		var pics := show_.paint()
+		for k: String in pics:
+			show_.art[k] = ImageTexture.create_from_image(pics[k])
+		show_.about(key, 7)
+		for size: Vector2 in [Vector2(1280, 800), Vector2(2340, 1080)]:
+			var stage := Stage.new()
+			stage.set_anchors_preset(Control.PRESET_TOP_LEFT)
+			stage.size = size
+			for part in 2:
+				check(show_.long[part] >= 5.0 and show_.long[part] < 14.0, "%s scene %d is short" % [key, part])
+				var drawn := 0
+				for i in int(show_.long[part] * 5.0):
+					stage.begin()
+					show_.scene(stage, part, i / 5.0)
+					drawn = maxi(drawn, stage._used)
+				check(drawn > 0 and drawn <= Stage.CELLS * 5, "somebody is in it, and there is room for everybody: %d" % drawn)
+			stage.free()
 
 func test_event_odds() -> void:
 	for event: String in Balance.EVENTS:

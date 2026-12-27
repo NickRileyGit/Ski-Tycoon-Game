@@ -96,6 +96,13 @@ func end_season() -> void:
 		_end_season()
 		refresh()
 
+## The event being held here today, or null.
+func event_on() -> Contest:
+	for key: String in events:
+		if events[key].is_on():
+			return events[key]
+	return null
+
 func weekday() -> int:
 	return day % 7   ## 0 is Monday
 
