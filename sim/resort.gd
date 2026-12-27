@@ -10,8 +10,9 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 7
+const SAVE_VERSION := 8
 const HISTORY_DAYS := 400
+const PACK_STEP := 50.0              ## px of height between the entries of pack
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
 const SECOND := {"green": ["Way", "Meadow", "Stroll", "Trail", "Glide"], "blue": ["Cruiser", "Run", "Alley", "Bowl", "Glade"],
@@ -34,6 +35,7 @@ var buzz := Balance.UNKNOWN          ## reputation, which follows fame_target()
 var menu := {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}   ## one price list for every chalet
 var tokens := Balance.START_TOKENS
 var goals_done := {}                 ## goal id -> the day it was reached
+var pack := _bare_pack()             ## natural snow on untouched ground at each height, for runs cut during winter
 var market := Balance.MARKET         ## people who would come on an ordinary day
 var broke_days := 0
 var winter_on := false               ## the ski season is under way
@@ -822,11 +824,13 @@ func _overnight_snow() -> void:
 		for r in runs:
 			r.sections.fill(0.0)
 			_measure(r)
+		pack.fill(0.0)
 		return
 	var sun := smoothstep(273.0, 335.0, day_of_year())   ## Mar 1 to May 1
 	if season.has("fell"):
 		season.fell.base += falls_at(0.0, w).snow
 		season.fell.top += falls_at(top_height(), w).snow
+	_settle_pack(pack, w, sun)
 	for r in runs:
 		var mid: Vector2 = r.path[r.path.size() / 2]
 		var temp: float = w.temp - lapse(mid)
@@ -835,10 +839,7 @@ func _overnight_snow() -> void:
 		var heights := _heights_of(r)
 		var traffic: float = last_day.get("run_load", {}).get(r.id, 0.0)
 		for k in r.sections.size():
-			var fell := falls_at(heights[k], w)
-			var melt: float = maxf(0.0, w.temp - _colder(heights[k]) - 33.0) * lerpf(Balance.MELT, Balance.SPRING_MELT, sun) + fell.rain * 1.2
-			var packed := maxf(0.0, r.sections[k] - Balance.PACK_FROM) * Balance.PACKING
-			r.sections[k] = maxf(0.0, r.sections[k] + fell.snow * 0.75 - melt - packed - 0.06 - traffic * 0.0012)
+			r.sections[k] = maxf(0.0, _settled(r.sections[k], heights[k], w, sun) - minf(Balance.MOST_WEAR, traffic * Balance.WEAR))
 		if fresh >= 1.0:
 			r.surface = minf(1.0, maxf(r.surface, 0.55) + fresh * 0.09)
 		elif temp > 37.0 or here.rain > 0.05:
@@ -849,6 +850,49 @@ func _overnight_snow() -> void:
 		_run_snowmaker(m)
 	for r in runs:
 		_measure(r)
+
+## A night's new snow, melting and packing down at one height.
+static func _settled(depth: float, height: float, w: Dictionary, sun: float) -> float:
+	var fell := falls_at(height, w)
+	var melt: float = maxf(0.0, w.temp - _colder(height) - 33.0) * lerpf(Balance.MELT, Balance.SPRING_MELT, sun) + fell.rain * 1.2
+	var packed := maxf(0.0, depth - Balance.PACK_FROM) * Balance.PACKING
+	return maxf(0.0, depth + fell.snow * 0.75 - melt - packed - 0.06)
+
+static func _bare_pack() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(13)
+	return out
+
+static func _settle_pack(p: PackedFloat32Array, w: Dictionary, sun: float) -> void:
+	for i in p.size():
+		p[i] = _settled(p[i], i * PACK_STEP, w, sun)
+
+static func _pack_at(p: PackedFloat32Array, height: float) -> float:
+	var i := clampf(height / PACK_STEP, 0.0, p.size() - 1.001)
+	return lerpf(p[int(i)], p[int(i) + 1], i - int(i))
+
+## The snow an average winter has on the ground by this date.
+static func usual_pack(date: int) -> PackedFloat32Array:
+	var out := _bare_pack()
+	const WINTERS := 12
+	for n in WINTERS:
+		var w := Weather.new()
+		w.start(n + 1, Balance.SNOW_START - 1)
+		w.power = 1.0
+		var p := _bare_pack()
+		for d in range(Balance.SNOW_START, date + 1):
+			w.advance(d)
+			_settle_pack(p, w.today(), smoothstep(273.0, 335.0, d))
+		for i in p.size():
+			out[i] += p[i] / WINTERS
+	return out
+
+## Never takes snow away.
+func _top_up(run: Dictionary, from: PackedFloat32Array) -> void:
+	var heights := _heights_of(run)
+	for k in run.sections.size():
+		run.sections[k] = maxf(run.sections[k], _pack_at(from, heights[k]))
+	_measure(run)
 
 ## depth is the thinnest part, which decides if a run can open. mean is the average.
 static func _measure(run: Dictionary) -> void:
@@ -915,10 +959,8 @@ func _complete(p: Dictionary) -> void:
 		return
 	match p.item.type:
 		"run":
-			# A fresh cut catches up with the snow around it.
-			for r in runs:
-				p.item.sections.fill(maxf(p.item.sections[0], r.depth * 0.8))
-			_measure(p.item)
+			# The snow that already fell here this winter is still on the ground.
+			_top_up(p.item, pack)
 			runs.append(p.item)
 		"lift": lifts.append(p.item)
 		"building": buildings.append(p.item)
@@ -1002,6 +1044,11 @@ func restore(d: Dictionary) -> bool:
 			r.skied = d.day
 	if d.get("version", 0) == 6:
 		d = _from_version_6(d)
+	var little_snow: bool = d.get("version", 0) == 7
+	if little_snow:
+		d = d.duplicate(true)
+		d.version = 8
+		d.pack = _bare_pack()
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -1027,6 +1074,8 @@ func restore(d: Dictionary) -> bool:
 		refresh()
 	if easy_fame:
 		_rescore_fame()
+	if little_snow and winter_on:
+		_catch_up_snow()
 	return true
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
@@ -1056,12 +1105,24 @@ func _from_version_6(old: Dictionary) -> Dictionary:
 		d.seasons[-1].reputation = d.buzz
 	return d
 
+## Runs finished in winter used to start almost bare, and it snowed less than on real mountains.
+## Brings every run up to what an average winter has by now.
+func _catch_up_snow() -> void:
+	pack = usual_pack(day_of_year())
+	var was := average_snow()
+	for r in runs:
+		_top_up(r, pack)
+	if average_snow() > was + 1.0:
+		var text := "It snows more now, and runs built in winter start with the snow that has already fallen there. Your runs went from %d to %d inches on average." % [roundi(was), roundi(average_snow())]
+		notice = text if notice == "" else notice + "\n\n" + text
+	refresh()
+
 ## Reputation used to be plain happiness, so two good runs could reach 90. Score it the new way at once.
 func _rescore_fame() -> void:
 	var was := roundi(buzz)
 	buzz = minf(buzz, fame_target(buzz)) if season.days_open or seasons else Balance.UNKNOWN
 	if roundi(buzz) < was:
-		notice = "Reputation is harder to earn now. Yours was %d and is %d on the new scale. You did nothing wrong, and about as many skiers still come." % [was, roundi(buzz)]
+		notice = "Reputation is harder to earn now. Yours was %d and is %d on the new scale. You did nothing wrong, and about as many skiers still come. Click Reputation on the top bar to see what would raise it." % [was, roundi(buzz)]
 	refresh()
 
 ## The first release had no menu prices, lift speeds, run care or separate income streams.
@@ -1164,7 +1225,7 @@ func _first_bare(run: Dictionary) -> int:
 	return -1
 
 func _saved() -> Array[String]:
-	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz", "market", "menu", "tokens", "goals_done",
+	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz", "market", "menu", "pack", "tokens", "goals_done",
 		"broke_days", "winter_on", "idle_days", "over", "season", "last_season", "last_day", "seasons", "history"]
 
 static func coins(n: int) -> String:

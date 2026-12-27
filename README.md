@@ -27,7 +27,7 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **Snowmakers** go beside a run and cover the yellow circle around them, so long runs need several. They only work when the wet bulb temperature (temperature and dryness together) is 28°F or colder, and make more as it gets colder. The resort opens as soon as a run has 12 inches from top to bottom, from Oct 15, or on Nov 15 at the latest. After Apr 15 it stays open while the snow lasts, or until you close for summer.
 
-**Snow by height.** The top of the mountain gets about two and a half times the snow of the valley, like real resorts, and rain at the bottom can be snow at the top. Click Snow on the top bar to compare.
+**Snow.** The odds of snow and how much falls each month are Vail's real averages, plus 10%, and whole winters vary as much as real ones do. The top of the mountain gets about two and a half times the snow of the valley, like real resorts, and rain at the bottom can be snow at the top. Click Snow on the top bar to compare.
 
 **Snowflakes** finish building work right away. Everyone starts with 50. The shop button is in the bottom bar, but buying and earning them come later. Their name is `Balance.TOKEN`, and goals that pay them go in `sim/goals.gd`.
 

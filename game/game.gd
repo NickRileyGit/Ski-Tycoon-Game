@@ -90,7 +90,7 @@ func start(saved := {}) -> void:
 	if resort.over:
 		show_broke()
 	elif resort.notice:
-		hud.show_card("New reputation scale", [resort.notice, "Click Reputation on the top bar to see what would raise it."])
+		hud.show_card("What changed", [resort.notice])
 	_changed()
 
 ## Lets the camera scroll far enough down to see the road above the build buttons.
