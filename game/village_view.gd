@@ -32,6 +32,7 @@ func setup(g: Game) -> void:
 	game = g
 	_layer.layer = 4         # Over the mountain, under the menus.
 	add_child(_layer)
+	VillageArt.load_all()
 	_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_screen.clip_contents = true
 	_screen.visible = false
@@ -88,14 +89,15 @@ func enter(chalet: Dictionary) -> void:
 	if _busy or is_open or chalet.is_empty() or game.back.turning:
 		return
 	_busy = true
-	game.pick_tool("")
+	# Each of these draws the whole resort again, which would hold up the zoom.
+	if game.tool != "" or game.hud.office.visible:
+		game.pick_tool("")
 	game.hud.close_card()
 	if Terrain.from_behind or Terrain.from_above:
 		await game.back.turn(Vector2.INF)
-	VillageArt.load_all()
 	var cam := _camera()
 	_from = [cam.position, cam.zoom]
-	cam.process_mode = Node.PROCESS_MODE_DISABLED
+	_freeze(true)
 	_white.visible = true
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	t.tween_property(cam, "position", Terrain.to_picture(chalet.at) - Vector2(0, 14), 0.9).set_ease(Tween.EASE_IN_OUT)
@@ -104,6 +106,7 @@ func enter(chalet: Dictionary) -> void:
 	await t.finished
 	_show(true)
 	people.resort = game.resort
+	people.clear()     # Whoever was here last time may have come in another season.
 	people.fill()
 	_art.set_meta("grow", 1.35)
 	t = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -120,6 +123,9 @@ func leave() -> void:
 	_white.visible = true
 	await create_tween().tween_property(_white, "color:a", 1.0, 0.25).finished
 	_show(false)
+	# The resort is drawn again here, while everything is still white.
+	for i in 2:
+		await get_tree().process_frame
 	var cam := _camera()
 	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	t.tween_property(_white, "color:a", 0.0, 0.4)
@@ -127,7 +133,7 @@ func leave() -> void:
 	t.tween_property(cam, "zoom", _from[1], 0.8)
 	await t.finished
 	_white.visible = false
-	cam.process_mode = Node.PROCESS_MODE_INHERIT
+	_freeze(false)
 	_busy = false
 
 func _show(on: bool) -> void:
@@ -139,6 +145,19 @@ func _show(on: bool) -> void:
 	_screen.visible = on
 	game.world.visible = not on
 	game._refresh_bar()
+
+## Holds the mountain still from the moment the zoom starts until you are back. The picture that is
+## already there only gets bigger, which any computer can do smoothly, and nothing needs painting again after.
+func _freeze(on: bool) -> void:
+	var how := Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
+	for n: Node in [_camera(), game.world, game.mountain]:
+		n.process_mode = how
+	if on:
+		game.mountain.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+## True while the zoom plays, when the clock stands still too.
+func is_moving() -> bool:
+	return _busy
 
 func _camera() -> MapCamera:
 	return get_viewport().get_camera_2d() as MapCamera
