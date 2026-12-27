@@ -49,6 +49,9 @@ static func play(r: Resort) -> Dictionary:
 	out.fair = roundi(22.0 + 24.0 * quality)
 
 	var visitors: float = r.market * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
+	if r.olympics.is_games_day():
+		visitors *= Balance.GAMES_CROWD
+		out.income.games = Balance.GAMES_PAY
 	visitors *= weather_pull(w) * quality * (0.7 + 0.5 * surface) * fame_pull(r.buzz) * price_pull(r.ticket, out.fair)
 	visitors *= 1.0 - clampf(_menu_over(r) * 0.18, 0.0, 0.4)
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
