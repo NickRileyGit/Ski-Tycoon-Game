@@ -54,7 +54,7 @@ var last_day := {}
 var seasons: Array[Dictionary] = []
 var history: Array[Dictionary] = []  ## one short line per ski day, for the charts
 var net: Network
-var olympics: Olympics
+var events := {}                     ## event name -> Contest, from the bottom of the ladder up
 var _by_id := {}
 var _surveys := {}
 var _heights := {}                   ## run id -> height of each section
@@ -65,8 +65,8 @@ func _init(terrain_: Object, seed_value := 0) -> void:
 	terrain = terrain_
 	net = Network.new(self)
 	weather.start(seed_value if seed_value else randi(), day)
-	olympics = Olympics.new(self)
-	olympics.seed_value = seed_value if seed_value else randi()
+	for k: String in Balance.EVENTS:
+		events[k] = Contest.new(self, k, seed_value if seed_value else randi())
 	season = _blank_season()
 	refresh()
 
@@ -965,7 +965,8 @@ func next_day() -> void:
 	_work_on_projects()
 	_turn_season()
 	refresh()
-	olympics.new_day()
+	for k: String in events:
+		events[k].new_day()
 	Goals.check(self)
 
 ## Winter starts once you can ski, or on Nov 15 whatever the snow. It ends when the snow runs out after Apr 15.
@@ -1308,7 +1309,9 @@ func _end_season() -> void:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	var d := {"version": SAVE_VERSION, "weather": weather.save(), "olympics": olympics.save(), "country": country}
+	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country}
+	for k: String in events:
+		d.events[k] = events[k].save()
 	for k: String in _saved():
 		var v: Variant = get(k)
 		d[k] = v.duplicate(true) if v is Dictionary or v is Array else v
@@ -1355,10 +1358,12 @@ func restore(d: Dictionary) -> bool:
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
-	if d.has("olympics"):
-		olympics.restore(d.olympics)
 	# Saves from before you could pick a country have none, and the game asks.
 	country = d.get("country", "")
+	# The first version only had the Olympics.
+	var held: Dictionary = d.get("events", {"olympics": d.olympics} if d.has("olympics") else {})
+	for k: String in held:
+		events[k].restore(held[k])
 	for k: String in _saved():
 		if get(k) is Array:
 			get(k).assign(d[k])
@@ -1393,8 +1398,8 @@ func restore(d: Dictionary) -> bool:
 		_explain_needs()
 	if no_village and has_chalet():
 		_explain_village()
-	if not d.has("olympics") and d.seasons:
-		_explain_olympics()
+	if not d.has("events") and d.seasons:
+		_explain_events()
 	return true
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
@@ -1450,8 +1455,12 @@ func _explain_village() -> void:
 	var text := "You have a village now. Press Village at the bottom, or point at a chalet, to build shops there. Skiers won't mind an empty one until the winter of year %d. After that, a resort without rentals, guest services and the rest loses happiness and reputation." % [village_from / Balance.YEAR + 1]
 	notice = text if notice == "" else notice + "\n\n" + text
 
-func _explain_olympics() -> void:
-	var text := "You can now try to host the %s. It is a long climb: open the Office and press Olympics to see what you need. The next vote is on Mar 1 of year %d, then every 4 years." % [Olympics.NAME, olympics.vote_year()]
+func _explain_events() -> void:
+	var names: Array = events.values().map(func(e: Contest) -> String: return e.spec.short)
+	var text := "There is a ladder of events to host now: %s. Hosting one lets you bid for the next. Open the Office and press Events to see what each one needs." % ", ".join(names)
+	var top: Contest = events.olympics
+	if top.has_applied() or top.is_host():
+		text += "\n\nThe %s need a bigger resort than before, but %s still stands." % [top.spec.name, "your bid" if top.has_applied() else "your win"]
 	notice = text if notice == "" else notice + "\n\n" + text
 
 ## Reputation used to be plain happiness, so two good runs could reach 90. Score it the new way at once.

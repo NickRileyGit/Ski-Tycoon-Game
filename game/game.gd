@@ -97,7 +97,8 @@ func start(saved := {}) -> void:
 	resort.day_ended.connect(func(_r: Dictionary) -> void: _day_turned = true)
 	resort.season_ended.connect(show_season)
 	resort.went_broke.connect(show_broke)
-	resort.olympics.voted.connect(show_vote)
+	for k: String in resort.events:
+		resort.events[k].voted.connect(show_vote.bind(k))
 	_clear(resort.cleared.keys())
 	_show_snow(true)
 	world.setup(resort, crowd)
@@ -208,7 +209,8 @@ func _refresh_clock() -> void:
 	elif speed == 0 or hud.office.visible:
 		text += "\nPaused"
 	elif resort.in_season():
-		text += "\nOlympic Games" if resort.olympics.is_games_day() else "\nSpring skiing" if resort.can_end_season() else "\nWinter season"
+		var on: Array = resort.events.values().filter(func(e: Contest) -> bool: return e.is_on())
+		text += "\n" + on[0].spec.short if on else "\nSpring skiing" if resort.can_end_season() else "\nWinter season"
 	else:
 		text += "\n%d days to opening" % resort.days_to_opening()
 	hud.date.text = text
@@ -1155,18 +1157,19 @@ func show_season(s: Dictionary) -> void:
 		["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
 
 ## The committee has voted. Everything stops for it if you were in the race.
-func show_vote(result: Dictionary) -> void:
+func show_vote(result: Dictionary, event: String) -> void:
 	if not result.bid:
 		return
 	skipping = false
 	part = 0.0
-	_open_vote.call_deferred()
+	_open_vote.call_deferred(event)
 
-func _open_vote() -> void:
+func _open_vote(event: String) -> void:
 	pick_tool("")
 	hud.close_card()
-	OlympicsPage.show_vote = true
-	hud.office.open("Olympics")
+	EventsPage.picked = event
+	EventsPage.show_vote = true
+	hud.office.open("Events")
 	_refresh_bar()
 
 func show_broke() -> void:

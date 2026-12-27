@@ -158,6 +158,12 @@ func _test_camera() -> void:
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
+	# A new game asks for a country first, and the mountain can't be moved until then.
+	var picker: CountryPicker = main.get_node("Game").hud.country_picker
+	_check(picker.visible, "a new game asks for a country")
+	picker._choose("Canada")
+	picker._go.pressed.emit()
+	_check(not picker.visible, "and starts once you have picked")
 	var camera: MapCamera = main.get_node("Camera")
 	var mountain: MountainView = main.get_node("Mountain")
 	var middle := camera.get_viewport_rect().size / 2
