@@ -538,6 +538,14 @@ func open_shops() -> Array[Dictionary]:
 func shop_room(kind: String) -> int:
 	return open_shops().reduce(func(n: int, s: Dictionary) -> int: return n + (Balance.shop(s).enough if s.kind == kind else 0), 0)
 
+## Finished hotel rooms, counting hotels that are shut for an upgrade.
+func hotel_rooms() -> int:
+	return shops.reduce(func(n: int, s: Dictionary) -> int: return n + int(Balance.shop(s).get("rooms", 0)), 0)
+
+## Rooms that can be slept in tonight.
+func open_rooms() -> int:
+	return open_shops().reduce(func(n: int, s: Dictionary) -> int: return n + int(Balance.shop(s).get("rooms", 0)), 0)
+
 ## How much skiers mind missing shops, 0 to 1.
 func village_expected() -> float:
 	if day < village_from:
@@ -1148,6 +1156,8 @@ func restore(d: Dictionary) -> bool:
 			get(k).assign(d[k])
 		else:
 			set(k, d[k])
+	# Kinds of shop that came after this save was made.
+	shop_prices.merge(_fair_prices())
 	net.forget()
 	for r: Dictionary in all_of("run"):
 		var shape := RunShape.read(terrain, r.path)
