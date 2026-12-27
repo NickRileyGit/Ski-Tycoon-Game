@@ -379,7 +379,11 @@ func centre() -> Vector2:
 	if not cam:
 		return Vector2(1400, 1300)
 	var w := Terrain.to_world(cam.get_screen_center_position())
-	return w if w != Vector2.INF else Vector2(cam.get_screen_center_position().x, 1300)
+	if w != Vector2.INF:
+		return w
+	# Looking at the sky, so take the ridge or peak below it.
+	var x := cam.get_screen_center_position().x * Terrain.rightward()
+	return Vector2(x, BackSide.fold(roundi(x / BackSide.COLUMN)).y if Terrain.from_behind else 120.0)
 
 # ---------------------------------------------------------------- skiers, chairs and the build tool
 

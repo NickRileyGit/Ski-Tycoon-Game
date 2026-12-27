@@ -90,6 +90,11 @@ static func picture_height() -> float:
 	return BACK_HEIGHT if from_behind else ABOVE_HEIGHT if from_above else PICTURE_HEIGHT
 
 
+## About where the highest peaks reach in the picture.
+static func summit_line() -> float:
+	return BACK_TOP if from_behind else 75.0
+
+
 ## 1 when a bigger world x is further right on screen, -1 from behind.
 static func rightward() -> float:
 	return -1.0 if from_behind else 1.0

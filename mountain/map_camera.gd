@@ -130,15 +130,16 @@ func _drag_finger(finger: int, to: Vector2) -> void:
 			zoom_at(zoom.x * to.distance_to(other) / old_gap, (to + other) / 2)
 
 
-## Stop at the sky and the valley floor. Left and right have no limit.
+## Stop at the valley floor, and at the sky once the peaks are halfway down the
+## screen. Zoomed right out, the whole mountain fits, so there is no extra sky.
+## Left and right have no limit.
 func _fix() -> void:
 	zoom = Vector2.ONE * clampf(zoom.x, min_zoom(), MAX_ZOOM)
 	var half := _screen().y / zoom.y / 2
-	var below := covered_below / zoom.y
-	if half * 2 < Terrain.picture_height():
-		position.y = clampf(position.y, half, Terrain.picture_height() - half + below)
-	else:
-		position.y = Terrain.picture_height() - half + below
+	var lowest := Terrain.picture_height() - half + covered_below / zoom.y
+	var closeness := clampf((zoom.x / min_zoom() - 1.0) / 0.5, 0.0, 1.0)
+	var highest := lerpf(half, minf(half, Terrain.summit_line()), closeness)
+	position.y = clampf(position.y, minf(highest, lowest), lowest)
 
 
 func _screen() -> Vector2:
