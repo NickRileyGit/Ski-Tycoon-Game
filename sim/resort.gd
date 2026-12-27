@@ -48,6 +48,7 @@ var winter_on := false               ## the ski season is under way
 var idle_days := 0                   ## closed days in a row
 var over := false
 var staff: Staff
+var avalanches: Avalanches
 var winter_goals: WinterGoals
 var country := ""                    ## a name from Countries, or empty until the player has picked
 var notice := ""                     ## something to tell the player after loading an older save
@@ -73,6 +74,7 @@ func _init(terrain_: Object, seed_value := 0) -> void:
 		events[k] = Contest.new(self, k, seed_value if seed_value else randi())
 	staff = Staff.new(self, seed_value if seed_value else randi())
 	winter_goals = WinterGoals.new(self, seed_value if seed_value else randi())
+	avalanches = Avalanches.new(self, seed_value if seed_value else randi())
 	season = _blank_season()
 	refresh()
 
@@ -992,6 +994,8 @@ func _run_name(rating: String) -> String:
 func next_day() -> void:
 	if over:
 		return
+	if avalanches.due:
+		avalanches.let_go()
 	var report := _close_out()
 	last_day = report
 	day_ended.emit(report)
@@ -1009,7 +1013,9 @@ func next_day() -> void:
 	_work_on_projects()
 	_turn_season()
 	staff.new_day()
+	avalanches.new_day()
 	refresh()
+	avalanches.start_day()
 	for k: String in events:
 		events[k].new_day()
 	winter_goals.new_day()
@@ -1361,7 +1367,7 @@ func _end_season() -> void:
 
 func save() -> Dictionary:
 	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country, "southern_dates": Countries.is_southern(country),
-		"staff": staff.save(), "winter_goals": winter_goals.save()}
+		"staff": staff.save(), "winter_goals": winter_goals.save(), "avalanches": avalanches.save()}
 	for k: String in events:
 		d.events[k] = events[k].save()
 	for k: String in _saved():
@@ -1445,6 +1451,10 @@ func restore(d: Dictionary) -> bool:
 		winter_goals.restore(d.winter_goals)
 	else:
 		staff.move_in()
+	if d.has("avalanches"):
+		avalanches.restore(d.avalanches)
+	else:
+		avalanches.move_in()
 	refresh()
 	if fixed_market:
 		# The pool used to stay at 250 however big you got. Catch up half way, and word spreads from there.
@@ -1462,6 +1472,8 @@ func restore(d: Dictionary) -> bool:
 		_explain_events()
 	if not d.has("staff") and d.lifts:
 		_explain_crews()
+	if not d.has("avalanches") and d.lifts:
+		_explain_avalanches()
 	return true
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
@@ -1519,6 +1531,13 @@ func _explain_village() -> void:
 
 func _explain_crews() -> void:
 	var text := "Your %d people now work in five crews, all hired at the going rate. Open the Office and press Crews to set their pay. Nobody will strike or complain about housing until the winter of year %d. Each fall you can also pick a goal for the winter, under Goals." % [staff.total(staff.hired), staff.calm_until / Balance.YEAR + 1]
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_avalanches() -> void:
+	var steep := runs.filter(Avalanches.can_slide).size()
+	var text := "Black runs can have avalanches now. "
+	text += "Yours %s with safe snow. " % ("starts" if steep == 1 else "all start") if steep else "You have none yet. "
+	text += "After a big storm you choose which ones ski patrol clears first, which stay closed and which open anyway. Skiers can get hurt, but everyone always gets better. Avalanches are half as likely until the winter of year %d. Open the Office and press Patrol to see more." % (avalanches.gentle_until / Balance.YEAR + 1)
 	notice = text if notice == "" else notice + "\n\n" + text
 
 func _explain_events() -> void:

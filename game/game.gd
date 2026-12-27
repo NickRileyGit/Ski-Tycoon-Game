@@ -19,6 +19,7 @@ var park := ParkView.new()
 var snowfall := Snowfall.new()
 var evening := EventEvening.new()
 var shows := EventShow.new()
+var slide := AvalancheScene.new()
 var speed := 1           ## the one picked. See pace()
 var part := 0.0          ## how much of today has passed
 var skipping := false
@@ -37,6 +38,10 @@ var _save_soon := false
 
 func _ready() -> void:
 	add_child(world)
+	world.scene = slide
+	add_child(slide)
+	slide.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	slide.finished.connect(_after_avalanche)
 	add_child(hud)
 	add_child(back)
 	back.setup(self)
@@ -107,6 +112,8 @@ func start(saved := {}) -> void:
 	resort.winter_goals.offered.connect(_stop_for.bind("Goals"))
 	resort.staff.threatened.connect(_strike_card.bind(true))
 	resort.staff.walked_out.connect(_strike_card.bind(false))
+	resort.avalanches.storm.connect(_storm_morning)
+	resort.avalanches.slid.connect(_avalanche)
 	_clear(resort.cleared.keys())
 	_show_snow(true)
 	world.setup(resort, crowd)
@@ -166,10 +173,13 @@ func _process(dt: float) -> void:
 		_scroll_at_edge(dt)
 		if world.draft.has("pen") and _stroke.size() > 2 and Time.get_ticks_msec() - _read_at >= 60:
 			_read_drawn()
+	resort.avalanches.cautious = skipping
 	if not busy and speed > 0:
 		var length := day_length()
 		part += dt * (1 if is_skipping() else pace()) / length
 		var steps := 0
+		if resort.avalanches.due and part >= resort.avalanches.due.part and not skipping:
+			resort.avalanches.let_go()
 		while part >= 1.0 and steps < 6:
 			part -= 1.0
 			steps += 1
@@ -189,7 +199,7 @@ func _process(dt: float) -> void:
 					break
 				hud.say(("Opening early, on %s!" % resort.date_text() if resort.day_of_year() < Balance.SEASON_START else "Opening day!") if resort.today.get("open", false) else "The season has started. %s." % resort.today.get("why", ""))
 				break
-			if speed == 0 or resort.over or hud.office.visible:
+			if speed == 0 or resort.over or hud.office.visible or hud.storm.visible or slide.is_on:
 				break
 		if _day_turned and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			_day_turned = false
@@ -197,6 +207,9 @@ func _process(dt: float) -> void:
 				_refresh_card.call()
 		crowd.step(minf(dt, 0.1) * sqrt(pace()), part)
 		_play_show()
+	elif slide.is_on:
+		crowd.step(minf(dt, 0.1), part)
+	_watch_patrol()
 	if _save_soon and not busy:
 		_save_soon = false
 		save()
@@ -204,7 +217,7 @@ func _process(dt: float) -> void:
 
 ## Time stands still while you build, read the office or pick a country.
 func is_busy() -> bool:
-	return shows.is_on or hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+	return shows.is_on or slide.is_on or hud.storm.visible or hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
 
 ## The event whose first or last day is today, or null. Those days always pass at normal speed.
 func big_day() -> Contest:
@@ -347,11 +360,22 @@ func next_step() -> String:
 	for k: String in resort.staff.crews:
 		if resort.staff.crews[k].notice or resort.staff.on_strike(k):
 			return "%s %s %s. Open the Office and press Crews." % [Balance.CREWS[k].name, "will strike from" if resort.staff.crews[k].notice else "is on strike until", resort.date_text(resort.staff.crews[k].notice + resort.staff.crews[k].strike)]
+	if resort.in_season() and resort.today.get("open", false):
+		return _patrol_news()
 	if resort.in_season():
-		return "" if resort.today.get("open", false) else resort.today.get("why", "")
+		return resort.today.get("why", "")
 	if resort.winter_goals.can_pick():
 		return "Open the Office and press Goals to pick a goal for this winter."
 	return "Ready for winter. Build more, or skip ahead."
+
+## What patrol is busy with, in one line.
+func _patrol_news() -> String:
+	var a := resort.avalanches
+	var waiting := a.count("clear")
+	if waiting and resort.net.is_early(part):
+		return "Patrol is clearing %d run%s. %s late this morning." % [waiting, "" if waiting == 1 else "s", "It opens" if waiting == 1 else "They open"]
+	var shut := a.count("closed")
+	return "%d run%s closed because of avalanche danger." % [shut, " is" if shut == 1 else "s are"] if shut else ""
 
 # ---------------------------------------------------------------- input
 
@@ -361,7 +385,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
-	if shows.is_on or hud.country_picker.visible:
+	if shows.is_on or hud.country_picker.visible or hud.storm.visible:
 		return
 	if tool in ["run", "tow", "double"] and _draw_input(e):
 		# Otherwise the camera would scroll as well.
@@ -657,6 +681,8 @@ func _snapped(p: Vector2) -> Vector2:
 	return resort.snap_run_end(p) if tool == "run" else p
 
 func tap(at: Vector2) -> void:
+	if slide.is_on:
+		return
 	var p := Terrain.to_world(at)
 	if tool == "":
 		var item := world.pick(at)
@@ -675,6 +701,7 @@ func tap(at: Vector2) -> void:
 		_show_plan()
 
 var _day_turned := false
+var _slid := {}                 ## what the last avalanche did
 var _watched := -1              ## the day whose event scene has been played
 var _pen_at := Vector2.ZERO
 var _pen_spot := Vector2.ZERO   ## where the pointer or finger is while drawing
@@ -903,6 +930,15 @@ func show_item(item: Dictionary) -> void:
 	if item.type in ["run", "lift"] and resort.in_season():
 		var trouble: String = resort.net.problems.get(item.id, "")
 		rows.append(["Today", trouble if trouble else "Open", Look.BAD if trouble else Look.GOOD])
+	var job := resort.avalanches.job_on(item.id)
+	if job:
+		var price := resort.avalanches.rush_price(job)
+		rows.append(["Finish it now", Balance.tokens(price), Look.INK if price <= resort.tokens else Look.BAD])
+		buttons.append(["Finish now", func() -> void:
+			var why := resort.avalanches.rush(job)
+			if why:
+				hud.say(why)
+			show_item(item)])
 	var set_to := func(key: String, value: Variant) -> void:
 		resort.adjust(item, key, value)
 		show_item(item)
@@ -932,6 +968,9 @@ func show_item(item: Dictionary) -> void:
 			rows.append(["Thinnest part", Balance.feet(item.depth), Look.BAD if item.depth < item.needs else Look.INK])
 			rows.append(["Opens with", Balance.feet(item.needs)])
 			rows.append(RunShape.why_needs(item))
+			if Avalanches.can_slide(item) and resort.in_season():
+				var d := resort.avalanches.danger(item)
+				rows.append(["Avalanche danger", "Cleared today" if resort.avalanches.is_late(item.id) else Avalanches.danger_name(d), Look.GOOD if resort.avalanches.is_late(item.id) else StormPanel.tone(d)])
 			if resort.snowmakers:
 				rows.append(["Snowmakers cover", "%d%%" % roundi(resort.share_covered(item) * 100)])
 			if t:
@@ -1126,6 +1165,9 @@ func show_forecast() -> void:
 			var wet := resort.wet_bulb_at(resort.snowmakers[0].at, f)
 			var power := Resort.snow_output(wet)
 			rows.append(["   Snowmaking", "%d°F wet bulb, %s" % [roundi(wet), "too warm" if power == 0.0 else "slow" if power < 0.45 else "good" if power < 0.85 else "great"], Look.BAD if power == 0.0 else Look.GOOD])
+		if i == 1 and resort.avalanches.gear.forecaster and resort.in_season():
+			var risky := resort.avalanches.risky_tomorrow().size()
+			rows.append(["   Avalanche danger", "On %d black run%s" % [risky, "" if risky == 1 else "s"] if risky else "Low", Look.BAD if risky else Look.GOOD])
 		i += 1
 	rows.append("The third day is the least certain. The bigger number is at your highest lift.")
 	hud.show_card("Next three days", rows)
@@ -1215,7 +1257,7 @@ func show_season(s: Dictionary) -> void:
 		speed = 1
 		hud.close_card()]], [words[s.winter], ["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
 		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Hotel rooms", _signed(s.income.get("hotels", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
-		["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
+		["Avalanches", str(s.get("avalanches", {}).get("slides", 0))], ["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
 
 ## The committee has voted. Everything stops for it if you were in the race.
 func show_vote(result: Dictionary, event: String) -> void:
@@ -1274,6 +1316,76 @@ func _strike_card(crew: String, warning: bool) -> void:
 			go_on.call()
 			open_office("Crews")], ["Risk it" if warning else "Wait it out", go_on]])
 		_refresh_bar()).call_deferred()
+
+## Which steep runs open today? The clock waits for the answer.
+func _storm_morning() -> void:
+	part = 0.0
+	(func() -> void:
+		pick_tool("")
+		hud.close_card()
+		hud.storm.ask(resort)).call_deferred()
+
+## Runs that patrol clears look closed until they open.
+func _watch_patrol() -> void:
+	world.calm = pace() <= 2 and not is_skipping()
+	var early := resort.in_season() and resort.net.is_early(part)
+	if early != world.early:
+		world.early = early
+		world.redraw()
+		_refresh_bar()
+
+## An avalanche. Everything stops, and you see it come down if it is on this side of the mountain.
+func _avalanche(what: Dictionary) -> void:
+	skipping = false
+	_slid = what
+	(func() -> void:
+		pick_tool("")
+		hud.close_card()
+		var run := resort.find(what.run)
+		var p := world.path_of(run)
+		var seen := 0
+		for i in range(what.from, what.to):
+			seen += int(not p.hid[i])
+		if is_inside() or back.turning or seen < (what.to - what.from) * 0.5:
+			_after_avalanche()
+			return
+		fly_to(run.path[(what.from + what.to) / 2], 2.8)
+		slide.play(world, what)
+		world.redraw()
+		_refresh_bar()).call_deferred()
+
+func _after_avalanche() -> void:
+	skipping = false
+	var what := _slid
+	var run := resort.find(what.run)
+	var before := speed if speed else 1
+	speed = 0
+	world.redraw()
+	_refresh_card = Callable()
+	var go_on := func() -> void:
+		speed = before
+		hud.close_card()
+	var people := "Nobody was caught in it."
+	if what.caught:
+		people = "%d skier%s caught. Patrol got everyone out." % [what.caught, " was" if what.caught == 1 else "s were"]
+		people += " Nobody is hurt." if not what.hurt else " %d %s hurt and will get better." % [what.hurt, "is" if what.hurt == 1 else "are"]
+	var rows := [people, ["Digging it out", "%d days" % what.days]]
+	if what.lift >= 0:
+		rows.append(["%s is damaged" % resort.find(what.lift).name, "%d days" % what.lift_days, Look.BAD])
+	rows.append(["Rescue and repairs", _signed(-what.cost), Look.BAD])
+	rows.append(["Reputation", "-%s" % String.num(what.fame, 1), Look.BAD])
+	rows.append("Fewer people will come for the next %d days or so. Your reputation grows back as you run the resort well." % int(Balance.SCARE_DAYS))
+	hud.show_card("Avalanche on %s" % run.name, rows, [["Carry on", go_on], ["See the run", func() -> void:
+		go_on.call()
+		if village.is_open:
+			await village.leave()
+		elif park.is_open:
+			await park.leave()
+		else:
+			back.turn(Vector2.INF)
+		fly_to(run.path[(what.from + what.to) / 2], 2.0)
+		show_item(run)]])
+	_refresh_bar()
 
 func show_broke() -> void:
 	_refresh_card = Callable()

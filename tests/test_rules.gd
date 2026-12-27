@@ -52,6 +52,11 @@ func _init() -> void:
 		"housing": test_housing,
 		"winter_goals": test_winter_goals.bind(land),
 		"crews_in_old_saves": test_crews_in_old_saves.bind(land),
+		"avalanche_danger": test_avalanche_danger,
+		"patrol": test_patrol,
+		"avalanches": test_avalanches,
+		"avalanche_days": test_avalanche_days.bind(land),
+		"avalanches_in_old_saves": test_avalanches_in_old_saves.bind(land),
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -1548,3 +1553,235 @@ func test_crews_in_old_saves(land: Object) -> void:
 		while r.day < s.calm_until:
 			r.next_day()
 			check(s.crews.lifts.notice == 0, "no strike in the first winter")
+
+## Calm, cold weather with nothing falling, for as long as you like.
+func quiet(r: Resort) -> void:
+	for d in r.weather.days:
+		d.merge({"snow": 0.0, "rain": 0.0, "wind": 8, "temp": 20}, true)
+
+## Black runs with this much loose snow on them, and a full patrol crew.
+func after_storm(inches: float, lifts := 4) -> Resort:
+	var r := big_resort(lifts, 6)
+	r.staff.housing_from = 99_999
+	quiet(r)
+	r.avalanches.gentle_until = 0
+	for run in r.runs:
+		r.avalanches.loose[run.id] = inches
+	r.weather.days[1].snow = 6.0
+	r.next_day()
+	quiet(r)
+	return r
+
+func test_avalanche_danger() -> void:
+	var r := big_resort(1, 6)
+	var a := r.avalanches
+	var black: Dictionary = r.runs[2]
+	quiet(r)
+	var next := func(w: Dictionary, was: float, before := 0.0) -> float:
+		var today := r.weather.today().duplicate()
+		today.merge(w, true)
+		return a._after(black, before, today, was).loose
+	check(next.call({}, 20.0) == 0.0, "calm, cold days add nothing")
+	check(next.call({"snow": 10.0}, 20.0) > 10.0, "a storm does, and more up high")
+	check(next.call({"snow": 10.0, "wind": 40}, 20.0) > next.call({"snow": 10.0}, 20.0) * 1.4, "wind makes it worse")
+	check(next.call({"temp": 45}, 25.0) > 10.0 and next.call({"temp": 45}, 44.0) == 0.0, "so does a sudden warm-up, but not a warm spell")
+	check(next.call({}, 20.0, 30.0) < 20.0, "it settles by itself")
+	for run in r.runs:
+		a.loose[run.id] = 40.0
+	check(r.runs.all(func(x: Dictionary) -> bool: return a.is_risky(x) == (x.rating == "black")), "only black runs can slide")
+	var steep := black.duplicate()
+	steep.steepest = 0.6
+	check(a.danger(steep) > a.danger(black), "the steeper the worse")
+	a.gentle_until = 0
+	var hard := a.chance(black)
+	a.gentle_until = 9999
+	check(hard > 0.0 and is_equal_approx(a.chance(black), hard * Balance.SLIDE_GENTLE), "and the first winter is gentler")
+	# A year of real weather, with a mountain as high as the real one.
+	var storms := []
+	for seed_value in 6:
+		var x := big_resort(2, 6)
+		x.weather.start(seed_value + 1, x.day)
+		for run in x.runs:
+			x.avalanches._spots[run.id] = {"from": 20, "height": 330.0}
+		for i in Balance.YEAR * 2:
+			x.next_day()
+		storms.append(x.seasons[1].get("avalanches", {"storms": 0}).storms)
+	print("storm mornings in a winter, on six winters: %s" % [storms])
+	check(storms.max() <= 20 and storms.min() >= 1, "a few times a winter, not every day")
+
+func test_patrol() -> void:
+	var r := after_storm(70.0)
+	var a := r.avalanches
+	check(a.plans.size() == 8 and a.careful() == false, "all eight black runs need a decision")
+	var can := a.capacity()
+	check(can >= 1 and can < 8 and a.count("clear") == can and a.count("closed") == 8 - can, "patrol clears what it can (%d) and closes the rest" % can)
+	check(r.net.open_runs.size() == 24 - 8 + can and r.net.problems.values().any(func(p: String) -> bool: return p.contains("avalanche")), "closed ones say why")
+	check(a.total_chance() == 0.0 and a.due.is_empty(), "nothing can happen if you follow its advice")
+	check(r.net.is_early(0.1) and not r.net.is_early(0.5), "cleared runs open during the morning")
+	for run: Dictionary in a.at_risk():
+		check(not r.net.is_open_at(run.id, 0.1) and r.net.is_open_at(run.id, 0.5) == (a.plans[run.id] == "clear"), "and not before")
+	check(r.net.is_open_at(r.runs[0].id, 0.1), "the others open on time")
+	var held: Array = a.at_risk().filter(func(x: Dictionary) -> bool: return a.plans[x.id] == "closed")
+	check(a.set_plan(held[0].id, "clear") != "" and a.plans[held[0].id] == "closed", "patrol can't do more than it can")
+	var safe: Dictionary = r.today
+	check(safe.costs.avalanches == can * Balance.CLEAR_COST, "explosives cost a little")
+	for run in held:
+		a.set_plan(run.id, "open")
+	check(r.today.visitors > safe.visitors and r.today.happy > safe.happy, "opening them anyway brings more and happier skiers: %d and %d, not %d and %d" % [r.today.visitors, r.today.happy, safe.visitors, safe.happy])
+	check(a.total_chance() > 0.1, "at a real risk (%d%%)" % (a.total_chance() * 100))
+	for run in held:
+		a.set_plan(run.id, "closed")
+	# The next morning needs no new decision.
+	var asked := [0]
+	a.storm.connect(func() -> void: asked[0] += 1)
+	for run in r.runs:
+		if a.plans.has(run.id):
+			a.loose[run.id] = 70.0
+	r.next_day()
+	check(asked[0] == 0 and a.count("clear") > 0 and held.any(func(x: Dictionary) -> bool: return a.is_late(x.id)), "the closed ones get their turn the day after")
+	check(a.plans.size() == 8 - can, "and the cleared ones are done with")
+	for i in 6:
+		quiet(r)
+		r.next_day()
+	check(a.plans.is_empty() and r.net.open_runs.size() == 24, "in the end everything is open again")
+	# More people, equipment and events.
+	var was := a.capacity()
+	r.staff.set_want("patrol", r.staff.needed("patrol") + 2 * int(Balance.PATROL_PER_RUN))
+	check(a.capacity() == was + 2, "a bigger crew clears more")
+	r.cash = 100_000_000
+	for k: String in Balance.GEAR:
+		for step: Dictionary in Balance.GEAR[k].steps:
+			var cash := r.cash
+			var could := a.capacity()
+			check(a.buy(k) == "" and r.cash == cash - step.cost and a.buy(k) != "", "%s can be bought one step at a time" % k)
+			check(a.capacity() == could and a.rush(a.gear_job(k)) == "" and a.capacity() > could, "and helps once it is ready")
+			r.tokens = 50
+		check(a.next_step(k).is_empty(), "until you have it all")
+	check(a.opens_at() < Balance.CLEARED_BY[0], "blasters are quicker too")
+	r.weather.days[1].snow = 20.0
+	check(a.risky_tomorrow().size() == 8, "a forecaster sees it coming")
+	check(a.loose.values().all(func(x: float) -> bool: return x < 20.0), "without changing anything")
+	r.staff.crews.patrol.strike = r.day + 5
+	check(a.capacity() < was + 2 + 7, "a strike holds patrol back")
+
+func test_avalanches() -> void:
+	# Open everything after huge storms, until every kind of thing has happened.
+	var slides := 0
+	var hurt := 0
+	var lifts := 0
+	var mornings := 0
+	for n in 60:
+		var r := after_storm(70.0)
+		var a := r.avalanches
+		a._seed = n
+		for id: int in a.plans.keys():
+			a.plans[id] = "open"
+		r.refresh()
+		a.settle()
+		mornings += 1
+		if a.due.is_empty():
+			continue
+		slides += 1
+		var again: Dictionary = a.due.duplicate()
+		a.settle()
+		check(a.due == again, "the same choice always ends the same way")
+		var kept := Resort.new(r.terrain, 1)
+		check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.avalanches.due == again and kept.avalanches.save().hash() == a.save().hash(), "also after saving and loading")
+		var seen := []
+		a.slid.connect(func(w: Dictionary) -> void: seen.append(w))
+		var before := [r.cash, r.buzz, r.today.visitors]
+		var what := a.let_go()
+		check(seen == [what] and a.due.is_empty(), "you hear about it once")
+		var run := r.find(what.run)
+		check(what.from < what.to and what.to < run.path.size() and what.days >= 3 and what.days <= 10, "it buries part of the run for days")
+		check(not r.net.is_open(run.id) and r.net.problems[run.id].contains("Buried"), "which closes it")
+		check(r.cash == before[0] - what.cost and r.buzz < before[1] and r.buzz > before[1] - 6.0 and r.today.visitors < before[2], "it costs coins, reputation and skiers, within reason")
+		check(what.caught >= what.hurt and what.hurt <= 3 and what.caught <= 5, "a few people at most are caught")
+		hurt += what.hurt
+		if what.lift >= 0:
+			lifts += 1
+			check(not r.net.is_open(what.lift) and r.net.problems[what.lift].contains("repair"), "a damaged lift stands still")
+			r.tokens = 50
+			check(a.rush(a.job_on(what.lift)) == "" and r.net.problems.get(what.lift, "").contains("repair") == false, "Snowflakes repair it at once")
+			check(r.tokens < 50 and a.job_on(run.id).size() > 0, "but only that")
+		for i in 12:
+			quiet(r)
+			r.next_day()
+		check(a.jobs.is_empty() and r.net.is_open(run.id), "and in the end everything is back to normal")
+		check(r.season.avalanches.slides == 1 and a.clean < 10, "the report counts it")
+	print("%d avalanches on %d mornings with everything open after a huge storm, %d people hurt, %d lifts hit" % [slides, mornings, hurt, lifts])
+	check(slides > 15 and slides < 60 and hurt > 0 and lifts > 0, "all of it can happen, but none of it is certain")
+	# Tearing down what is buried.
+	var r := after_storm(70.0)
+	r.avalanches.due = {"run": r.runs[2].id, "part": 0.5}
+	r.avalanches.plans[r.runs[2].id] = "open"
+	r.refresh()
+	r.next_day()
+	check(r.avalanches.jobs.size() > 0, "one that is due still comes when the day is cut short")
+	r.remove(r.find(r.avalanches.jobs[0].id))
+	for i in 12:
+		r.next_day()
+	check(r.avalanches.jobs.filter(func(j: Dictionary) -> bool: return j.kind == "dig").is_empty(), "a run that is gone needs no digging")
+
+func test_avalanche_days(land: Object) -> void:
+	# Skipping ahead, and letting patrol decide, never ask and never risk anything.
+	for how: String in ["skip", "safe", "event"]:
+		var r := big_resort(4, 6)
+		var asked := [0]
+		r.avalanches.storm.connect(func() -> void: asked[0] += 1)
+		r.avalanches.cautious = how == "skip"
+		if how == "safe":
+			r.avalanches.orders = "safe"
+		var e: Contest = r.events.regional
+		if how == "event":
+			e.results.assign([{"vote": 1, "won": true, "winner": "You", "held": 1}])
+			e.host_year = 1
+			r.day = e.spec.days[0] - 1
+		var can := r.avalanches.capacity()
+		for run in r.runs:
+			r.avalanches.loose[run.id] = 70.0
+		r.weather.days[1].snow = 9.0
+		r.next_day()
+		var a := r.avalanches
+		check(a.plans.size() == 8 and a.careful() and asked[0] == 0 and a.count("open") == 0, "%s: patrol decides by itself" % how)
+		if how == "event":
+			check(e.big_day() == "opening" and a.capacity() == can * 2, "with help from the organizers")
+			r.weather.days[1].snow = 30.0
+			r.next_day()
+			check(asked[0] == 1, "in the days between you decide again")
+			for id: int in a.plans.keys():
+				a.plans[id] = "open"
+			r.next_day()
+			check(e.big_day() == "final" and a.count("open") == 0 and a.due.is_empty(), "but nothing is left to chance on the last day")
+	# Summer.
+	var r := after_storm(70.0)
+	r.avalanches.plans.clear()
+	r._end_season()
+	r.next_day()
+	check(r.avalanches.plans.is_empty(), "nobody has to decide anything in summer")
+	# A tiny hill with one black run can still open.
+	r = opened(land)
+	Autopilot.run_days(r, Balance.YEAR * 2)
+	check(not r.over and r.last_season.days_open > 100, "a first hill gets through its winters")
+
+func test_avalanches_in_old_saves(land: Object) -> void:
+	for v in range(1, 11):
+		var old: Dictionary = FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()
+		var r := Resort.new(land, 1)
+		check(r.restore(old) and r.cash == old.cash, "version %d loads" % v)
+		check(not r.lifts or r.notice.contains("avalanches"), "and explains avalanches")
+		var a := r.avalanches
+		check(a.plans.is_empty() and a.jobs.is_empty() and a.is_gentle() and a.gentle_until % Balance.YEAR == 0, "with safe snow and a gentle first winter")
+		check(a.gentle_until - r.day >= 120, "that isn't nearly over")
+		var again := Resort.new(land, 2)
+		again.restore(bytes_to_var(var_to_bytes(r.save())))
+		check(not again.notice.contains("avalanches"), "once")
+	# Nick's kind of resort: black runs, crews, halfway through a winter.
+	var big := big_resort(4, 6)
+	var d: Dictionary = bytes_to_var(var_to_bytes(big.save()))
+	d.erase("avalanches")
+	var r := Resort.new(big.terrain, 3)
+	check(r.restore(d) and r.net.open_runs.size() == big.net.open_runs.size() and r.today.visitors == big.today.visitors, "a resort with black runs opens just as it was")
+	for i in Balance.YEAR:
+		r.next_day()
+	check(not r.over and r.season.days_open + r.last_season.days_open > 100, "and plays on")

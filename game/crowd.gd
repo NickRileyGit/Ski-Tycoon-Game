@@ -17,6 +17,7 @@ var slots := {}    ## lift id -> [{f, riders}]   f runs 0..1 up, 1..2 back down
 var lines := {}    ## lift id -> [skier]
 var cars: Array[Dictionary] = []   ## {x, y, lot, way, look}: way is 1 to the right, -1 to the left
 var clock := 0.0
+var _part := 0.0   ## of the day, because patrol opens some runs late
 var _car_in := 0.0
 var _arrive := 0.0
 
@@ -59,6 +60,7 @@ func target(day_part: float) -> int:
 
 func step(dt: float, day_part: float) -> void:
 	clock += dt
+	_part = day_part
 	_step_cars(dt, day_part)
 	var want := target(day_part)
 	_arrive += dt * maxf(2.0, want * 0.12)
@@ -120,6 +122,7 @@ func _step_lift(l: Dictionary, dt: float, want: int) -> void:
 		skiers.erase(line.pop_back())
 	var length: float = l.bottom.distance_to(l.top)
 	var hoped := _hoped(l.id, want)
+	var moving := open and resort.net.is_open_at(l.id, _part)     # Or the line waits for patrol.
 	var seats: int = SEATS[l.kind]
 	for slot: Dictionary in slots[l.id]:
 		var was: float = slot.f
@@ -131,7 +134,7 @@ func _step_lift(l: Dictionary, dt: float, want: int) -> void:
 			slot.riders = []
 		if slot.f >= 2.0:
 			slot.f -= 2.0
-			while open and line.size() > 0 and slot.riders.size() < seats and (line.size() > hoped or randf() < 0.45):
+			while moving and line.size() > 0 and slot.riders.size() < seats and (line.size() > hoped or randf() < 0.45):
 				var s: Dictionary = line.pop_front()
 				s.on = "lift"
 				slot.riders.append(s)
@@ -145,12 +148,12 @@ func _send_down(s: Dictionary, l: Dictionary) -> bool:
 	var total := 0.0
 	var picks := []
 	for e: Dictionary in resort.net.from_lift[l.id]:
-		if resort.net.is_open(e.run):
+		if resort.net.is_open_at(e.run, _part):
 			var like: float = 0.05 + Balance.SUITS[s.level][resort.find(e.run).rating]
 			picks.append([e, like])
 			total += like
 	# Some step straight onto the next lift up. Everyone does when no run starts here.
-	var next: Array = resort.net.onto[l.id].filter(func(id: int) -> bool: return lines.has(id) and resort.net.is_open(id))
+	var next: Array = resort.net.onto[l.id].filter(func(id: int) -> bool: return lines.has(id) and resort.net.is_open_at(id, _part))
 	if next and (picks.is_empty() or randf() < 0.35):
 		s.on = "line"
 		s.id = next.pick_random()
@@ -204,7 +207,7 @@ func _step_run(s: Dictionary, dt: float, want: int) -> bool:
 	var before: float = s.i
 	s.i += dt * SKI_SPEED[run.rating] * s.pace / 4.0
 	for k: Dictionary in resort.net.links[run.id]:
-		if before < k.at and s.i >= k.at and resort.net.is_open(k.run) and (k.at >= run.path.size() - 2 or randf() < 0.5):
+		if before < k.at and s.i >= k.at and resort.net.is_open_at(k.run, _part) and (k.at >= run.path.size() - 2 or randf() < 0.5):
 			s.id = k.run
 			s.i = float(k.idx)
 			return true

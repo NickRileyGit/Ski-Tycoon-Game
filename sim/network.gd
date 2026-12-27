@@ -15,6 +15,8 @@ var walk_lifts := {}  ## id -> true                    lifts people can walk to 
 var open_lifts: Array[Dictionary] = []
 var open_runs: Array[Dictionary] = []
 var problems := {}    ## id -> why it isn't open
+var late := false     ## some runs open only after patrol has cleared them
+var early := {}       ## id -> true                    what is open before that, when late
 
 func _init(r: Resort) -> void:
 	resort = weakref(r)
@@ -32,12 +34,25 @@ func rebuild() -> void:
 		_join(r)
 		_shape = shape
 	_open(r)
+	var roped := {}
 	if r.staff and r.staff.effect("patrol") < 0.93:
-		_rope_off(r, r.staff.effect("patrol"))
+		roped = _rope_off(r, r.staff.effect("patrol"))
+	late = r.avalanches != null and r.avalanches.any_late()
+	early = {}
+	if late:
+		var day := [open_lifts, open_runs, walk_lifts, problems.duplicate()]
+		_open(r, roped, true)
+		for i: Dictionary in open_lifts + open_runs:
+			early[i.id] = true
+		open_lifts = day[0]
+		open_runs = day[1]
+		walk_lifts = day[2]
+		problems = day[3]
 
 ## Too few patrollers can only look after some of the runs, so the steepest stay closed.
 ## The resort never shuts altogether for this: when that would happen, fewer runs are roped off.
-func _rope_off(r: Resort, share: float) -> void:
+## Returns the ones that are.
+func _rope_off(r: Resort, share: float) -> Dictionary:
 	var some := open_runs.duplicate()
 	var keep := maxi(1, ceili(r.runs.size() * share))
 	some.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.steepest > b.steepest)
@@ -49,9 +64,10 @@ func _rope_off(r: Resort, share: float) -> void:
 			roped[run.id] = true
 		_open(r, roped)
 		if open_runs.size() >= mini(keep, most) * 0.6:
-			return
+			return roped
 		some = some.slice(0, some.size() / 2)
 	_open(r)
+	return {}
 
 ## Call after loading, when the same numbers can mean different runs.
 func forget() -> void:
@@ -142,7 +158,8 @@ func _touches(line: PackedVector2Array, zone: PackedVector2Array, reach: float, 
 				return true
 	return false
 
-func _open(r: Resort, roped := {}) -> void:
+## before_late leaves out the runs that patrol is still clearing.
+func _open(r: Resort, roped := {}, before_late := false) -> void:
 	open_lifts = []
 	open_runs = []
 	var ready_runs := {}
@@ -156,6 +173,10 @@ func _open(r: Resort, roped := {}) -> void:
 			problems[run.id] = "Roped off, not enough ski patrol"
 		elif run.depth < run.needs:
 			problems[run.id] = "Needs %s of snow, thinnest part has %s" % [Balance.feet(run.needs), Balance.feet(run.depth)]
+		elif r.avalanches and r.avalanches.holds(run):
+			problems[run.id] = r.avalanches.holds(run)
+		elif before_late and r.avalanches.is_late(run.id):
+			pass
 		else:
 			ready_runs[run.id] = run
 	var wind: float = r.weather.today().wind
@@ -164,6 +185,8 @@ func _open(r: Resort, roped := {}) -> void:
 			problems[l.id] = "Closed while %s is being built" % shut[l.id]
 		elif not l.enabled:
 			problems[l.id] = "You closed it"
+		elif r.avalanches and r.avalanches.holds(l):
+			problems[l.id] = r.avalanches.holds(l)
 		elif wind > Balance.LIFTS[l.kind].wind:
 			problems[l.id] = "Too windy today"
 		else:
@@ -269,3 +292,11 @@ func _leads_out(id: int, good: Dictionary, ready_lifts: Dictionary, seen: Dictio
 
 func is_open(id: int) -> bool:
 	return open_runs.any(func(r: Dictionary) -> bool: return r.id == id) or open_lifts.any(func(l: Dictionary) -> bool: return l.id == id)
+
+## The same at a moment of the day, because patrol opens some runs late.
+func is_open_at(id: int, part: float) -> bool:
+	return early.has(id) if is_early(part) else is_open(id)
+
+## Patrol is still at work.
+func is_early(part: float) -> bool:
+	return late and part < (resort.get_ref() as Resort).avalanches.opens_at()

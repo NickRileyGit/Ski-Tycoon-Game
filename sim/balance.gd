@@ -211,6 +211,45 @@ const GLOOM_BELOW := 50.0    ## average mood. Skiers notice when it is lower
 const GLOOM := 14.0          ## happiness points, at a mood of 0
 const GLOOM_CROWD := 0.35    ## fewer skiers, the same way
 
+# --- Avalanches. sim/avalanches.gd explains how they work ---
+## Only black runs slide. Danger is inches of loose snow, times more the steeper the run is.
+const SLIDE_STEEP := [0.4, 0.6]      ## slopes
+const SLIDE_EASE := [0.75, 1.15]     ## and what the snow on them is multiplied by
+const SETTLES := 0.55                ## of the loose snow is still loose a day later
+const WIND_FROM := [22.0, 40.0]      ## mph. Wind piles snow onto steep slopes
+const WIND_LOADS := 0.6              ## more snow, at the top of that
+const WARM_UP := {"from": 30.0, "to": 36.0, "depth": 24.0, "adds": 14.0}   ## a day this warm after one this cold loosens a deep base
+const RISKY := 22.0                  ## danger at which someone has to decide
+const WORST := 50.0
+const DANGERS := [[22.0, "High"], [30.0, "Very high"], [40.0, "Extreme"]]
+const NEW_STORM := 8.0               ## inches more loose snow that make it a new decision
+const SLIDE_CHANCE := [0.015, 0.25]   ## of an avalanche in a day on a run you open anyway
+const SLIDE_GENTLE := 0.5            ## times that in the first winter
+const PATROL_PER_RUN := 40.0         ## people to clear one more run each morning. The first few clear one
+const CLEAR_COST := 900              ## explosives for one run
+const CLEARED_BY := [0.36, 0.3, 0.24, 0.18]   ## of the day has passed, by how many blasters you have
+const BLASTERS_CLEAR := 2            ## more runs a morning for each step
+const FORECASTER_CLEARS := 1
+const GEAR := {
+	"forecaster": {"name": "Snow forecaster", "about": "Tells you the day before, and works out the exact chance of an avalanche. Patrol starts earlier and clears one more run.",
+		"steps": [{"cost": 180_000, "days": 10, "daily": 450}]},
+	"blasters": {"name": "Remote blasters", "about": "Towers on the steep runs that patrol fires from the office. Each step clears two more runs, and they open earlier.",
+		"steps": [{"cost": 250_000, "days": 20, "daily": 300}, {"cost": 600_000, "days": 25, "daily": 700}, {"cost": 1_400_000, "days": 30, "daily": 1500}]},
+}
+const POWDER_LOST := 0.45    ## of the skiers stay away when every steep run is closed
+const POWDER_ANGER := 12.0   ## happiness points, the same way
+const DIG_DAYS := [3.0, 8.0]
+const DIG_COST := 9_000      ## a day
+const LIFT_REACH := 45.0     ## px from the avalanche
+const LIFT_HIT := 0.4        ## chance that a lift this close is damaged
+const REPAIR_DAYS := [4.0, 10.0]
+const REPAIR_COST := 0.08    ## of what the lift cost
+const RESCUE_COST := 20_000  ## for each person hurt. Everyone always gets better
+const SLIDE_FAME := 2.0      ## reputation lost
+const HURT_FAME := 0.7       ## and for each person hurt
+const SCARE_DAYS := 12.0     ## until people stop thinking about it
+const SCARE_CROWD := 0.15    ## fewer skiers right after
+
 # --- Winter goals. sim/winter_goals.gd has the list ---
 const GOAL_COINS := 60_000.0 ## the least a goal is worth
 const GOAL_SHARE := 0.05     ## of last winter's profit, when that is more

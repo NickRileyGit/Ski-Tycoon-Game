@@ -3,7 +3,7 @@ extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
 const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "goals": "Winter goal", "games": "Event organizers"}
-const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
+const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "avalanches": "Avalanche control and repairs", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
 	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
@@ -28,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Crews", "Village", "Money", "Goals", "Years", "Events"]:
+	for t: String in ["Overview", "Skiers", "Crews", "Patrol", "Village", "Money", "Goals", "Years", "Events"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -52,6 +52,7 @@ func open(which := tab) -> void:
 		"Overview": _overview()
 		"Skiers": _skiers()
 		"Crews": CrewsPage.fill(self, _body)
+		"Patrol": PatrolPage.fill(self, _body)
 		"Goals": GoalsPage.fill(self, _body)
 		"Village": _village()
 		"Money": _money()
@@ -133,6 +134,7 @@ func advice(k: String) -> String:
 		"crowds": return "Cut another run to spread people out."
 		"food": return "Build another chalet."
 		"staff": return "Your crews are unhappy. Open Crews to see why."
+		"storm": return "A bigger patrol crew or remote blasters clear more runs."
 		"shop_prices": return "Click a shop in the village and lower its price."
 		"price": return "Lower the ticket price."
 		"menu": return "Click the chalet and lower its prices."
