@@ -14,6 +14,7 @@ var turning := false
 var _buttons: Array[Button] = []
 var _back: Button
 var _up: Button
+var _row := HBoxContainer.new()
 var _cloud := ColorRect.new()
 var _tops: Array[Vector2] = []
 var _tops_for := []          ## The view and land that _tops was worked out for.
@@ -35,7 +36,7 @@ func setup(g: Game) -> void:
 	_back.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
 	_back.visible = false
 	_up = game.hud.button("View from above", rise)
-	var row := HBoxContainer.new()
+	var row := _row
 	row.add_theme_constant_override("separation", 8)
 	row.add_child(_up)
 	row.add_child(_back)
@@ -47,7 +48,8 @@ func setup(g: Game) -> void:
 
 func _process(_dt: float) -> void:
 	var spots: Array[Vector2] = []
-	if not (Terrain.from_behind or Terrain.from_above or turning or game.is_drawing() or game.hud.office.visible or game.resort.plots.is_empty()):
+	_row.visible = not game.village.is_open
+	if not (game.village.is_open or Terrain.from_behind or Terrain.from_above or turning or game.is_drawing() or game.hud.office.visible or game.resort.plots.is_empty()):
 		spots = _spots()
 	while _buttons.size() < spots.size():
 		var b := game.hud.button("Show back runs", func() -> void: pass)

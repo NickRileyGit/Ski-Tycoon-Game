@@ -2,9 +2,9 @@ class_name Office
 extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
-const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees"}
+const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops"}
 const COSTS := {"lifts": "Lifts", "runs": "Run care", "services": "Patrol and guest services", "snowmaking": "Snowmaking", "chalet": "Chalet staff", "supplies": "Food and drink supplies",
-	"parking": "Parking upkeep", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "closed": "Closed days (land tax, office)"}
+	"parking": "Parking upkeep", "shops": "Village staff and supplies", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
 signal closed
@@ -28,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Money", "Years"]:
+	for t: String in ["Overview", "Skiers", "Village", "Money", "Years"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -49,6 +49,7 @@ func open(which := tab) -> void:
 	match tab:
 		"Overview": _overview()
 		"Skiers": _skiers()
+		"Village": _village()
 		"Money": _money()
 		"Years": _years()
 	for i in 2:
@@ -107,14 +108,18 @@ func headline() -> String:
 	for k: String in resort.today.losses:
 		if resort.today.losses[k] > resort.today.losses.get(worst, 2.0):
 			worst = k
-	return "Skiers are having a great day." if worst == "" else "Biggest complaint: %s. %s" % [SkiDay.LOSS_TEXT[worst].to_lower(), advice(worst)]
+	return "Skiers are having a great day." if worst == "" else "Biggest complaint: %s. %s" % [SkiDay.loss_text(worst).to_lower(), advice(worst)]
 
 func advice(k: String) -> String:
+	if Balance.SHOPS.has(k):
+		var name_: String = Balance.SHOPS[k].name.to_lower()
+		return "Upgrade your %s in the village, or build another." % name_ if resort.shops.any(func(s: Dictionary) -> bool: return s.kind == k) else "Build %s in the village." % (name_ if k in ["help", "pools"] else "a " + name_)
 	match k:
 		"lines": return "Try running lifts faster, or add another lift."
 		"snow": return "Click a run and raise its care."
 		"crowds": return "Cut another run to spread people out."
 		"food": return "Build another chalet."
+		"shop_prices": return "Click a shop in the village and lower its price."
 		"price": return "Lower the ticket price."
 		"menu": return "Click the chalet and lower its prices."
 		"parking": return "Click the parking lot and lower the fee."
@@ -151,7 +156,7 @@ func _skiers() -> void:
 	keys.sort_custom(func(a: String, b: String) -> bool: return t.losses[a] > t.losses[b])
 	for k: String in keys:
 		if t.losses[k] >= 0.5:
-			_cells(left, [SkiDay.LOSS_TEXT[k], "-%d" % roundi(t.losses[k])])
+			_cells(left, [SkiDay.loss_text(k), "-%d" % roundi(t.losses[k])])
 	var right := _grid(2, row)
 	_cells(right, ["Happy with the choice of runs", ""], Look.SOFT)
 	for l: String in t.fits:
@@ -162,6 +167,39 @@ func _skiers() -> void:
 	_cells(room, ["Parking (a firm limit)", Resort.coins(t.limits.parking), "   Lifts, before lines get long", Resort.coins(t.limits.lifts)])
 	_cells(room, ["Chalet seats", Resort.coins(t.limits.food), "   Runs, before they get crowded", Resort.coins(t.limits.runs)])
 	_body.add_child(_label(headline(), 21, Look.SOFT, true))
+
+## Every kind of shop: what it takes in, and whether there is enough of it.
+func _village() -> void:
+	var s := _season()
+	var now := _open_today()
+	var grid := _grid(6)
+	_cells(grid, ["", "Built", "Skiers looked after", "Customers today", "Sales today", "Profit this winter" if s == resort.season else "Profit last winter"], Look.SOFT)
+	var total := 0
+	for kind: String in Balance.SHOPS:
+		var mine := resort.shops.filter(func(x: Dictionary) -> bool: return x.kind == kind)
+		var made := 0
+		for x: Dictionary in mine:
+			var it: Dictionary = s.items.get(x.id, {})
+			made += it.get("sales", 0) - it.get("cost", 0)
+		total += made
+		var t: Dictionary = resort.today.shops[kind] if now else {}
+		var short: bool = now and t.served < 1.0
+		_cells(grid, [Balance.SHOPS[kind].name, str(mine.size()) if mine else "None", "%d%%" % floori(t.served * 100.0) if now else "%s a day" % Resort.coins(resort.shop_room(kind)),
+			Resort.coins(t.customers) if now else "-", _signed(t.sales) if now else "-", _signed(made)], Look.BAD if short and resort.village_expected() > 0.0 else Look.INK)
+	_cells(grid, ["Total", str(resort.shops.size()), "", "", _signed(resort.today.income.shops) if now else "-", _signed(total)], Look.GOOD if total >= 0 else Look.BAD)
+	_body.add_child(_label(village_mood(), 21, Look.SOFT, true))
+
+## How much shops matter right now, in plain words.
+func village_mood() -> String:
+	if resort.day < resort.village_from:
+		return "Skiers won't mind missing shops until the winter of year %d." % (resort.village_from / Balance.YEAR + 1)
+	var x := resort.village_expected()
+	if x < 0.15:
+		return "Your resort is small, so hardly anyone minds missing shops yet. They will as you grow."
+	var lost := 0.0
+	for kind: String in Balance.SHOPS:
+		lost += Balance.SHOPS[kind].misses * x * (1.0 - minf(1.0, resort.shop_room(kind) / maxf(1.0, resort.today.get("visitors", 0) if _open_today() else resort.market)))
+	return "Missing or crowded shops cost you about %d points of happiness, which holds back your reputation." % roundi(lost) if lost >= 0.5 else "Your village has everything skiers want."
 
 func _money() -> void:
 	var s := _season()

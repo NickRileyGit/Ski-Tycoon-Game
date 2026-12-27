@@ -87,6 +87,8 @@ func closed_by(project: Dictionary) -> Array[Dictionary]:
 	var item: Dictionary = project.item
 	if project.has("to"):
 		return [item]
+	if item.type == "shop":
+		return out     # The village is out of the way of everything.
 	var zone: PackedVector2Array = project.zone
 	var reach := Balance.ZONE + Balance.RUN_HALF_WIDTH
 	# Joining a run or a lift at the ends of a new run is fine; cutting across it is not.
