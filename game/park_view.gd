@@ -93,6 +93,8 @@ func enter(which: Dictionary) -> void:
 	await t.finished
 	_white.visible = false
 	_busy = false
+	if not game.resort.in_season() and park.features.any(func(f: Dictionary) -> bool: return Resort.has_melted(park, f.kind)):
+		game.hud.say("Your ramps have melted. They come back, already paid for, once the park has %s of snow." % Balance.feet(park.needs))
 
 func leave() -> void:
 	if _busy or not is_open:
@@ -364,8 +366,6 @@ func next_step() -> String:
 		return "Tap an empty spot to build here." if rows == 1 else "Tap the top spot. It needs %d in a line downhill." % rows
 	if game.resort.features_in(park).is_empty():
 		return "Your park is empty. Pick a feature below, then tap a spot."
-	if not game.resort.in_season() and park.features.any(func(f: Dictionary) -> bool: return Resort.has_melted(park, f.kind)):
-		return "Your ramps have melted. They come back, already paid for, once the park has %s of snow." % Balance.feet(park.needs)
 	return "" if game.resort.net.open_runs.has(park) or not game.resort.in_season() else "Closed today: %s" % game.resort.net.problems.get(park.id, "the resort is closed")
 
 # ---------------------------------------------------------------- cards
