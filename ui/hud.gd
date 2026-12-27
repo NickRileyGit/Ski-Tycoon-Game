@@ -9,7 +9,7 @@ signal card_closed
 signal village_pressed
 signal tool_hovered(tool: String)   ## empty when the pointer leaves
 
-const TOOLS := [["land", "Land"], ["run", "Run"], ["tow", "Rope tow"], ["double", "Chairlift"], ["chalet", "Chalet"], ["parking", "Parking"], ["snowmaker", "Snowmaker"]]
+const TOOLS := [["land", "Land"], ["run", "Run"], ["tow", "Rope tow"], ["double", "Chairlift"], ["chalet", "Chalet"], ["parking", "Parking"], ["snowmaker", "Snowmaker"], ["park", "Terrain park"]]
 
 var root := Control.new()
 var money := Button.new()
@@ -106,7 +106,8 @@ func _build_bottom() -> void:
 	row.add_theme_constant_override("h_separation", 8)
 	bar.add_child(row)
 	var shops := Balance.SHOPS.keys().map(func(k: String) -> Array: return [k, Balance.SHOPS[k].name])
-	for t: Array in TOOLS + shops:
+	var features := Balance.FEATURES.keys().map(func(k: String) -> Array: return [k, Balance.FEATURES[k].name])
+	for t: Array in TOOLS + shops + features:
 		var b := button(t[1], func() -> void: tool_picked.emit(t[0]))
 		b.toggle_mode = true
 		tools[t[0]] = b
@@ -134,7 +135,7 @@ func _build_bottom() -> void:
 ## Swaps the build buttons between the mountain's and the village's.
 func in_village(on: bool) -> void:
 	for t: String in tools:
-		tools[t].visible = Balance.SHOPS.has(t) == on
+		tools[t].visible = Balance.SHOPS.has(t) == on and not Balance.FEATURES.has(t)
 	ratings.visible = not on
 	ticket.visible = not on     # Makes room for the shops.
 	village.text = "Back to mountain" if on else "Village"
@@ -142,6 +143,14 @@ func in_village(on: bool) -> void:
 		village.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
 	else:
 		village.remove_theme_stylebox_override("normal")
+
+## The build buttons inside a terrain park. What it can't have yet is greyed out. No park brings the mountain's back.
+func in_park(park: Dictionary) -> void:
+	in_village(not park.is_empty())
+	for t: String in tools:
+		if park:
+			tools[t].visible = Balance.FEATURES.has(t)
+			tools[t].disabled = Balance.FEATURES.has(t) and park.level < Balance.FEATURES[t].level
 
 func _build_card() -> void:
 	card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)

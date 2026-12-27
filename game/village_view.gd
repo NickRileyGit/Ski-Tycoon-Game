@@ -88,7 +88,7 @@ func toggle() -> void:
 		enter(main_chalet())
 
 func enter(chalet: Dictionary) -> void:
-	if _busy or is_open or chalet.is_empty() or game.back.turning:
+	if _busy or is_open or chalet.is_empty() or game.back.turning or game.park.is_moving():
 		return
 	_busy = true
 	# Each of these draws the whole resort again, which would hold up the zoom.
@@ -185,7 +185,7 @@ func _process(dt: float) -> void:
 
 ## Floats a button over the chalet the pointer is at.
 func _place_button() -> void:
-	if is_open or _busy or game.tool != "" or game.hud.office.visible or game.back.turning or not game.resort:
+	if is_open or _busy or game.park.is_open or game.park.is_moving() or game.tool != "" or game.hud.office.visible or game.back.turning or not game.resort:
 		_button.visible = false
 		return
 	var pointer := get_viewport().get_mouse_position()

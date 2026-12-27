@@ -3,7 +3,7 @@ extends RefCounted
 ## Little pixel pictures, drawn in code from the approved mockup.
 
 const INK := Color("1b1f3a")
-const RATING := {"green": Color("2fa84f"), "blue": Color("2b6fdb"), "black": Color("1b1f3a")}
+const RATING := {"green": Color("2fa84f"), "blue": Color("2b6fdb"), "black": Color("1b1f3a"), "park": Color("ff8a1f")}
 const OUTFITS := [
 	["e8413a", "ffd23f", "2b6fdb", "1c479c", "30344f"], ["ffffff", "ff7a2f", "f2b71f", "bd7f12", "1f7a74"],
 	["2f3a66", "4fd3e8", "e2453d", "a22b30", "e9eef8"], ["22a08f", "ffd23f", "e86fa8", "ad4279", "3b3f66"],

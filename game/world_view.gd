@@ -68,7 +68,7 @@ func path_of(item: Dictionary) -> Dictionary:
 	var right := PackedVector2Array()
 	var pts: PackedVector2Array = item.path
 	for i in pts.size():
-		var side := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).orthogonal().normalized() * Balance.RUN_HALF_WIDTH
+		var side := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).orthogonal().normalized() * Resort.half_width(item)
 		pic.append(Terrain.to_picture(pts[i]))
 		left.append(Terrain.to_picture(pts[i] + side))
 		right.append(Terrain.to_picture(pts[i] - side))
@@ -90,7 +90,10 @@ func _draw_static() -> void:
 	for p in resort.projects:
 		if p.item.type == "run":
 			_draw_run(c, p.item, true)
-	if picked.has("item") and picked.item.type == "run":
+	if picked.has("item") and Resort.is_park(picked.item):
+		for side: String in ["left", "right"]:
+			_trace(c, path_of(picked.item), side, Color("ffd23f"), maxf(3.0, 3.0 / zoom))
+	elif picked.has("item") and picked.item.type == "run":
 		_trace(c, path_of(picked.item), "pic", Color("ffd23f"), maxf(3.0, 3.0 / zoom))
 	var things := []
 	for l in resort.all_of("lift"):
@@ -113,7 +116,7 @@ func _draw_static() -> void:
 	for t: Array in things:
 		_draw_thing(c, t[1], t[2], t[3])
 	for p in resort.projects:
-		if p.item.type != "shop":
+		if not p.item.type in ["shop", "feature"]:
 			_draw_sign(c, p)
 	if zoom < DETAIL_ZOOM:
 		_draw_far(c)
@@ -137,6 +140,75 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 		col = Color("d0402f")
 	for side: String in ["left", "right"]:
 		_trace(c, p, side, col, 1.0, 3 if building or shut else 0)
+	if Resort.is_park(run):
+		if show_ratings:
+			return
+		for f: Dictionary in resort.features_in(run) if not building else []:
+			if resort.find(f.id) and not Resort.has_melted(run, f.kind):
+				_draw_feature(c, run, f)
+
+## A spot in a park: along is 0 at the top and 1 at the bottom, across is -1 at one edge and 1 at the other.
+## Seen from the front, the first lane is on the left, the same as inside the park.
+static func in_park(park: Dictionary, along: float, across: float) -> Vector2:
+	var top: Vector2 = park.path[0]
+	var side: Vector2 = (park.path[-1] - top).orthogonal().normalized()
+	if side.x < 0.0:
+		side = -side
+	return top.lerp(park.path[-1], along) + side * across * Balance.PARK.half_width
+
+## A park feature small enough for the mountain. The full pictures are in ParkArt.
+func _draw_feature(c: Node2D, park: Dictionary, f: Dictionary) -> void:
+	var rows: int = Balance.FEATURES[f.kind].rows
+	var from: float = f.spot / Balance.PARK_LANES / float(Balance.PARK_ROWS)
+	var long := rows / float(Balance.PARK_ROWS)
+	var across: float = (f.spot % Balance.PARK_LANES - 1) * 0.62
+	var spot := func(along: float, out := 0.0) -> Vector2: return Terrain.to_picture(in_park(park, from + long * along, across + out)).round()
+	if Terrain.is_hidden(in_park(park, from + long * 0.5, across)):
+		return
+	var white := is_white(park.at)
+	var top := Color("ffffff" if white else "c9e08a")
+	var face := Color("7f9fd0" if white else "5d8c43")
+	var mid: Vector2 = spot.call(0.5)
+	match f.kind:
+		"box", "rail", "rainbow":
+			var col := Color({"box": "ff7a2f", "rail": "e8413a", "rainbow": "7a4fd0"}[f.kind])
+			c.draw_line(spot.call(0.25) + Vector2(1, 1), spot.call(0.8) + Vector2(1, 1), face, 2.0)
+			c.draw_line(spot.call(0.25) - Vector2(0, 2), spot.call(0.8) - Vector2(0, 2), Sprites.INK, 3.0 if f.kind == "box" else 2.0)
+			c.draw_line(spot.call(0.25) - Vector2(0, 2), spot.call(0.8) - Vector2(0, 2), col, 2.0 if f.kind == "box" else 1.0)
+		"stairs":
+			for k in 4:
+				c.draw_rect(Rect2(mid + Vector2(-4, -5 + k * 3), Vector2(8, 2)), Color("6d7391"))
+				c.draw_rect(Rect2(mid + Vector2(-4, -5 + k * 3), Vector2(8, 1)), Color("c3c8da"))
+			c.draw_line(mid + Vector2(0, -8), mid + Vector2(0, 7), Color("e8413a"), 1.0)
+		"kicker", "table", "jump":
+			var w: float = {"kicker": 5.0, "table": 7.0, "jump": 9.0}[f.kind]
+			var h: float = {"kicker": 2.0, "table": 3.0, "jump": 5.0}[f.kind]
+			var lip: Vector2 = spot.call(0.45)
+			c.draw_rect(Rect2(lip - Vector2(w / 2.0, h + 4.0).floor(), Vector2(w, h + 1.0)), top)
+			c.draw_rect(Rect2(lip - Vector2(w / 2.0, 3.0).floor(), Vector2(w, h)), face)
+			c.draw_rect(Rect2(lip - Vector2(w / 2.0, 4.0).floor(), Vector2(w, 1)), Color("2b6fdb"))
+			c.draw_rect(Rect2(spot.call(0.8) - Vector2(w / 2.0, 2.0).floor(), Vector2(w, 3)), top)
+			c.draw_rect(Rect2(spot.call(0.8) - Vector2(w / 2.0, -1.0).floor(), Vector2(w, 1)), face)
+		"halfpipe", "superpipe":
+			var w := 4.0 if f.kind == "halfpipe" else 5.0
+			var a: Vector2 = spot.call(0.08)
+			var b: Vector2 = spot.call(0.95)
+			c.draw_line(a, b, Color("d6e4f7" if white else "8bb655"), w * 2.0)
+			for s: float in [-1.0, 1.0]:
+				c.draw_line(a + Vector2(s * w, 0), b + Vector2(s * w, 0), face if s < 0.0 else Color("a9c3e8" if white else "7aa94c"), 2.0)
+				c.draw_line(a + Vector2(s * (w + 1.5), -1), b + Vector2(s * (w + 1.5), -1), top, 1.0)
+				c.draw_line(a + Vector2(s * (w + 2.5), -1), b + Vector2(s * (w + 2.5), -1), Color("2b6fdb"), 1.0)
+		"bigair":
+			var gate: Vector2 = spot.call(0.12)
+			var lip: Vector2 = spot.call(0.5)
+			c.draw_line(gate, lip, Sprites.INK, 7.0)
+			c.draw_line(gate, lip, top, 5.0)
+			c.draw_rect(Rect2(lip + Vector2(-4, 0), Vector2(8, 7)), Sprites.INK)
+			c.draw_rect(Rect2(lip + Vector2(-3, 0), Vector2(6, 6)), Color("c8322a"))
+			c.draw_rect(Rect2(gate + Vector2(-5, -9), Vector2(10, 10)), Sprites.INK)
+			c.draw_rect(Rect2(gate + Vector2(-4, -8), Vector2(8, 5)), Color("ffd23f"))
+			c.draw_line(spot.call(0.75), spot.call(0.97), top, 9.0)
+			c.draw_line(spot.call(0.97) - Vector2(5, 0), spot.call(0.97) + Vector2(5, 0), face, 1.0)
 
 ## The ground on a run, lit from the left like the mountain: snow, or mown grass in summer. The
 ## shapes are kept until a part of the run gains or loses enough snow to look different, because big resorts have hundreds of them.
@@ -440,6 +512,8 @@ func _draw_people(c: Node2D) -> void:
 		if p.hid[i]:
 			continue
 		var q: Vector2 = p.pic[i].lerp(p.pic[i + 1], s.i - i) + Vector2(sin(_sway(s)) * (3.8 if s.board else 2.6), 0)
+		if Resort.is_park(run):
+			q = _park_rider(run, s)
 		_person(c, s, q)
 	for l in resort.lifts:
 		var line: Array = crowd.lines.get(l.id, [])
@@ -461,6 +535,20 @@ func _draw_people(c: Node2D) -> void:
 			var q := Terrain.to_picture(w, CABLE) + side * (-5.0 if up else 5.0)
 			var t: Texture2D = ({"double": Sprites.chairs, "quad": Sprites.quads, "six": Sprites.sixes}[l.kind])[slot.riders.size() if up else 0]
 			c.draw_texture(t, (q - Vector2(t.get_width() / 2, 0)).round())
+
+## Riders in a park keep to one lane and leave the ground on its jumps.
+func _park_rider(park: Dictionary, s: Dictionary) -> Vector2:
+	var along: float = clampf(s.i / (park.path.size() - 1.0), 0.0, 1.0)
+	var lane := int(s.wob * 10.0) % Balance.PARK_LANES
+	var up := 0.0
+	var swing := sin(_sway(s)) * 0.1
+	for f: Dictionary in park.features:
+		var t: float = (along * Balance.PARK_ROWS - f.spot / Balance.PARK_LANES) / Balance.FEATURES[f.kind].rows
+		if f.spot % Balance.PARK_LANES == lane and t > 0.0 and t < 1.0:
+			var high: float = {"kicker": 5.0, "table": 8.0, "jump": 13.0, "bigair": 22.0}.get(f.kind, 0.0)
+			up = sin(clampf((t - 0.45) / 0.45, 0.0, 1.0) * PI) * high
+			swing = sin(t * TAU * 1.5) * 0.36 if f.kind in ["halfpipe", "superpipe"] else 0.0
+	return Terrain.to_picture(in_park(park, along, (lane - 1) * 0.62 + swing), up)
 
 ## Snow drifting out of the machines that ran last night.
 func _draw_snowmaking(c: Node2D) -> void:
@@ -539,7 +627,9 @@ func _draw_draft(c: Node2D) -> void:
 	var w := maxf(2.0, 2.0 / zoom)
 	if draft.has("item"):
 		var item: Dictionary = draft.item
-		if item.type == "run":
+		if Resort.is_park(item):
+			_draw_new_park(c, item, col, w)
+		elif item.type == "run":
 			_trace(c, draft.trace, "pic", Color.WHITE, 9.0)
 			for i in range(1, draft.trace.pic.size()):
 				var mark: String = draft.marks[i]
@@ -579,6 +669,24 @@ func _draw_draft(c: Node2D) -> void:
 		if lost:
 			_note(c, Terrain.to_picture(p), "Start, behind the ridge" if not Terrain.from_behind else "Start, on the other side")
 
+## Where a park would go, and whether each end meets a trail.
+func _draw_new_park(c: Node2D, item: Dictionary, col: Color, w: float) -> void:
+	var p := path_of(item)
+	for i in range(1, p.pic.size()):
+		c.draw_line((p.left[i - 1] + p.left[i]) / 2.0, (p.right[i - 1] + p.right[i]) / 2.0, Color(col, 0.3), p.pic[i].distance_to(p.pic[i - 1]) + 1.0)
+	for side: String in ["left", "right"]:
+		c.draw_polyline(p[side], Sprites.INK, w * 2.0)
+		c.draw_polyline(p[side], col, w)
+	for i: int in [0, p.pic.size() - 1]:
+		c.draw_line(p.left[i], p.right[i], Sprites.INK, w * 2.0)
+		c.draw_line(p.left[i], p.right[i], col, w)
+	for lane in [-1, 0, 1]:
+		for row in Balance.PARK_ROWS:
+			c.draw_circle(Terrain.to_picture(in_park(item, (row + 0.5) / Balance.PARK_ROWS, lane * 0.62)), 1.6, col)
+	if draft.has("joins"):
+		for end: Array in [["top", p.pic[0]], ["bottom", p.pic[-1]]]:
+			_dot(c, end[1], Look.GOLD if draft.joins[end[0]] else Color.WHITE, 1.0)
+
 # ---------------------------------------------------------------- tapping
 
 ## The run, lift, building or project nearest a spot in the picture.
@@ -607,7 +715,7 @@ func pick(at: Vector2) -> Dictionary:
 	for run in resort.all_of("run"):
 		var p := path_of(run)
 		for i in range(0, p.pic.size(), 2):
-			var d: float = p.pic[i].distance_to(at)
+			var d: float = p.pic[i].distance_to(at) - (8.0 if Resort.is_park(run) else 0.0)
 			if d < best and not p.hid[i]:
 				best = d
 				out = run

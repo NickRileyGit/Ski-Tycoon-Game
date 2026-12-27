@@ -3,7 +3,7 @@ extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
 const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "games": "Olympic organizers"}
-const COSTS := {"lifts": "Lifts", "runs": "Run care", "services": "Patrol and guest services", "snowmaking": "Snowmaking", "chalet": "Chalet staff", "supplies": "Food and drink supplies",
+const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain park crews", "services": "Patrol and guest services", "snowmaking": "Snowmaking", "chalet": "Chalet staff", "supplies": "Food and drink supplies",
 	"parking": "Parking upkeep", "shops": "Village staff and supplies", "hotels": "Hotel staff and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Olympic bid", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 

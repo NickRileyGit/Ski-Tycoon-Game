@@ -16,7 +16,8 @@ const PACK_STEP := 50.0              ## px of height between the entries of pack
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
 const SECOND := {"green": ["Way", "Meadow", "Stroll", "Trail", "Glide"], "blue": ["Cruiser", "Run", "Alley", "Bowl", "Glade"],
-	"black": ["Chute", "Drop", "Face", "Gulch", "Plunge"]}
+	"black": ["Chute", "Drop", "Face", "Gulch", "Plunge"],
+	"park": ["Park", "Yard", "Playground", "Garden", "Line"]}
 
 var terrain: Object
 var weather := Weather.new()
@@ -212,6 +213,8 @@ func plan_run(drawn: PackedVector2Array, quick := false) -> Dictionary:
 	for t in tiles:
 		if not why and _building_at(t):
 			why = "%s is in the way." % _building_at(t).name
+	if not why and _park_on(path, Balance.RUN_HALF_WIDTH):
+		why = "%s is in the way. Join it at its top or bottom." % _park_on(path, Balance.RUN_HALF_WIDTH).name
 	if why:
 		plan.ok = false
 		plan.why = why
@@ -227,9 +230,11 @@ static func _sections(path: PackedVector2Array, depth: float) -> PackedFloat32Ar
 	return out
 
 ## What a run's two ends connect to. Empty when that end is loose.
-func _run_joins(path: PackedVector2Array) -> Dictionary:
+func _run_joins(path: PackedVector2Array, own := {}) -> Dictionary:
 	var out := {"top": "", "bottom": ""}
 	for run: Dictionary in all_of("run"):
+		if run == own:
+			continue
 		if Network.near(run.path, path[0]) >= 0:
 			out.top = run.name
 		if Network.near(run.path, path[-1]) >= 0:
@@ -275,6 +280,8 @@ func plan_lift(kind: String, a: Vector2, b: Vector2, quick := false) -> Dictiona
 	for t in tiles:
 		if _building_at(t):
 			return _no("%s is in the way." % _building_at(t).name)
+	if _park_on(PackedVector2Array([a, b]), 0.0):
+		return _no("%s is in the way." % _park_on(PackedVector2Array([a, b]), 0.0).name)
 	var item := {"type": "lift", "kind": kind, "bottom": a, "top": b, "tiles": tiles, "length_ft": ft, "drop_ft": int(drop),
 		"enabled": true, "speed": "normal", "name": "%s %d" % [spec.name, 1 + _count_lifts(kind)]}
 	var lines := _clearing_lines(tiles)
@@ -323,7 +330,7 @@ func plan_snowmaker(at: Vector2, beside := {}) -> Dictionary:
 	var out := (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).orthogonal().normalized()
 	if out.dot(at - path[i]) < 0.0:
 		out = -out
-	at = path[i] + out * (Balance.RUN_HALF_WIDTH + 5.0)
+	at = path[i] + out * (half_width(run) + 5.0)
 	var t := Land.tile_of(at)
 	if not owns(at):
 		return _no("That has to go on your land.")
@@ -480,7 +487,7 @@ func snap_run_end(p: Vector2) -> Vector2:
 		return out
 	best = 14.0
 	for r in all_of("run"):
-		for q: Vector2 in r.path:
+		for q: Vector2 in ([r.path[0], r.path[-1]] if is_park(r) else r.path):
 			if q.distance_to(p) < best:
 				best = q.distance_to(p)
 				out = q
@@ -488,11 +495,192 @@ func snap_run_end(p: Vector2) -> Vector2:
 
 ## Finished things and things being built.
 func all_of(type: String) -> Array:
-	var out: Array = {"run": runs, "lift": lifts, "building": buildings, "snowmaker": snowmakers, "shop": shops}[type].duplicate()
+	var out: Array = {"run": runs, "lift": lifts, "building": buildings, "snowmaker": snowmakers, "shop": shops, "feature": _park_features()}[type].duplicate()
 	for p in projects:
 		if p.item.type == type and not p.has("to"):
 			out.append(p.item)
 	return out
+
+# ---------------------------------------------------------------- terrain parks
+# A park is one of the runs, with kind "park", a level, and a list of features. Snow, links and
+# lifts treat it like any other run. Its rating is "park", so it never counts as green, blue or black.
+
+static func is_park(run: Dictionary) -> bool:
+	return run.get("kind", "") == "park"
+
+static func half_width(run: Dictionary) -> float:
+	return Balance.PARK.half_width if is_park(run) else Balance.RUN_HALF_WIDTH
+
+## Every finished park.
+func parks() -> Array[Dictionary]:
+	return runs.filter(is_park)
+
+## How good a park's features are, 0 to 100. A mix counts for more than many of the same.
+static func park_rating(park: Dictionary) -> float:
+	var had := {}
+	var points := 0.0
+	for f: Dictionary in park.features:
+		points += Balance.FEATURES[f.kind].thrill * pow(0.5, had.get(f.kind, 0))
+		had[f.kind] = had.get(f.kind, 0) + 1
+	return minf(100.0, points / Balance.FULL_THRILL * 100.0)
+
+## All your parks that are open today, 0 to 100 together. The best one counts most.
+func parks_rating() -> float:
+	return _rate_parks(net.open_runs.filter(is_park))
+
+## The same for every park that has been open in the past year, so it holds through summer. For goals.
+func park_score() -> float:
+	return _rate_parks(known_runs().filter(is_park))
+
+func has_halfpipe() -> bool:
+	return _park_features().any(func(f: Dictionary) -> bool: return f.kind in ["halfpipe", "superpipe"])
+
+static func _rate_parks(some: Array) -> float:
+	var each := some.map(park_rating)
+	each.sort()
+	each.reverse()
+	var sum := 0.0
+	for i in mini(each.size(), Balance.PARK_SHARES.size()):
+		sum += each[i] * Balance.PARK_SHARES[i]
+	return minf(100.0, sum)
+
+func _park_features() -> Array:
+	var out := []
+	for p in parks():
+		out.append_array(p.features)
+	return out
+
+## A park from its top down the steepest way.
+func plan_park(top: Vector2, quick := false) -> Dictionary:
+	var spec: Dictionary = Balance.PARK
+	var way := Vector2.ZERO
+	var most := -INF
+	for k in 32:
+		var d := Vector2.from_angle(k * TAU / 32.0)
+		var drop: float = terrain.height_at(top) - terrain.height_at(top + d * spec.length) if (top + d * spec.length).y < Balance.TILE * Land.ROWS * Land.BANDS else -INF
+		if drop > most:
+			most = drop
+			way = d
+	var path := RunShape.even(PackedVector2Array([top, top + way * spec.length]), RunShape.STEP)
+	var shape := RunShape.read(terrain, path)
+	var tiles := _tiles_of_park(path)
+	var level: Dictionary = Balance.PARK_LEVELS[0]
+	var item := {"type": "run", "kind": "park", "level": 0, "features": [], "path": path, "tiles": tiles, "at": path[path.size() / 2], "rating": "park",
+		"steepest": shape.steepest, "rocky": shape.rocky, "needs": shape.needs + spec.extra_snow, "length_ft": int(spec.length * Balance.FT_PER_PX),
+		"drop_ft": int(shape.drop * Balance.SLOPE_SCALE * Balance.FT_PER_PX), "depth": 0.0, "mean": 0.0, "sections": _sections(path, 0.0), "surface": 0.6, "enabled": true, "care": "normal"}
+	item.name = _run_name("park")
+	var lines := _clearing_lines(tiles)
+	lines.append(["Shape the ground", tiles.size() * Balance.GRADE_COST])
+	lines.append([level.name, level.cost])
+	var plan := _plan(item, lines, level.days, path, quick)
+	plan.joins = _run_joins(path)
+	var slope: float = most * Balance.SLOPE_SCALE / spec.length
+	var why := ""
+	if slope < spec.least_slope:
+		why = "Too flat here. Riders need speed, so find a steeper slope."
+	elif slope > spec.most_slope or shape.steepest > spec.most_slope * 1.3:
+		why = "Too steep here for jumps and rails. Find a gentler slope."
+	elif shape.climb > 4.0:
+		why = "Too bumpy here. The ground has to go downhill all the way."
+	for t in tiles:
+		if not plots.has(Land.at_tile(t)):
+			why = "The whole park has to be on your land."
+	if not why:
+		why = _in_the_way_of_park(path, tiles)
+	if why:
+		plan.ok = false
+		plan.why = why
+	return plan
+
+static func _tiles_of_park(path: PackedVector2Array) -> Array[Vector2i]:
+	var side := (path[-1] - path[0]).orthogonal().normalized()
+	var seen := {}
+	for p in path:
+		for k in range(-2, 3):
+			seen[Land.tile_of(p + side * Balance.PARK.half_width * k / 2.0)] = true
+	var out: Array[Vector2i] = []
+	out.assign(seen.keys())
+	return out
+
+## Trails may touch a park's top and bottom, but nothing goes through the middle.
+func _in_the_way_of_park(path: PackedVector2Array, tiles: Array[Vector2i]) -> String:
+	for t in tiles:
+		if _building_at(t, true):
+			return "%s is in the way." % _building_at(t, true).name
+	for l: Dictionary in all_of("lift"):
+		if _crosses(PackedVector2Array([l.bottom, l.top]), path, 0.0):
+			return "%s is in the way." % l.name
+	for r: Dictionary in all_of("run"):
+		if _crosses(r.path, path, half_width(r)):
+			return "%s is in the way. Only the top and bottom of a park can touch a trail." % r.name
+	return ""
+
+## True if a line goes over a park, leaving out its two ends where trails join.
+static func _crosses(line: PackedVector2Array, park: PackedVector2Array, wide: float) -> bool:
+	var down := (park[-1] - park[0]).normalized()
+	for p in RunShape.even(line, RunShape.STEP):
+		var along := (p - park[0]).dot(down)
+		if along > Balance.JOIN and along < Balance.PARK.length - Balance.JOIN and absf((p - park[0]).dot(down.orthogonal())) < Balance.PARK.half_width + wide:
+			return true
+	return false
+
+func _park_on(line: PackedVector2Array, wide: float) -> Dictionary:
+	for p: Dictionary in all_of("run"):
+		if is_park(p) and _crosses(line, p.path, wide):
+			return p
+	return {}
+
+## Ramps, pipes and stairs are built out of snow, so they melt in summer. You still own them, and the crew
+## builds them again as soon as the park has the snow it needs to open. Boxes and rails stand all year.
+static func has_melted(park: Dictionary, kind: String) -> bool:
+	return Balance.FEATURES[kind].get("snow", false) and park.depth < park.needs
+
+## The places a feature takes up, counted across and then down. Empty when it would stick out of the bottom.
+static func feature_spots(kind: String, spot: int) -> Array:
+	var out := range(spot, spot + Balance.FEATURES[kind].rows * Balance.PARK_LANES, Balance.PARK_LANES)
+	return out if spot >= 0 and out[-1] < Balance.PARK_LANES * Balance.PARK_ROWS else []
+
+## A park's features, finished or not.
+func features_in(park: Dictionary) -> Array:
+	return all_of("feature").filter(func(f: Dictionary) -> bool: return f.park == park.id)
+
+## What stands on one of a park's places. Empty when it is free.
+func feature_on(park: Dictionary, spot: int) -> Dictionary:
+	for f: Dictionary in features_in(park):
+		if feature_spots(f.kind, f.spot).has(spot):
+			return f
+	return {}
+
+## Why a feature can't go somewhere, or "". leaving is one that is about to move out of the way.
+func can_place(park: Dictionary, kind: String, spot: int, leaving := {}) -> String:
+	var spec: Dictionary = Balance.FEATURES[kind]
+	if park.level < spec.level:
+		return "Upgrade to a %s first." % Balance.PARK_LEVELS[spec.level].name.to_lower()
+	var spots := feature_spots(kind, spot)
+	if spots.is_empty():
+		return "Too close to the bottom. A %s is %d places long." % [spec.name.to_lower(), spec.rows]
+	for s: int in spots:
+		var there := feature_on(park, s)
+		if there and there != leaving:
+			return "%s is in the way. This needs %d free place%s in a line downhill." % [there.name, spec.rows, "" if spec.rows == 1 else "s"]
+	return ""
+
+func plan_feature(park: Dictionary, kind: String, spot: int) -> Dictionary:
+	var why := can_place(park, kind, spot)
+	if why:
+		return _no(why)
+	var spec: Dictionary = Balance.FEATURES[kind]
+	var tiles: Array[Vector2i] = []
+	var item := {"type": "feature", "kind": kind, "park": park.id, "spot": spot, "tiles": tiles, "name": spec.name}
+	return _plan(item, [[spec.name, spec.cost]], spec.days, PackedVector2Array(), true)
+
+## Free, like moving shops.
+func move_feature(f: Dictionary, spot: int) -> String:
+	var why := can_place(find(f.park), f.kind, spot, f)
+	if not why:
+		f.spot = spot
+		changed.emit()
+	return why
 
 # ---------------------------------------------------------------- the village
 
@@ -590,6 +778,9 @@ func plan_upgrade(item: Dictionary) -> Dictionary:
 	elif item.type == "building" and item.level < Balance.BUILDING_UPGRADES[item.kind].size():
 		var spec := Balance.building(item, item.level + 1)
 		out = {"to": item.level + 1, "spec": spec, "cost": spec.cost, "days": spec.days, "ok": true, "why": ""}
+	elif is_park(item) and item.level + 1 < Balance.PARK_LEVELS.size():
+		var spec: Dictionary = Balance.PARK_LEVELS[item.level + 1]
+		out = {"to": item.level + 1, "spec": spec, "cost": spec.cost, "days": spec.days, "ok": true, "why": ""}
 	if out and out.ok and out.cost > cash:
 		out.ok = false
 		out.why = "You are %s coins short." % coins(out.cost - cash)
@@ -604,7 +795,7 @@ func upgrade(item: Dictionary) -> String:
 		return up.why
 	cash -= up.cost
 	season.building += up.cost
-	var zone := PackedVector2Array([] if item.type == "shop" else [item.at] if item.type == "building" else [item.bottom, item.top])
+	var zone := PackedVector2Array([] if item.type == "shop" else [item.at] if item.has("at") else [item.bottom, item.top])
 	projects.append({"id": next_id, "item": item, "to": up.to, "cost": up.cost, "days": up.days, "days_left": up.days, "zone": zone, "started": false})
 	next_id += 1
 	refresh()
@@ -620,6 +811,11 @@ func _finish_upgrade(p: Dictionary) -> void:
 		while lifts.any(func(l: Dictionary) -> bool: return l.name == "%s %d" % [Balance.LIFTS[p.to].name, n]):
 			n += 1
 		item.name = "%s %d" % [Balance.LIFTS[p.to].name, n]
+	elif is_park(item):
+		item.level = p.to
+		item.paid += p.cost
+		news.emit("%s is now a %s." % [was, Balance.PARK_LEVELS[p.to].name.to_lower()])
+		return
 	else:
 		item.level = p.to
 		item.name = Balance.shop(item).name if item.type == "shop" else Balance.building(item).name
@@ -642,12 +838,14 @@ func cancel(project: Dictionary) -> void:
 	refresh()
 
 func salvage(item: Dictionary) -> int:
-	return 0 if item.type == "run" else int(item.paid * Balance.SALVAGE)
+	return 0 if item.type == "run" and not is_park(item) else int(item.paid * Balance.SALVAGE)
 
 func remove(item: Dictionary) -> void:
 	cash += salvage(item)
 	season.building -= salvage(item)
-	projects = projects.filter(func(p: Dictionary) -> bool: return p.item != item)
+	projects = projects.filter(func(p: Dictionary) -> bool: return p.item != item and (item.type != "run" or p.item.get("park", -1) != item.id))
+	if item.type == "feature":
+		find(item.park).features.erase(item)
 	runs.erase(item)
 	lifts.erase(item)
 	buildings.erase(item)
@@ -676,14 +874,14 @@ func set_ticket(price: int) -> void:
 func find(id: int) -> Dictionary:
 	if _by_id.has(id):
 		return _by_id[id]
-	for i: Dictionary in runs + lifts + buildings + snowmakers + shops:
+	for i: Dictionary in runs + lifts + buildings + snowmakers + shops + _park_features():
 		if i.id == id:
 			return i
 	return {}
 
 func refresh() -> void:
 	_by_id = {}
-	for i: Dictionary in runs + lifts + buildings + snowmakers + shops:
+	for i: Dictionary in runs + lifts + buildings + snowmakers + shops + _park_features():
 		_by_id[i.id] = i
 	net.rebuild()
 	if in_season():
@@ -1056,6 +1254,7 @@ func _complete(p: Dictionary) -> void:
 		"building": buildings.append(p.item)
 		"snowmaker": snowmakers.append(p.item)
 		"shop": shops.append(p.item)
+		"feature": find(p.item.park).features.append(p.item)
 	news.emit("%s is finished." % p.item.name)
 
 # ---------------------------------------------------------------- tokens
@@ -1091,7 +1290,7 @@ func _end_season() -> void:
 	last_season = season.duplicate(true)
 	last_season.year = year()
 	last_season.winter = weather.winter
-	last_season.runs = runs.size()
+	last_season.runs = runs.size() - parks().size()
 	last_season.lifts = lifts.size()
 	last_season.reputation = buzz
 	last_season.happy = season.happy_sum / maxi(1, season.visitors)
@@ -1168,7 +1367,7 @@ func restore(d: Dictionary) -> bool:
 	for r: Dictionary in all_of("run"):
 		var shape := RunShape.read(terrain, r.path)
 		r.rocky = shape.rocky
-		r.needs = shape.needs
+		r.needs = shape.needs + (Balance.PARK.extra_snow if is_park(r) else 0.0)
 	_by_id = {}
 	_cover = {}
 	_heights = {}
