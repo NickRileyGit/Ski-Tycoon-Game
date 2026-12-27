@@ -12,6 +12,8 @@ signal news(text: String)
 
 const SAVE_VERSION := 10
 const HISTORY_DAYS := 400
+const MONTHS := [["Jun", 30], ["Jul", 31], ["Aug", 31], ["Sep", 30], ["Oct", 31], ["Nov", 30], ["Dec", 31],
+	["Jan", 31], ["Feb", 28], ["Mar", 31], ["Apr", 30], ["May", 31]]
 const PACK_STEP := 50.0              ## px of height between the entries of pack
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
@@ -93,14 +95,44 @@ func end_season() -> void:
 func weekday() -> int:
 	return day % 7   ## 0 is Monday
 
+## The day numbers are the same everywhere, so every rule counts from the start of summer. Only the dates differ:
+## summer starts on Jun 1 in the north and on Dec 1 in the south.
 func date_text(d := day) -> String:
-	var t := d % Balance.YEAR
-	for m: Array in [["Jun", 30], ["Jul", 31], ["Aug", 31], ["Sep", 30], ["Oct", 31], ["Nov", 30], ["Dec", 31],
-			["Jan", 31], ["Feb", 28], ["Mar", 31], ["Apr", 30], ["May", 31]]:
+	return date_in(d % Balance.YEAR, Countries.is_southern(country))
+
+static func date_in(t: int, southern: bool) -> String:
+	for m: Array in _months(southern):
 		if t < m[1]:
 			return "%s %d" % [m[0], t + 1]
 		t -= m[1]
 	return ""
+
+static func _months(southern: bool) -> Array:
+	return MONTHS.slice(6) + MONTHS.slice(0, 6) if southern else MONTHS
+
+## Moves in to a country. Dates already written down in the reports change to its calendar.
+func settle(where: String) -> void:
+	var was := Countries.is_southern(country)
+	country = where
+	if Countries.is_southern(country) != was:
+		_rewrite_dates(was)
+	refresh()
+
+func _rewrite_dates(was_southern: bool) -> void:
+	var new_text := {}
+	for t in Balance.YEAR:
+		new_text[date_in(t, was_southern)] = date_in(t, not was_southern)
+	var reports: Array[Dictionary] = [season, last_season]
+	reports.append_array(seasons)
+	var done: Array[Dictionary] = []
+	for s in reports:
+		# Last season can be the same report as the newest of the past ones, and must change only once.
+		if done.any(func(x: Dictionary) -> bool: return is_same(x, s)):
+			continue
+		done.append(s)
+		for k: String in ["first_day", "final_day", "best_date"]:
+			if s.get(k, "") != "":
+				s[k] = new_text[s[k]]
 
 func days_to_opening() -> int:
 	return posmod(Balance.SEASON_START - day_of_year(), Balance.YEAR)
@@ -1091,7 +1123,7 @@ func _overnight_snow() -> void:
 	for m in snowmakers:
 		m.made = 0.0
 		m.cost = 0
-		m.why = "Waiting for October"
+		m.why = "Waiting for " + ("April" if Countries.is_southern(country) else "October")
 	var sun := sun_strength(day_of_year())
 	_settle_pack(pack, w, sun)
 	if day_of_year() < Balance.SNOW_START or day_of_year() > Balance.SEASON_END and not winter_on:
@@ -1309,7 +1341,7 @@ func _end_season() -> void:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country}
+	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country, "southern_dates": Countries.is_southern(country)}
 	for k: String in events:
 		d.events[k] = events[k].save()
 	for k: String in _saved():
@@ -1369,6 +1401,9 @@ func restore(d: Dictionary) -> bool:
 			get(k).assign(d[k])
 		else:
 			set(k, d[k])
+	# For one release, southern countries still had northern dates.
+	if Countries.is_southern(country) and not d.get("southern_dates", false):
+		_rewrite_dates(false)
 	# Kinds of shop that came after this save was made.
 	shop_prices.merge(_fair_prices())
 	net.forget()

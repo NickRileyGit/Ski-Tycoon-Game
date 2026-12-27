@@ -115,7 +115,7 @@ func start(saved := {}) -> void:
 	_changed()
 
 func _settle(country: String) -> void:
-	resort.country = country
+	resort.settle(country)
 	hud.say("Welcome to %s!" % Countries.in_sentence(country))
 	_changed()
 
