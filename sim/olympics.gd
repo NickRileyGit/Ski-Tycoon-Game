@@ -35,7 +35,7 @@ const WORDS := {
 		"doubt": "They wonder where everyone would sleep.", "praise": "They slept very well."},
 	"parks": {"cares": "\"Young people have stopped watching. Show us something that flies.\"",
 		"relaxed": "\"All that spinning makes some of us dizzy.\"",
-		"doubt": "They saw nothing that would make a teenager look up.", "praise": "They tried to clap and hold their breath at once."},
+		"doubt": "They saw nothing to make a teenager look up.", "praise": "They tried to clap and hold their breath at once."},
 	"snow": {"cares": "\"We once had to bring the snow in by truck. We'd rather not talk about it.\"",
 		"relaxed": "\"The sky will provide. It usually does.\"",
 		"doubt": "They keep asking what happens in a dry winter.", "praise": "They stopped worrying about the weather."},
