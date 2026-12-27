@@ -45,6 +45,7 @@ var broke_days := 0
 var winter_on := false               ## the ski season is under way
 var idle_days := 0                   ## closed days in a row
 var over := false
+var country := ""                    ## a name from Countries, or empty until the player has picked
 var notice := ""                     ## something to tell the player after loading an older save
 var today := {}                      ## how the current ski day is going to go
 var season := {}
@@ -1307,7 +1308,7 @@ func _end_season() -> void:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	var d := {"version": SAVE_VERSION, "weather": weather.save(), "olympics": olympics.save()}
+	var d := {"version": SAVE_VERSION, "weather": weather.save(), "olympics": olympics.save(), "country": country}
 	for k: String in _saved():
 		var v: Variant = get(k)
 		d[k] = v.duplicate(true) if v is Dictionary or v is Array else v
@@ -1356,6 +1357,8 @@ func restore(d: Dictionary) -> bool:
 	weather.restore(d.weather)
 	if d.has("olympics"):
 		olympics.restore(d.olympics)
+	# Saves from before you could pick a country have none, and the game asks.
+	country = d.get("country", "")
 	for k: String in _saved():
 		if get(k) is Array:
 			get(k).assign(d[k])

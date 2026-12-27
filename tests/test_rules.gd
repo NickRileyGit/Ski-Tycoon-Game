@@ -41,6 +41,7 @@ func _init() -> void:
 		"seasons": test_seasons.bind(land),
 		"parks": test_parks.bind(land),
 		"olympics": test_olympics.bind(land),
+		"country": test_country.bind(land),
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -1107,6 +1108,25 @@ func test_olympics(land: Object) -> void:
 	check(not again.notice.contains(Olympics.NAME) and again.olympics.seed_value == s.olympics.seed_value, "but only once")
 	Autopilot.run_days(s, Balance.YEAR * 4)
 	check(s.olympics.results.size() == 1 and not s.olympics.results[0].bid, "and votes go on without the player")
+
+func test_country(land: Object) -> void:
+	var r := opened(land)
+	check(r.country == "", "a new resort has no country until one is picked")
+	r.country = "Canada"
+	var kept := Resort.new(land, 2)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.country == "Canada", "the country is saved")
+	for v: int in [1, 10]:
+		var old: Dictionary = FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()
+		var s := Resort.new(land, 1)
+		check(s.restore(old) and s.country == "" and s.cash == old.cash and s.day == old.day, "a version %d save loads unharmed and is asked for its country" % v)
+	var seen := {}
+	for c: String in Countries.NAMES:
+		check(not seen.has(c), "%s is listed once" % c)
+		seen[c] = true
+	for c: String in Countries.SOUTHERN + Olympics.RIVALS.map(func(x: Dictionary) -> String: return x.country):
+		check(seen.has(c), "%s is on the list" % c)
+	check(not seen.has("Guatemala"), "countries without skiing are not")
+	check(Countries.in_sentence("United States") == "the United States" and Countries.in_sentence("Canada") == "Canada", "names read well in a sentence")
 
 func test_hotels(land: Object) -> void:
 	var r := opened(land)

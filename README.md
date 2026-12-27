@@ -14,10 +14,11 @@ After pulling an update with Godot open, choose **Project > Reload Current Proje
 
 ## Playing
 
-1. Tap a plot by the valley road and buy it. Rocky land is cheaper, but boulders cost money to clear. Land costs more higher up, and all land costs more as your resort grows and earns.
-2. Build a rope tow, a run back down to its bottom, a chalet and parking. The hint at the top says what's next.
-3. Skip to opening day, set the ticket price, and watch the season. Space pauses.
-4. In spring you get a report. Spend the profit on a chairlift, more runs or the land next door.
+1. Pick the country your resort is in. The list is in `sim/countries.gd`.
+2. Tap a plot by the valley road and buy it. Rocky land is cheaper, but boulders cost money to clear. Land costs more higher up, and all land costs more as your resort grows and earns.
+3. Build a rope tow, a run back down to its bottom, a chalet and parking. The hint at the top says what's next.
+4. Skip to opening day, set the ticket price, and watch the season. Space pauses.
+5. In spring you get a report. Spend the profit on a chairlift, more runs or the land next door.
 
 Point at a build button to see its price and limits. Drag from bottom to top for a lift. Draw runs freehand: the line turns green, blue or black as you go, and red where skiers would have to climb. To carry on a drawn run, press on its loose end.
 
