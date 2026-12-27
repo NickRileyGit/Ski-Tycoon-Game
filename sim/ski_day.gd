@@ -14,7 +14,7 @@ static func loss_text(k: String) -> String:
 
 static func play(r: Resort) -> Dictionary:
 	var out := {"open": false, "why": "", "visitors": 0, "income": no_income(), "costs": standing_costs(r), "items": {}, "happy": 0.0,
-		"losses": {}, "fits": {}, "turned_away": 0, "shops": {}, "waits": {}, "lift_share": {}, "run_load": {}, "cycle": {}, "fair": 0}
+		"losses": {}, "fits": {}, "turned_away": 0, "shops": {}, "rooms_filled": 0, "guests": 0, "waits": {}, "lift_share": {}, "run_load": {}, "cycle": {}, "fair": 0}
 	if not r.buildings.any(func(b: Dictionary) -> bool: return b.kind == "chalet"):
 		out.why = "You need a chalet to open"
 	elif not r.has_chalet():
@@ -63,6 +63,11 @@ static func play(r: Resort) -> Dictionary:
 		room += spec.get("skiers", 0)
 		seats += spec.get("seats", 0)
 		charm = maxf(charm, spec.get("charm", 0.0))
+	# Hotel guests don't need parking, and some only come because they can stay.
+	out.rooms_filled = mini(r.open_rooms(), int(visitors * buyers("hotel", r.shop_prices.hotel)))
+	out.guests = out.rooms_filled * Balance.PER_ROOM
+	visitors += out.guests * Balance.FROM_AFAR
+	room += out.guests
 	out.turned_away = maxi(0, int(visitors) - room)
 	out.visitors = mini(int(visitors), room)
 
@@ -170,7 +175,7 @@ static func fame_pull(fame: float) -> float:
 	return 0.5 + 0.7 * sqrt(fame / Balance.UNKNOWN)
 
 static func no_income() -> Dictionary:
-	return {"tickets": 0, "food": 0, "drink": 0, "parking": 0, "shops": 0}
+	return {"tickets": 0, "food": 0, "drink": 0, "parking": 0, "shops": 0, "hotels": 0}
 
 ## Owed every day of the year, open or not.
 static func standing_costs(r: Resort) -> Dictionary:
@@ -180,7 +185,7 @@ static func standing_costs(r: Resort) -> Dictionary:
 
 static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 	var c := standing_costs(r)
-	c.merge({"lifts": 0, "runs": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0})
+	c.merge({"lifts": 0, "runs": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0, "hotels": 0})
 	for l in r.net.open_lifts:
 		var cost := lift_cost(l)
 		c.lifts += cost
@@ -194,7 +199,7 @@ static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 		out.items[b.id] = {"cost": cost}
 	for s in r.open_shops():
 		var cost: int = Balance.shop(s).daily
-		c.shops += cost
+		c["hotels" if s.kind == "hotel" else "shops"] += cost
 		out.items[s.id] = {"cost": cost}
 	return c
 
@@ -232,11 +237,16 @@ static func _sell_in_village(r: Resort, out: Dictionary) -> float:
 	var charm := 0.0
 	var over := 0.0
 	var kinds := 0
+	var beds := r.open_rooms()
 	for kind: String in Balance.SHOPS:
 		var spec: Dictionary = Balance.SHOPS[kind]
 		var price: int = r.shop_prices[kind]
 		var room := r.shop_room(kind)
 		var served := minf(1.0, room / maxf(1.0, out.visitors))
+		var into := "shops"
+		if kind == "hotel":
+			into = "hotels"
+			served = minf(1.0, beds / maxf(1.0, out.visitors * buyers(kind, price)))
 		out.losses[kind] = spec.misses * (1.0 - served) * expected
 		out.shops[kind] = {"served": served, "customers": 0, "sales": 0, "cost": 0}
 		if room == 0:
@@ -250,10 +260,12 @@ static func _sell_in_village(r: Resort, out: Dictionary) -> float:
 				continue
 			var it: Dictionary = out.items[s.id]
 			it.customers = int(out.visitors * served * Balance.shop(s).enough / room * buyers(kind, price))
+			if kind == "hotel":
+				it.customers = int(out.rooms_filled * Balance.shop(s).rooms / beds)
 			it.sales = it.customers * price
 			it.cost += it.customers * int(spec.supplies)
-			out.income.shops += it.sales
-			out.costs.shops += it.customers * int(spec.supplies)
+			out.income[into] += it.sales
+			out.costs[into] += it.customers * int(spec.supplies)
 			for k: String in ["customers", "sales", "cost"]:
 				all[k] += it[k]
 	out.losses.shop_prices = clampf(over / maxi(1, kinds) * 10.0, 0.0, 10.0)

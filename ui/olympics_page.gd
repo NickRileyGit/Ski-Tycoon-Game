@@ -39,16 +39,19 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 		var s := o.standing()
 		side.add_child(_text(office, "What they say about you", Look.INK, 23))
 		side.add_child(_text(office, s.word, Look.GOOD if s.gap >= 1.5 else Look.INK if s.gap >= -10.0 else Look.BAD))
-		side.add_child(_text(office, Olympics.WORDS[s.praise].praise))
-		if s.doubt:
-			side.add_child(_text(office, Olympics.WORDS[s.doubt].doubt))
+		for part: String in ["praise", "doubt"]:
+			if s[part]:
+				side.add_child(_text(office, Olympics.WORDS[s[part]][part]))
+		side.add_child(_text(office, "Your toughest rival, %s: %s" % [s.leader.name, s.leader.about]))
 	else:
 		side.add_child(_text(office, "How it works", Look.INK, 23))
 		side.add_child(_text(office, "Meet everything on the list to apply. Then you see your rivals, and can keep building until the vote. The minimum gets you in, but it won't win: the committee compares everything, and one weak spot drags down the whole bid."))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	into.add_child(row)
-	if not in_race:
+	if o.is_host():
+		row.add_child(office._label(o.can_apply(), 21, Look.SOFT))
+	elif not in_race:
 		var why := o.can_apply()
 		var b := office._button("Apply for %s coins" % Resort.coins(Balance.BID_COST), func() -> void:
 			o.apply()
@@ -110,14 +113,16 @@ static func _vote(office: Office, into: Container, o: Olympics, r: Dictionary) -
 		grid.add_child(office._label("%d vote%s" % [b.votes, "" if b.votes == 1 else "s"], 21, color))
 	if r.bid:
 		into.add_child(office._label("What they said about you", 23))
-		into.add_child(office._label("%s%s" % [Olympics.WORDS[r.praise].praise, " " + Olympics.WORDS[r.doubt].doubt if r.doubt else ""], 21, Look.SOFT, true))
+		into.add_child(office._label(" ".join(["praise", "doubt"].filter(func(p: String) -> bool: return r[p] != "").map(func(p: String) -> String: return Olympics.WORDS[r[p]][p])), 21, Look.SOFT, true))
 	if r.won:
 		into.add_child(office._label("Expect half as many skiers again during the Games, %s coins a day from the organizers, and a bigger crowd for good afterwards." % Resort.coins(Balance.GAMES_PAY), 21, Look.SOFT, true))
 	else:
 		into.add_child(office._label("The committee votes again in year %d. It will want different things, and there will be other rivals." % o.vote_year(r.vote + 1), 21, Look.SOFT, true))
-	into.add_child(office._button("Look ahead to the next vote", func() -> void:
+	var ahead := office._button("Look ahead to the next vote", func() -> void:
 		show_vote = false
-		office.open()))
+		office.open())
+	ahead.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	into.add_child(ahead)
 
 static func amount(k: String, v: int) -> String:
 	return Resort.coins(v) + Balance.OLYMPICS[k].get("unit", "")

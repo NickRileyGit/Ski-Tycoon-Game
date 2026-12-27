@@ -2,9 +2,9 @@ class_name Office
 extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
-const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "games": "Olympic organizers"}
+const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "games": "Olympic organizers"}
 const COSTS := {"lifts": "Lifts", "runs": "Run care", "services": "Patrol and guest services", "snowmaking": "Snowmaking", "chalet": "Chalet staff", "supplies": "Food and drink supplies",
-	"parking": "Parking upkeep", "shops": "Village staff and supplies", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Olympic bid", "closed": "Closed days (land tax, office)"}
+	"parking": "Parking upkeep", "shops": "Village staff and supplies", "hotels": "Hotel staff and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Olympic bid", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
 signal closed
@@ -186,9 +186,13 @@ func _village() -> void:
 		total += made
 		var t: Dictionary = resort.today.shops[kind] if now else {}
 		var short: bool = now and t.served < 1.0
-		_cells(grid, [Balance.SHOPS[kind].name, str(mine.size()) if mine else "None", "%d%%" % floori(t.served * 100.0) if now else "%s a day" % Resort.coins(resort.shop_room(kind)),
+		var room := "%d%%" % floori(t.served * 100.0) if now else "%s a day" % Resort.coins(resort.shop_room(kind))
+		if kind == "hotel":
+			room = "%s of %s rooms full" % [Resort.coins(t.customers), Resort.coins(resort.open_rooms())] if now else "%s rooms" % Resort.coins(resort.hotel_rooms())
+			short = false     # Nobody minds, so an empty or full hotel is no complaint.
+		_cells(grid, [Balance.SHOPS[kind].name, str(mine.size()) if mine else "None", room,
 			Resort.coins(t.customers) if now else "-", _signed(t.sales) if now else "-", _signed(made)], Look.BAD if short and resort.village_expected() > 0.0 else Look.INK)
-	_cells(grid, ["Total", str(resort.shops.size()), "", "", _signed(resort.today.income.shops) if now else "-", _signed(total)], Look.GOOD if total >= 0 else Look.BAD)
+	_cells(grid, ["Total", str(resort.shops.size()), "", "", _signed(resort.today.income.shops + resort.today.income.hotels) if now else "-", _signed(total)], Look.GOOD if total >= 0 else Look.BAD)
 	_body.add_child(_label(village_mood(), 21, Look.SOFT, true))
 
 ## How much shops matter right now, in plain words.

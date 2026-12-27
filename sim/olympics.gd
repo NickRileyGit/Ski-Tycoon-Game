@@ -267,7 +267,7 @@ func rivals(n := next_vote()) -> Array:
 		out.append({"name": who.name, "country": who.country, "about": who.about, "has": has})
 	return _shuffled(out, d)
 
-## How the bid looks today: {gap, leader, doubt, praise, word}. gap is points ahead of the best rival.
+## How the bid looks today: {gap, leader, doubt, praise, word}. gap is points ahead of the best rival, leader.
 func standing() -> Dictionary:
 	var m := mood()
 	var mine := measure()
@@ -290,16 +290,24 @@ func standing() -> Dictionary:
 		word = "You are in the running, but they prefer %s." % leader.name
 	elif gap >= -20.0:
 		word = "You are an outsider. %s is well ahead." % leader.name
-	return {"gap": gap, "leader": leader.name, "word": word}.merged(_opinion(mine, m.weights))
+	return {"gap": gap, "leader": leader, "word": word}.merged(_opinion(mine, m.weights))
 
-## The most and least impressive things about a bid.
+## The best thing about a bid, and what costs it the most. Either is empty when nothing stands out.
 static func _opinion(mine: Dictionary, weights: Dictionary) -> Dictionary:
-	var keys: Array = weights.keys()
-	var gain := func(k: String) -> float: return worth(k, mine[k]) * weights[k]
-	var loss := func(k: String) -> float: return (1.0 - worth(k, mine[k])) * weights[k]
-	var top: String = keys.reduce(func(a: String, b: String) -> String: return b if gain.call(b) > gain.call(a) else a)
-	var low: String = keys.reduce(func(a: String, b: String) -> String: return b if loss.call(b) > loss.call(a) else a)
-	return {"praise": top, "doubt": low if loss.call(low) > 0.05 else ""}
+	var out := {"praise": "", "doubt": ""}
+	var best := 0.7
+	var lost := 0.0
+	for k: String in weights:
+		var x := worth(k, mine[k])
+		if x > best:
+			best = x
+			out.praise = k
+		if x < 0.8 and (1.0 - x) * weights[k] > lost:
+			lost = (1.0 - x) * weights[k]
+			out.doubt = k
+	if out.praise == out.doubt:
+		out.praise = ""
+	return out
 
 ## Called once a day.
 func new_day() -> void:
@@ -346,10 +354,10 @@ func _vote(n: int) -> void:
 static func _count_votes(bids: Array) -> void:
 	var all := 0.0
 	for b: Dictionary in bids:
-		all += exp((b.score - bids[0].score) / 5.0)
+		all += exp((b.score - bids[0].score) / 9.0)
 	var left := Balance.COMMITTEE
 	for i in range(bids.size() - 1, 0, -1):
-		bids[i].votes = int(Balance.COMMITTEE * exp((bids[i].score - bids[0].score) / 5.0) / all)
+		bids[i].votes = int(Balance.COMMITTEE * exp((bids[i].score - bids[0].score) / 9.0) / all)
 		left -= bids[i].votes
 	bids[0].votes = left
 	if bids[0].votes == bids[1].votes:

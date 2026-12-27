@@ -110,10 +110,16 @@ const SHOPS := {
 		"misses": 1.0, "text": "Nowhere to buy gifts", "about": "Hats, mugs and postcards. Nobody goes home angry without one."},
 	"pools": {"name": "Hot pools", "cost": 240_000, "days": 30, "daily": 1350, "sells": "Swim", "fair": 28, "buyers": 0.14, "supplies": 5,
 		"misses": 2.0, "text": "Nowhere to relax", "about": "Steaming pools for sore legs. Expensive to build."},
+	"hotel": {"name": "Hotel", "cost": 600_000, "days": 45, "daily": 2800, "sells": "Room", "fair": 95, "buyers": 0.15, "supplies": 20,
+		"misses": 0.0, "text": "Nowhere to stay", "about": "Guests need no parking, and some only come because they can stay."},
 }
 ## Each level up, for every kind. enough: the skiers a day one can look after. cost and daily multiply the numbers above.
 const SHOP_LEVELS := [{"enough": 600, "cost": 1.0, "daily": 1.0}, {"enough": 2500, "cost": 3.2, "daily": 3.8}, {"enough": 10_000, "cost": 10.0, "daily": 14.0}]
-const SHOP_NAMES := {"rental": ["Rental shop", "Rental center", "Rental hall"], "help": ["Guest services", "Welcome center", "Visitor hall"],
+## A hotel is counted in rooms instead. buyers is the rooms each skier would book: about a third stay, two to a room.
+const HOTEL_ROOMS := [80, 250, 800]
+const PER_ROOM := 2          ## guests
+const FROM_AFAR := 0.3       ## of the guests would not have come without a bed
+const SHOP_NAMES := {"hotel": ["Hotel", "Resort hotel", "Grand hotel"], "rental": ["Rental shop", "Rental center", "Rental hall"], "help": ["Guest services", "Welcome center", "Visitor hall"],
 	"school": ["Ski school", "Ski academy", "Mountain academy"], "coffee": ["Coffee shop", "Cafe", "Grand cafe"],
 	"gift": ["Gift shop", "Souvenir store", "Gift emporium"], "pools": ["Hot pools", "Hot springs", "Grand spa"]}
 const LOTS := 12             ## places to build in the village
@@ -236,6 +242,9 @@ static func shop(s: Dictionary, level := -1) -> Dictionary:
 	var step: Dictionary = SHOP_LEVELS[level]
 	spec.merge({"name": SHOP_NAMES[s.kind][level], "cost": roundi(spec.cost * step.cost), "daily": roundi(spec.daily * step.daily),
 		"enough": step.enough, "days": spec.days + level * 12}, true)
+	if s.kind == "hotel":
+		spec.rooms = HOTEL_ROOMS[level]
+		spec.enough = int(spec.rooms / spec.buyers)
 	return spec
 
 ## Snow on the ground in feet. Rounds down, so a run just short of enough never looks ready.
