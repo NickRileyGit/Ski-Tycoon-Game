@@ -5,7 +5,10 @@ extends RefCounted
 
 static var show_vote := false     ## the last vote instead of the next one
 
-static func fill(office: Office, into: VBoxContainer) -> void:
+static func fill(office: Office, body: VBoxContainer) -> void:
+	# Set closer together than the other tabs, so it all fits above the build buttons.
+	var into := _column(body)
+	into.add_theme_constant_override("separation", 6)
 	var o := office.resort.olympics
 	if show_vote and o.results:
 		_vote(office, into, o, o.results[-1])

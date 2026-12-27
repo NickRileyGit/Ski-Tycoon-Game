@@ -17,7 +17,7 @@ func _init(title_: String, note_: String, steps_ := []) -> void:
 	title = title_
 	note = note_
 	steps = steps_
-	custom_minimum_size = Vector2(780, 128 if steps else 88)
+	custom_minimum_size = Vector2(780, 128 if steps else 78)
 	clip_contents = true
 
 func _process(dt: float) -> void:
@@ -47,7 +47,7 @@ func _draw() -> void:
 	if steps:
 		_podium(w - 52, h)
 	var f := get_theme_default_font()
-	for part: Array in [[title, 34, 38, Color.WHITE], [note, 22, 64, Look.GOLD]]:
+	for part: Array in [[title, 34, 38 if steps else 34, Color.WHITE], [note, 22, 64 if steps else 60, Look.GOLD]]:
 		draw_string_outline(f, Vector2(16, part[2]), part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, part[1], 8, Look.INK)
 		draw_string(f, Vector2(16, part[2]), part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, part[1], part[3])
 
