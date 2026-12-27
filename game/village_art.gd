@@ -16,6 +16,7 @@ const PAINT := {
 	"school": ["e8a13a", "c5832a", "2b8f88", "1f6d68", "2b8f88"],
 	"coffee": ["8a5533", "6d4127", "4a2c1c", "38200f", "35b35a"],
 	"gift": ["d9679c", "b84c80", "7a4fd0", "5d39a6", "ffffff"],
+	"hotel": ["f2e3c2", "dcc89c", "2f6b4f", "24543e", "c8322a"],
 	"pools": ["9a93a8", "7d768c", "5a5470", "474259", "4fd3e8"],
 }
 ## The board above each door.
@@ -43,7 +44,7 @@ static func load_all() -> void:
 		return
 	Sprites.load_all()
 	for kind: String in PAINT:
-		shops[kind] = range(3).map(func(level: int) -> Texture2D: return _both(_pools.bind(level)) if kind == "pools" else _both(_shop.bind(kind, level)))
+		shops[kind] = range(3).map(func(level: int) -> Texture2D: return _both(_pools.bind(level)) if kind == "pools" else _both(_hotel.bind(level)) if kind == "hotel" else _both(_shop.bind(kind, level)))
 	for p: Array in Sprites.OUTFITS:
 		for step in 2:
 			walkers.append(_walker(p, step))
@@ -148,6 +149,67 @@ static func _goods(im: Image, kind: String, x0: int, y: int, wide: int) -> void:
 			"gift": Sprites._r(im, c, x0 + x, y - 1 - (x / 3) % 2, 2, 2 + (x / 3) % 2)
 			"school": Sprites._r(im, Color("ff7a2f"), x0 + x, y - 2 + (x / 3) % 2, 1, 3)
 			"help": Sprites._r(im, Color("a9b6d3"), x0 + x, y - 1, 3, 2)
+
+## Three floors of rooms or more, with balconies, a steep green roof and HOTEL over the door.
+static func _hotel(snow: Color, shade: Color, level: int) -> Texture2D:
+	var c: Array = PAINT.hotel.map(func(hex: String) -> Color: return Color(hex))
+	const TALL := 9
+	var floors := 2 + level
+	var w := 50 + level * 3
+	var wall := 17 + floors * TALL
+	var roof := 9
+	var im := Sprites._new(w + 6, wall + roof + 11)
+	var x0 := 3
+	var top := roof + 9
+	var base := top + wall
+	var mid := x0 + w / 2
+	Sprites._r(im, shade, x0 - 2, base, w + 5, 2)
+	Sprites._r(im, INK, x0, top, w, wall)
+	Sprites._r(im, c[0], x0 + 1, top, w - 2, wall - 1)
+	for i in roof:
+		Sprites._r(im, INK, x0 - 3 + i, top - 1 - i, w + 6 - i * 2, 1)
+		Sprites._r(im, c[2] if i % 3 else c[3], x0 - 2 + i, top - 1 - i, w + 4 - i * 2, 1)
+	if snow.a:
+		Sprites._r(im, snow, x0 + 5, top - roof - 1, w - 10, 3)
+		for x in range(x0 + 4, x0 + w - 5, 3):
+			Sprites._r(im, snow, x, top - roof + 2, 2, hash(Vector2i(x, level)) % 3)
+	# Gable windows in the roof, one more on the bigger hotels.
+	for k in 2 + level:
+		var x := x0 + (k + 1) * w / (3 + level)
+		Sprites._r(im, INK, x - 3, top - 7, 7, 7)
+		Sprites._r(im, WINDOW, x - 2, top - 5, 5, 4)
+		Sprites._r(im, snow if snow.a else c[3], x - 3, top - 7, 7, 1)
+	for f in floors:
+		var y := top + 2 + f * TALL
+		for k in 7:
+			var x := x0 + 3 + k * (w - 6) / 7
+			Sprites._r(im, INK, x, y, 5, 6)
+			Sprites._r(im, WINDOW if hash(Vector2i(k, f + level * 5)) % 4 else Color("8fb4de"), x + 1, y + 1, 3, 4)
+		# Balcony rails.
+		Sprites._r(im, c[3], x0 + 1, y + 6, w - 2, 1)
+		if snow.a:
+			Sprites._r(im, snow, x0 + 1, y + 5, 2, 1)
+			Sprites._r(im, snow, x0 + w - 3, y + 5, 2, 1)
+	# The lobby.
+	Sprites._r(im, c[1], x0 + 1, base - 14, w - 2, 13)
+	for side: int in [x0 + 4, mid + 9]:
+		Sprites._r(im, INK, side, base - 10, mid - 13 - x0, 8)
+		Sprites._r(im, WINDOW, side + 1, base - 9, mid - 15 - x0, 6)
+	Sprites._r(im, INK, mid - 4, base - 10, 8, 10)
+	Sprites._r(im, c[4], mid - 3, base - 9, 6, 9)
+	Sprites._r(im, WINDOW, mid - 2, base - 8, 4, 4)
+	const WORD := ["#.#.###.###.###.#..", "#.#.#.#..#..#...#..", "###.#.#..#..##..#..", "#.#.#.#..#..#...#..", "#.#.###..#..###.###"]
+	Sprites._r(im, INK, mid - 12, base - 18, 23, 9)
+	Sprites._r(im, c[4], mid - 11, base - 17, 21, 7)
+	for j in 5:
+		for i in 19:
+			if WORD[j][i] == "#":
+				im.set_pixel(mid - 10 + i, base - 16 + j, SNOW)
+	if level == 2:
+		for x: int in [x0 + 9, x0 + w - 10]:
+			Sprites._r(im, INK, x, top - roof - 8, 1, 8)
+			Sprites._r(im, c[4], x + 1, top - roof - 8, 4, 3)
+	return Sprites._tex(im)
 
 ## Rock pools of warm water in front of a bath house.
 static func _pools(snow: Color, _shade: Color, level: int) -> Texture2D:

@@ -314,6 +314,9 @@ func _draw_person(c: Node2D, p: Dictionary) -> void:
 	c.draw_rect(Rect2((p.at - Vector2(2, 0)).round(), Vector2(5, 1)), Color("b4cbec" if _snowy else "a08a5a"))
 	c.draw_texture(VillageArt.walkers[p.look * 2 + step], at)
 	match p.carry:
+		"bag":
+			c.draw_rect(Rect2(at + Vector2(6, 5), Vector2(4, 3)), Color("8a4f2d"))
+			c.draw_rect(Rect2(at + Vector2(7, 4), Vector2(2, 1)), Sprites.INK)
 		"rental":
 			# Skis over a shoulder.
 			c.draw_line(at + Vector2(7.5, -2), at + Vector2(5.5, 6), Color("e8413a"), 1.0)
@@ -429,9 +432,12 @@ func show_facts(kind: String) -> void:
 	var item := {"kind": kind, "level": 0}
 	var spec := Balance.shop(item)
 	var room := game.resort.shop_room(kind)
-	game.hud.show_facts(kind, spec.name, [["Price", "%s coins" % Resort.coins(spec.cost)], ["Looks after", "%s skiers a day" % Resort.coins(spec.enough)],
+	game.hud.show_facts(kind, spec.name, [["Price", "%s coins" % Resort.coins(spec.cost)], _size_row(spec),
 		["Running cost", "%s a day" % Resort.coins(spec.daily)], ["Takes", "%d days to build" % spec.days],
-		["You have", "enough for %s a day" % Resort.coins(room) if room else "None"], spec.about])
+		["You have", "None" if not room else "%s rooms" % Resort.coins(game.resort.hotel_rooms()) if kind == "hotel" else "enough for %s a day" % Resort.coins(room)], spec.about])
+
+func _size_row(spec: Dictionary) -> Array:
+	return ["Rooms", Resort.coins(spec.rooms)] if spec.has("rooms") else ["Looks after", "%s skiers a day" % Resort.coins(spec.enough)]
 
 func _show_plan(plan: Dictionary) -> void:
 	if not plan.has("item"):
@@ -439,7 +445,7 @@ func _show_plan(plan: Dictionary) -> void:
 		return
 	game.plan = plan
 	var spec := Balance.shop(plan.item)
-	var rows := [spec.about, ["Looks after", "%s skiers a day" % Resort.coins(spec.enough)], ["Running cost", "%s a day" % Resort.coins(spec.daily)],
+	var rows := [spec.about, _size_row(spec), ["Running cost", "%s a day" % Resort.coins(spec.daily)],
 		["Cost", "%s coins" % Resort.coins(plan.cost), Look.INK if plan.ok else Look.BAD], ["Work takes", "%d days, starting tomorrow" % plan.days]]
 	if not plan.ok:
 		rows.append(plan.why)
@@ -456,7 +462,11 @@ func show_shop(s: Dictionary) -> void:
 	var rows := []
 	if t:
 		var profit: int = t.sales - t.cost
-		rows.append(["Customers today", Resort.coins(t.customers)])
+		if spec.has("rooms"):
+			rows.append(["Rooms filled tonight", "%s of %s" % [Resort.coins(t.customers), Resort.coins(spec.rooms)]])
+			rows.append(["Guests on the slopes", Resort.coins(t.customers * Balance.PER_ROOM)])
+		else:
+			rows.append(["Customers today", Resort.coins(t.customers)])
 		rows.append(["Sales today", game._signed(t.sales), Look.GOOD])
 		rows.append(["Staff and supplies", game._signed(-t.cost), Look.BAD])
 		rows.append(["Profit today", game._signed(profit), Look.GOOD if profit >= 0 else Look.BAD])
@@ -466,14 +476,20 @@ func show_shop(s: Dictionary) -> void:
 		r.set_shop_price(s.kind, r.shop_prices[s.kind] + by)
 		game.show_item(s)))
 	rows.append("Skiers say it's %s." % game._verdict(price / float(spec.fair)))
-	rows.append(["Looks after", "%s skiers a day" % Resort.coins(spec.enough)])
-	if open:
+	if not t or not spec.has("rooms"):
+		rows.append(_size_row(spec))
+	if t and spec.has("rooms"):
+		if r.today.rooms_filled >= r.open_rooms():
+			rows.append("Fully booked. A bigger hotel, or another one, would fill up too.")
+		elif r.today.rooms_filled < r.open_rooms() * 0.6:
+			rows.append("Lots of empty beds. More skiers, or a lower price, would fill them.")
+	elif open:
 		var served: float = r.today.shops[s.kind].served
 		rows.append(["Skiers looked after today", "%d%%" % floori(served * 100.0), Look.GOOD if served >= 1.0 else Look.BAD])
 		if served < 1.0:
 			rows.append("Too small for today's crowd. Upgrade it, or build another.")
 	rows.append(spec.about)
-	var details := [["Customers this winter", Resort.coins(past.get("customers", 0))], ["Sales this winter", game._signed(past.get("sales", 0))],
+	var details := [["Nights sold this winter" if spec.has("rooms") else "Customers this winter", Resort.coins(past.get("customers", 0))], ["Sales this winter", game._signed(past.get("sales", 0))],
 		["Costs this winter", game._signed(-past.get("cost", 0))], ["Running cost", "%s a day" % Resort.coins(spec.daily)]]
 	var buttons := []
 	if r.plan_upgrade(s):

@@ -891,7 +891,10 @@ func show_upgrade(item: Dictionary) -> void:
 		rows.append(["Running cost", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(old.daily)]])
 	elif item.type == "shop":
 		var old := Balance.shop(item)
-		rows.append(["Looks after", "%s skiers a day, now %s" % [Resort.coins(spec.enough), Resort.coins(old.enough)]])
+		if spec.has("rooms"):
+			rows.append(["Rooms", "%s, now %s" % [Resort.coins(spec.rooms), Resort.coins(old.rooms)]])
+		else:
+			rows.append(["Looks after", "%s skiers a day, now %s" % [Resort.coins(spec.enough), Resort.coins(old.enough)]])
 		rows.append(["Running cost", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(old.daily)]])
 	else:
 		var old := Balance.building(item)
@@ -1059,7 +1062,7 @@ func show_season(s: Dictionary) -> void:
 		open_office("Years")], ["On to summer", func() -> void:
 		speed = 1
 		hud.close_card()]], [words[s.winter], ["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
-		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
+		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Hotel rooms", _signed(s.income.get("hotels", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
 		["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
 
 func show_broke() -> void:

@@ -136,6 +136,7 @@ func in_village(on: bool) -> void:
 	for t: String in tools:
 		tools[t].visible = Balance.SHOPS.has(t) == on
 	ratings.visible = not on
+	ticket.visible = not on     # Makes room for the shops.
 	village.text = "Back to mountain" if on else "Village"
 	if on:
 		village.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
