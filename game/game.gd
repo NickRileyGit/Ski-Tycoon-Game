@@ -15,6 +15,7 @@ var world := WorldView.new()
 var hud := GameHud.new()
 var back := BackView.new()
 var village := VillageView.new()
+var snowfall := Snowfall.new()
 var speed := 1
 var part := 0.0          ## how much of today has passed
 var skipping := false
@@ -38,6 +39,8 @@ func _ready() -> void:
 	back.setup(self)
 	add_child(village)
 	village.setup(self)
+	add_child(snowfall)
+	snowfall.setup(self)
 	hud.tool_picked.connect(pick_tool)
 	hud.speed_picked.connect(func(s: int) -> void:
 		speed = s
@@ -87,6 +90,7 @@ func start(saved := {}) -> void:
 	resort.season_ended.connect(show_season)
 	resort.went_broke.connect(show_broke)
 	_clear(resort.cleared.keys())
+	_show_snow(true)
 	world.setup(resort, crowd)
 	village.people.clear()
 	part = 0.0
@@ -113,8 +117,16 @@ func _clear(tiles: Array) -> void:
 		back_of_mountain.set_cleared(t)
 		mountain_from_above.set_cleared(t)
 
+## Tells every view how white the ground is today.
+func _show_snow(at_once := false) -> void:
+	world.cover = resort.cover_by_height()
+	if mountain:
+		for side: MountainView in [mountain, back_of_mountain, mountain_from_above]:
+			side.set_snow(world.cover, at_once)
+
 func _changed() -> void:
 	crowd.rebuild()
+	_show_snow()
 	world.redraw()
 	_save_soon = true
 	_refresh_bar()

@@ -880,17 +880,19 @@ func _overnight_snow() -> void:
 		m.made = 0.0
 		m.cost = 0
 		m.why = "Waiting for October"
+	var sun := sun_strength(day_of_year())
+	_settle_pack(pack, w, sun)
 	if day_of_year() < Balance.SNOW_START or day_of_year() > Balance.SEASON_END and not winter_on:
+		# Nobody skis now, so what is left just melts, from the bottom up.
 		for r in runs:
-			r.sections.fill(0.0)
+			var heights := _heights_of(r)
+			for k in r.sections.size():
+				r.sections[k] = _settled(r.sections[k], heights[k], w, sun)
 			_measure(r)
-		pack.fill(0.0)
 		return
-	var sun := smoothstep(273.0, 335.0, day_of_year())   ## Mar 1 to May 1
 	if season.has("fell"):
 		season.fell.base += falls_at(0.0, w).snow
 		season.fell.top += falls_at(top_height(), w).snow
-	_settle_pack(pack, w, sun)
 	for r in runs:
 		var mid: Vector2 = r.path[r.path.size() / 2]
 		var temp: float = w.temp - lapse(mid)
@@ -910,6 +912,22 @@ func _overnight_snow() -> void:
 		_run_snowmaker(m)
 	for r in runs:
 		_measure(r)
+
+## How hard the sun melts snow: 0 in midwinter, 1 from May 1 to Aug 1.
+static func sun_strength(date: int) -> float:
+	return smoothstep(273.0, 335.0, date) if date >= Balance.SNOW_START else 1.0 - smoothstep(61.0, 122.0, date)
+
+## How much of the ground this many inches hides, 0 to 1. In spring the
+## same depth is a mix of deep drifts and bare ground.
+static func snow_cover(depth: float, date: int) -> float:
+	return clampf(depth / lerpf(Balance.WHITE_AT, Balance.DRIFTS_FROM, sun_strength(date)), 0.0, 1.0)
+
+## The cover on untouched ground today, every PACK_STEP of height from the bottom up.
+func cover_by_height() -> PackedFloat32Array:
+	var out := pack.duplicate()
+	for i in out.size():
+		out[i] = snow_cover(out[i], day_of_year())
+	return out
 
 ## A night's new snow, melting and packing down at one height.
 static func _settled(depth: float, height: float, w: Dictionary, sun: float) -> float:

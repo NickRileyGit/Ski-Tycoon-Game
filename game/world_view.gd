@@ -4,6 +4,7 @@ extends Node2D
 
 const DETAIL_ZOOM := 0.8
 const CABLE := 13.0
+enum { GRASS, PATCHY, THIN, SNOWY }   ## how a part of a run looks
 
 var resort: Resort
 var crowd: Crowd
@@ -15,11 +16,11 @@ var picked := {}          ## the thing or plot whose card is open
 var show_circles := false  ## while placing a snowmaker, everyone's circle shows
 var draft := {}           ## what a build tool is lining up: {pts, item, ok}
 var zoom := 1.0
+var cover := Resort._bare_pack()   ## how white the ground is by height, as the mountain shows it
 
 var _static := Node2D.new()
 var _moving := Node2D.new()
 var _paths := {}          ## item id -> {pic, hid}
-var _some_snow := false
 var _last_zoom := 1.0
 var _rested := 0.0        ## seconds since the zoom last changed
 
@@ -84,7 +85,6 @@ func _draw_static() -> void:
 		return
 	var c := _static
 	_draw_land(c)
-	_some_snow = resort.average_snow() > 0.0
 	for run in resort.runs:
 		_draw_run(c, run, false)
 	for p in resort.projects:
@@ -138,12 +138,13 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 	for side: String in ["left", "right"]:
 		_trace(c, p, side, col, 1.0, 3 if building or shut else 0)
 
-## Fresh snow on a run, lit from the left like the mountain. The shapes are kept until
-## a part of the run turns thin or gets covered again, because big resorts have hundreds of them.
+## The ground on a run, lit from the left like the mountain: snow, or mown grass in summer. The
+## shapes are kept until a part of the run gains or loses enough snow to look different, because big resorts have hundreds of them.
 func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
 	var thin := PackedByteArray()
 	for d: float in run.sections:
-		thin.append(1 if _some_snow and d < run.needs else 0)
+		var white := Resort.snow_cover(d, resort.day_of_year())
+		thin.append(GRASS if white < 0.15 else PATCHY if white < 0.6 else THIN if d < run.needs else SNOWY)
 	if p.get("thin") != thin:
 		p.thin = thin
 		_shape_snow(run, p)
@@ -152,6 +153,7 @@ func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
 
 func _shape_snow(run: Dictionary, p: Dictionary) -> void:
 	const TONES := [Color("ffffff"), Color("eef4fd"), Color("d6e4f7"), Color("b4cbec")]
+	const MOWN := [Color("b9da74"), Color("a4ca64"), Color("8bb655"), Color("6f9b49")]
 	var pts: PackedVector2Array = run.path
 	var corners := PackedVector2Array()
 	var colors := PackedColorArray()
@@ -162,13 +164,15 @@ func _shape_snow(run: Dictionary, p: Dictionary) -> void:
 		var dx := (Terrain.height_at(pts[i] + Vector2(4, 0)) - Terrain.height_at(pts[i] - Vector2(4, 0))) / 8.0 * Terrain.rightward()
 		var dark := clampi(roundi(0.4 - dx * 2.0), 0, 2)
 		corners.append_array(PackedVector2Array([p.left[i - 1], p.right[i - 1], p.right[i], p.left[i]]))
+		var state: int = p.thin[mini(i / Balance.SECTION, p.thin.size() - 1)]
+		var tones: Array = MOWN if state <= PATCHY else TONES
 		for k in 4:
-			colors.append(TONES[dark])
-		# Grass pokes through where a run is still too thin to ski.
-		var bare: bool = p.thin[mini(i / Balance.SECTION, p.thin.size() - 1)] == 1
+			colors.append(tones[dark])
+		# Patches of snow, or grass pokes through where a run is still too thin to ski.
+		var bare := state in [PATCHY, THIN]
 		for k in 9 if bare else 3:
 			var spot: Vector2 = p.left[i - 1].lerp(p.right[i], 0.12 + 0.76 * (hash(Vector2i(i, k)) % 100) / 100.0)
-			specks.append([Rect2(spot.round(), Vector2.ONE * (2.0 if bare and k % 2 else 1.0)), Color("a08a5a") if bare else TONES[dark + 1]])
+			specks.append([Rect2(spot.round(), Vector2.ONE * (2.0 if bare and k % 2 else 1.0)), Color.WHITE if state == PATCHY else Color("a08a5a") if bare else tones[dark + 1]])
 	for s: Array in specks:
 		var r: Rect2 = s[0]
 		corners.append_array(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
@@ -221,9 +225,11 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 	var q := Terrain.to_picture(at).round()
 	var made := item.has("id") and not resort.find(item.id).is_empty()
 	var col := Color.WHITE if made else Color(1, 1, 1, 0.55)
+	var white := is_white(at)
 	match what:
 		"station":
 			var t: Texture2D = {"tow": Sprites.tow_shed, "double": Sprites.hut, "quad": Sprites.big_hut, "six": Sprites.fast_hut}[item.kind]
+			t = Sprites.dressed(t, white)
 			c.draw_texture(t, q - Vector2(t.get_width() / 2, t.get_height() - 2), col)
 		"tower":
 			if not made:
@@ -236,22 +242,28 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 				c.draw_line(q - Vector2(0, CABLE) - s, q - Vector2(0, CABLE) + s, Sprites.INK, 2.0)
 		"building":
 			var t: Texture2D = (Sprites.chalets if item.kind == "chalet" else Sprites.parkings)[item.level]
+			t = Sprites.dressed(t, white)
 			var drop := t.get_height() - 8 if item.kind == "chalet" else 11
 			c.draw_texture(t, q - Vector2(t.get_width() / 2, drop), col)
 		"snowmaker":
-			var t := Sprites.snowmaker
+			var t := Sprites.dressed(Sprites.snowmaker, white)
 			var flip := _facing(item) > 0.0
 			c.draw_texture_rect(t, Rect2(q - Vector2(6, 11), t.get_size() * Vector2(-1 if flip else 1, 1)), false, col)
+
+## Whether snow lies on the ground, and so on roofs, at a spot.
+func is_white(at: Vector2) -> bool:
+	return Resort._pack_at(cover, Terrain.height_at(at)) > 0.4
 
 ## A ploughed lane from a parking lot down to the valley road.
 func _draw_driveway(c: Node2D, b: Dictionary) -> void:
 	if Terrain.from_behind and Terrain.is_hidden(b.at):
 		return
+	var edge := Color(SlicePainter.ROAD_EDGE if is_white(b.at) else SlicePainter.ROAD_EDGE_SUMMER)
 	var last := Vector2.INF
 	for i in 21:
 		var q := Terrain.to_picture(Vector2(b.at.x, lerpf(b.at.y, Terrain.ROAD.x + 5.0, i / 20.0)))
 		if last != Vector2.INF:
-			c.draw_line(last, q, Color("f4f7fc"), 13.0)
+			c.draw_line(last, q, edge, 13.0)
 		last = q
 	for i in 20:
 		var a := Terrain.to_picture(Vector2(b.at.x, lerpf(b.at.y, Terrain.ROAD.x + 5.0, i / 20.0)))

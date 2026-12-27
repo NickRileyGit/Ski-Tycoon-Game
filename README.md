@@ -31,6 +31,8 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **Snow.** The odds of snow and how much falls each month are Vail's real averages, plus 10%, and whole winters vary as much as real ones do. The top of the mountain gets about two and a half times the snow of the valley, like real resorts, and rain at the bottom can be snow at the top. Click Snow on the top bar to compare.
 
+**Seasons.** What is white on screen follows the snow the game has on the ground at each height. It piles up from the summits down in fall, and melts from the valley up in spring until the mountain is green, with a few patches left by the peaks. On days when it snows you see it fall, harder in bigger storms, at 1x speed. Pausing stops the flakes in the air, and faster speeds don't show them. `Balance.WHITE_AT` and `Balance.DRIFTS_FROM` set how much snow hides the ground.
+
 **Snowflakes** finish building work right away. Everyone starts with 50. The shop button is in the bottom bar, but buying and earning them come later. Their name is `Balance.TOKEN`, and goals that pay them go in `sim/goals.gd`.
 
 **The village.** Point at a chalet and press **Show Village**, or press **Village** in the bottom bar. There are 12 lots for rental shops, guest services, ski schools, coffee shops, gift shops and hot pools. Click one to see its sales, change its price, upgrade it or move it. A big resort that lacks shops, or has too few for its crowd, loses happiness and reputation. The numbers are `Balance.SHOPS`. In summer it is nearly empty and nothing is sold. A resort has one village, however many chalets it has.
@@ -57,13 +59,14 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 - `main.tscn` is the scene that runs.
 - `mountain/terrain.gd` is the shape of the land.
 - `mountain/land_cover.gd` decides where trees and boulders stand, and tracks cleared tiles.
-- `mountain/slice_painter.gd` and `mountain/mountain_view.gd` draw it, one slice at a time, in the background.
+- `mountain/slice_painter.gd` and `mountain/mountain_view.gd` draw it, one slice at a time, in the background. Each slice is painted in snow and in summer, and `mountain/snow.gdshader` mixes the two, so a new day needs no repainting.
 - `mountain/back_side.gd` finds the slopes that ridges hide, and where the view from behind starts. `Terrain.from_behind` says which side is showing.
 - `mountain/map_camera.gd` is scrolling and zooming.
 
 - `sim/` is the rules, with no drawing: land, building, weather, skiers, money and saving. `sim/balance.gd` holds every price and number to tune.
 - `game/` runs the clock, handles taps, and draws runs, lifts and skiers on the mountain.
 - `game/village_view.gd`, `game/villagers.gd` and `game/village_art.gd` are the village screen, the people in it and its pictures.
+- `game/snowfall.gd` is the falling snow.
 - `ui/` is the menus.
 
 One tile is 8 by 8 art pixels, about 80 feet. Row 0 is at the summit and row 186 at the valley floor. Columns run left (negative) and right with no limit.

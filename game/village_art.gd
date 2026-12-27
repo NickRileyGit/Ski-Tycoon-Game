@@ -6,6 +6,7 @@ const INK := Sprites.INK
 const WINDOW := Color("ffd76a")
 const SNOW := Color("ffffff")
 const SHADE := Color("8fabd4")
+const GRASS_SHADE := Color("5d8c43")
 const FLOOR := 10            ## px each level adds
 
 ## wall, darker wall, roof, darker roof, awning
@@ -30,6 +31,7 @@ const SIGNS := {
 static var shops := {}                     ## kind -> [a picture for each level]
 static var walkers: Array[Texture2D] = []  ## two for each outfit: one foot forward, then the other
 static var backdrop: Texture2D
+static var summer_backdrop: Texture2D
 static var tree: Texture2D
 static var pine: Texture2D
 static var frame: Texture2D
@@ -41,16 +43,24 @@ static func load_all() -> void:
 		return
 	Sprites.load_all()
 	for kind: String in PAINT:
-		shops[kind] = range(3).map(func(level: int) -> Texture2D: return _pools(level) if kind == "pools" else _shop(kind, level))
+		shops[kind] = range(3).map(func(level: int) -> Texture2D: return _both(_pools.bind(level)) if kind == "pools" else _both(_shop.bind(kind, level)))
 	for p: Array in Sprites.OUTFITS:
 		for step in 2:
 			walkers.append(_walker(p, step))
-	backdrop = _backdrop()
-	tree = _tree()
+	backdrop = _backdrop(true)
+	summer_backdrop = _backdrop(false)
+	tree = _both(_tree)
 	pine = Sprites._tex(CoverSprites.pines[0][2])
+	Sprites._summer[pine] = Sprites._tex(CoverSprites.summer_pines[0][2])
 	frame = _frame()
 	bench = _bench()
-	lamp = _lamp()
+	lamp = _both(_lamp)
+
+## Draws a picture twice, with snow and without. Sprites.dressed picks between them.
+static func _both(draw: Callable) -> Texture2D:
+	var t: Texture2D = draw.call(SNOW, SHADE)
+	Sprites._summer[t] = draw.call(Color.TRANSPARENT, GRASS_SHADE)
+	return t
 
 ## The same people as on the slopes, without their skis.
 static func _walker(p: Array, step: int) -> Texture2D:
@@ -68,7 +78,7 @@ static func _walker(p: Array, step: int) -> Texture2D:
 	return Sprites._tex(im)
 
 ## A shop front, 54 px wide. Better ones are a floor taller.
-static func _shop(kind: String, level: int) -> Texture2D:
+static func _shop(snow: Color, shade: Color, kind: String, level: int) -> Texture2D:
 	var c: Array = PAINT[kind].map(func(hex: String) -> Color: return Color(hex))
 	var w := 48 + level * 3
 	var wall := 21 + level * FLOOR
@@ -77,7 +87,7 @@ static func _shop(kind: String, level: int) -> Texture2D:
 	var x0 := 3
 	var top := roof + 3
 	var base := top + wall
-	Sprites._r(im, SHADE, x0 - 2, base, w + 5, 2)
+	Sprites._r(im, shade, x0 - 2, base, w + 5, 2)
 	Sprites._r(im, INK, x0, top, w, wall)
 	for i in range(0, wall - 1):
 		Sprites._r(im, c[0] if i % 4 else c[1], x0 + 1, top + i, w - 2, 1)
@@ -86,14 +96,16 @@ static func _shop(kind: String, level: int) -> Texture2D:
 		var inset := i / 2
 		Sprites._r(im, INK, x0 - 3 + inset, top - 1 - i, w + 6 - inset * 2, 1)
 		Sprites._r(im, c[2] if i % 3 else c[3], x0 - 2 + inset, top - 1 - i, w + 4 - inset * 2, 1)
-	Sprites._r(im, SNOW, x0 + 1, top - roof - 1, w - 2, 5)
-	for x in range(x0 + 1, x0 + w - 3, 3):
-		Sprites._r(im, SNOW, x, top - roof + 4, 2, 1 + hash(Vector2i(x, level)) % 3)
-	Sprites._r(im, Color("d6e4f7"), x0 - 2, top - 1, w + 4, 1)
+	if snow.a:
+		Sprites._r(im, snow, x0 + 1, top - roof - 1, w - 2, 5)
+		for x in range(x0 + 1, x0 + w - 3, 3):
+			Sprites._r(im, snow, x, top - roof + 4, 2, 1 + hash(Vector2i(x, level)) % 3)
+		Sprites._r(im, Color("d6e4f7"), x0 - 2, top - 1, w + 4, 1)
 	# A chimney.
 	Sprites._r(im, INK, x0 + w - 12, top - roof - 3, 6, 6)
 	Sprites._r(im, Color("9a5a48"), x0 + w - 11, top - roof - 2, 4, 5)
-	Sprites._r(im, SNOW, x0 + w - 12, top - roof - 3, 6, 1)
+	if snow.a:
+		Sprites._r(im, snow, x0 + w - 12, top - roof - 3, 6, 1)
 	for f in level:
 		var y := top + 3 + f * FLOOR
 		for k in 5:
@@ -138,7 +150,7 @@ static func _goods(im: Image, kind: String, x0: int, y: int, wide: int) -> void:
 			"help": Sprites._r(im, Color("a9b6d3"), x0 + x, y - 1, 3, 2)
 
 ## Rock pools of warm water in front of a bath house.
-static func _pools(level: int) -> Texture2D:
+static func _pools(snow: Color, _shade: Color, level: int) -> Texture2D:
 	var c: Array = PAINT.pools.map(func(hex: String) -> Color: return Color(hex))
 	var wall := 9 + level * FLOOR
 	var im := Sprites._new(56, wall + 32)
@@ -148,7 +160,7 @@ static func _pools(level: int) -> Texture2D:
 		Sprites._r(im, c[0] if i % 3 else c[1], 11, 8 + i, 34, 1)
 	for i in 6:
 		Sprites._r(im, INK, 7 + i / 2, 7 - i, 42 - i / 2 * 2, 1)
-		Sprites._r(im, SNOW if i > 1 else c[2], 8 + i / 2, 7 - i, 40 - i / 2 * 2, 1)
+		Sprites._r(im, snow if i > 1 and snow.a else c[2], 8 + i / 2, 7 - i, 40 - i / 2 * 2, 1)
 	for f in level + 1:
 		for x: int in ([14, 21, 30, 37] if f == level else [14, 21, 26, 31, 37]):
 			Sprites._r(im, WINDOW, x, 10 + f * FLOOR, 4, 4)
@@ -163,14 +175,14 @@ static func _pools(level: int) -> Texture2D:
 			var stone := hash(Vector2i(x / 4, y / 3)) % 3
 			var col: Color = Color("4fd3e8") if d < 0.62 else Color("35b4d1") if d < 0.76 else Color("2286a8") if d < 0.82 else [Color("948da3"), Color("6c667f"), Color("c3bdcc")][stone]
 			if d > 0.95:
-				col = Color("453f57") if y > 10 else SNOW
+				col = Color("453f57") if y > 10 or not snow.a else snow
 			im.set_pixel(x, base + y, col)
 	return Sprites._tex(im)
 
 ## The tree in the square, with lights and a star.
-static func _tree() -> Texture2D:
+static func _tree(snow: Color, shade: Color) -> Texture2D:
 	var im := Sprites._new(31, 48)
-	Sprites._r(im, SHADE, 4, 46, 24, 2)
+	Sprites._r(im, shade, 4, 46, 24, 2)
 	Sprites._r(im, Color("5b3a29"), 13, 40, 5, 7)
 	for tier in 4:
 		var top := 5 + tier * 8
@@ -178,8 +190,8 @@ static func _tree() -> Texture2D:
 			var half := mini(i / 2 + 1 + tier * 2, 14)
 			Sprites._r(im, Color("14524a"), 15 - half, top + i, half * 2 + 1, 1)
 			Sprites._r(im, Color("23806a"), 15 - half, top + i, half, 1)
-			if i > 9:
-				Sprites._r(im, SNOW, 15 - half, top + i, 3, 1)
+			if i > 9 and snow.a:
+				Sprites._r(im, snow, 15 - half, top + i, 3, 1)
 				Sprites._r(im, Color("d6e4f7"), 15 + half - 3, top + i, 3, 1)
 	Sprites._r(im, Color("ffd23f"), 14, 1, 3, 5)
 	Sprites._r(im, Color("ffd23f"), 13, 2, 5, 2)
@@ -219,17 +231,18 @@ static func _bench() -> Texture2D:
 	Sprites._r(im, INK, 12, 5, 1, 1)
 	return Sprites._tex(im)
 
-static func _lamp() -> Texture2D:
+static func _lamp(snow: Color, _shade: Color) -> Texture2D:
 	var im := Sprites._new(7, 22)
 	Sprites._r(im, INK, 3, 5, 1, 16)
 	Sprites._r(im, INK, 2, 20, 3, 2)
 	Sprites._r(im, INK, 1, 0, 5, 6)
 	Sprites._r(im, WINDOW, 2, 1, 3, 4)
-	Sprites._r(im, SNOW, 1, 0, 5, 1)
+	if snow.a:
+		Sprites._r(im, snow, 1, 0, 5, 1)
 	return Sprites._tex(im)
 
-## Sky, far peaks, your mountain and the snowy ground. VillageView.BACK says where it sits.
-static func _backdrop() -> Texture2D:
+## Sky, far peaks, your mountain and the ground, in snow or in summer. VillageView.BACK says where it sits.
+static func _backdrop(snowy: bool) -> Texture2D:
 	var size: Vector2i = VillageView.BACK.size
 	var off: Vector2i = VillageView.BACK.position
 	var im := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
@@ -240,45 +253,50 @@ static func _backdrop() -> Texture2D:
 		im.fill_rect(Rect2i(0, ground * i / 5, size.x, ground / 5 + 2), Color(SKY[i]))
 	# Two ranges, far then near. Lit from the left, in the mountain's own snow tones.
 	for range_ in 2:
-		var tones: Array = [["dcebf9", "cfe2f5", "bcd6f0", "a9cdec"], ["ffffff", "eef4fd", "d6e4f7", "b4cbec"]][range_].map(func(hex: String) -> Color: return Color(hex))
+		var tones: Array = [["dcebf9", "cfe2f5", "bcd6f0", "a9cdec"], ["ffffff", "eef4fd", "d6e4f7", "b4cbec"] if snowy else ["b4d56c", "98c25a", "7aa94c", "5d8c43"]][range_].map(func(hex: String) -> Color: return Color(hex))
 		for x in size.x:
 			var top := _ridge(x + off.x, range_)
 			var slope := (_ridge(x + off.x + 3, range_) - _ridge(x + off.x - 3, range_)) / 6.0
 			for y in range(maxi(0, int(top) - off.y), ground):
 				var fold := sin((x + off.x) * 0.07 + (y - top) * 0.05 + range_ * 2.0) * 0.7
 				var dark: float = 0.8 + slope * 1.6 + fold + (BAYER[(y % 4) * 4 + x % 4] / 16.0 - 0.5)
-				im.set_pixel(x, y, tones[clampi(roundi(dark), 0, 3)])
+				var tone: Color = tones[clampi(roundi(dark), 0, 3)]
+				if range_ and not snowy and y + off.y < -14.0 + fold * 9.0:
+					# A few drifts last all summer near the top.
+					tone = Color("ffffff" if dark < 1.0 else "d6e4f7") if fold > 0.25 else tone.lerp(Color("a2ae69"), 0.6)
+				im.set_pixel(x, y, tone)
+	var pines := CoverSprites.pines if snowy else CoverSprites.summer_pines
 	# Woods on the lower slopes, thicker toward the bottom.
 	for row in 9:
 		for k in size.x / 7:
 			var roll := absi(hash(Vector2i(k, row * 31))) % 100
 			var x := k * 7 + absi(hash(Vector2i(row, k))) % 6
 			if roll < 14 + row * 8 and absf(x + off.x - _piste(row)) > 15.0:
-				var p := CoverSprites.pick(CoverSprites.pines, roll % 3 == 0, maxi(0, 2 - row / 3), roll / 100.0)
+				var p := CoverSprites.pick(pines, roll % 3 == 0, maxi(0, 2 - row / 3), roll / 100.0)
 				im.blend_rect(p, Rect2i(Vector2i.ZERO, p.get_size()), Vector2i(x, ground - 46 + row * 5 - p.get_height()))
-	im.fill_rect(Rect2i(0, ground, size.x, size.y - ground), Color("f4f8fe"))
+	im.fill_rect(Rect2i(0, ground, size.x, size.y - ground), Color("f4f8fe" if snowy else "98c25a"))
 	for x in size.x:
 		if (x / 2) % 2 == 0:
-			im.set_pixel(x, ground, Color("d6e4f7"))
+			im.set_pixel(x, ground, Color("d6e4f7" if snowy else "7aa94c"))
 	for k in 900:
 		var h := absi(hash(k * 7919))
-		im.fill_rect(Rect2i(h % size.x, ground + 3 + (h / size.x) % (size.y - ground - 4), 2 + k % 3, 1), Color("dfeaf8"))
+		im.fill_rect(Rect2i(h % size.x, ground + 3 + (h / size.x) % (size.y - ground - 4), 2 + k % 3, 1), Color("dfeaf8" if snowy else "86b354"))
 	# Trodden streets, and the way between them.
 	for s: float in VillageView.STREETS:
-		_path(im, Rect2i(0, int(s) - off.y - 3, size.x, 14))
-	_path(im, Rect2i(188 - off.x, int(VillageView.STREETS[0]) - off.y, 64, int(VillageView.STREETS[1] - VillageView.STREETS[0]) + 4))
+		_path(im, Rect2i(0, int(s) - off.y - 3, size.x, 14), snowy)
+	_path(im, Rect2i(188 - off.x, int(VillageView.STREETS[0]) - off.y, 64, int(VillageView.STREETS[1] - VillageView.STREETS[0]) + 4), snowy)
 	# A few pines in front, below the last street.
 	for k in 46:
 		var h := absi(hash(k * 6151))
-		var p := CoverSprites.pick(CoverSprites.pines, false, 0, (h % 100) / 100.0)
+		var p := CoverSprites.pick(pines, false, 0, (h % 100) / 100.0)
 		im.blend_rect(p, Rect2i(Vector2i.ZERO, p.get_size()), Vector2i(h % size.x, 226 - off.y + k * 2 - p.get_height()))
 	return Sprites._tex(im)
 
-static func _path(im: Image, r: Rect2i) -> void:
-	im.fill_rect(r, Color("dde8f6"))
+static func _path(im: Image, r: Rect2i, snowy: bool) -> void:
+	im.fill_rect(r, Color("dde8f6" if snowy else "d9c79a"))
 	for k in r.size.x * r.size.y / 26:
 		var h := absi(hash(Vector2i(k, r.position.y)))
-		im.fill_rect(Rect2i(r.position.x + h % r.size.x, r.position.y + (h / 1000) % r.size.y, 2, 1), Color("c5d6ec") if k % 3 else Color.WHITE)
+		im.fill_rect(Rect2i(r.position.x + h % r.size.x, r.position.y + (h / 1000) % r.size.y, 2, 1), Color("c5d6ec" if snowy else "bda877") if k % 3 else Color.WHITE if snowy else Color("ebdcb4"))
 
 static func _ridge(x: float, range_: int) -> float:
 	if range_ == 0:

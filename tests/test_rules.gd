@@ -37,6 +37,7 @@ func _init() -> void:
 		"tokens": test_tokens.bind(land),
 		"seen_from_behind": test_seen_from_behind,
 		"village": test_village.bind(land),
+		"seasons": test_seasons.bind(land),
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -797,3 +798,29 @@ func test_village(land: Object) -> void:
 		if s.day < s.village_from:
 			check(s.village_expected() == 0.0, "all through its first winter and summer")
 	check(s.village_from % Balance.YEAR == 0 and s.village_expected() > 0.5, "and then skiers expect shops")
+
+
+## The land turns white from the top down and green from the bottom up.
+func test_seasons(land: Object) -> void:
+	var r := opened(land)
+	var spring_mix := false
+	var fall_mix := false
+	for d in Balance.YEAR * 3:
+		r.next_day()
+		var cover := r.cover_by_height()
+		var t := r.day_of_year()
+		if t > 35 and t < Balance.SNOW_START - 30:
+			check(cover[4] == 0.0 and r.average_snow() == 0.0, "the mountain is green on %s" % r.date_text())
+		if t > 215 and t < 270 and r.day < Balance.YEAR:
+			check(cover[0] == 1.0, "and all white in midwinter")
+		if t > Balance.SNOW_START and t < 200 or t > 290:
+			for i in range(1, cover.size()):
+				check(cover[i] >= cover[i - 1] - 0.01, "higher ground is never barer, on %s" % r.date_text())
+		if cover[1] < 0.5 and cover[9] > 0.9:
+			spring_mix = spring_mix or t > 300
+			fall_mix = fall_mix or t < 220
+	check(spring_mix, "in spring the valley is green while the peaks are white")
+	check(fall_mix, "in fall the peaks turn white first")
+	check(Resort.snow_cover(20.0, 330) < Resort.snow_cover(20.0, 200), "the same snow is patchier in spring")
+	check(Resort.sun_strength(0) == 1.0 and Resort.sun_strength(Balance.YEAR - 1) == 1.0, "the sun stays strong into June")
+	check(Snowfall.fits(0, false) and Snowfall.fits(1, false) and not Snowfall.fits(2, false) and not Snowfall.fits(1, true), "falling snow shows only at normal speed or paused")
