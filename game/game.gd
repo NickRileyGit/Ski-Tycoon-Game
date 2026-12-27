@@ -65,6 +65,7 @@ func _ready() -> void:
 	hud.guests.pressed.connect(open_office.bind("Skiers"))
 	hud.ticket.pressed.connect(show_ticket)
 	hud.menu.pressed.connect(show_menu)
+	hud.shop.pressed.connect(show_shop)
 	hud.speeds[1].button_pressed = true
 	start(load_save())
 
@@ -184,6 +185,7 @@ func _refresh_bar() -> void:
 	hud.guests.visible = resort.in_season()
 	hud.guests.text = "%s skiers" % Resort.coins(resort.today.get("visitors", 0)) if resort.today.get("open", false) else "Closed today"
 	hud.ticket.text = "Ticket: %d" % resort.ticket
+	hud.shop.text = "%s: %s" % [Balance.TOKEN.many, Resort.coins(resort.tokens)]
 	hud.hint.text = next_step()
 	hud.hint.visible = hud.hint.text != ""
 	hud.skip.visible = tool == "" and not resort.over and not resort.plots.is_empty()
@@ -192,11 +194,18 @@ func _refresh_bar() -> void:
 	hud.hint_box.visible = hud.hint.text != "" or hud.skip.visible
 	hud.hint_box.reset_size()
 
+## Inches at the bottom, and at the top of the highest lift when that is much more.
+func _snowfall(w: Dictionary) -> String:
+	var top: float = Resort.falls_at(resort.top_height(), w).snow
+	return "%d to %d in" % [roundi(w.snow), roundi(top)] if top >= w.snow * 1.25 and roundi(top) > roundi(w.snow) else "%d in" % roundi(w.snow)
+
 func _sky(w: Dictionary) -> String:
 	if w.snow >= 8:
-		return "Big storm, %d in" % w.snow
+		return "Big storm, " + _snowfall(w)
 	if w.snow >= 0.5:
-		return "Snow, %s in" % String.num(w.snow, 1)
+		return "Snow, " + _snowfall(w)
+	if w.rain > 0.0 and Resort.falls_at(resort.top_height(), w).snow >= 1.0:
+		return "Rain, snow up high"
 	if w.rain > 0.0:
 		return "Rain"
 	return "Windy" if w.wind > 30 else "Clear"
@@ -604,7 +613,7 @@ func _build() -> void:
 	if why:
 		hud.say(why)
 		return
-	hud.say("%s: work starts tomorrow." % plan.item.name)
+	hud.say("%s: work starts tomorrow. Click it to finish right away." % plan.item.name)
 	pick_tool("")
 
 func _card_closed() -> void:
@@ -774,8 +783,9 @@ func show_item(item: Dictionary) -> void:
 				["Cost this winter", Resort.coins(-s.get("cost", 0))]]
 		"chalet":
 			for k: String in Balance.MENU:
-				rows.append(_stepper(Balance.MENU[k].name + " price", item.prices[k], func(by: int) -> void: set_to.call(k, item.prices[k] + by)))
-			rows.append("Skiers say: food is %s, drinks are %s." % [_verdict(item.prices.food / float(Balance.MENU.food.fair)), _verdict(item.prices.drink / float(Balance.MENU.drink.fair))])
+				rows.append(_stepper(Balance.MENU[k].name + " price", resort.menu[k], func(by: int) -> void: set_to.call(k, resort.menu[k] + by)))
+			rows.append("Skiers say: food is %s, drinks are %s." % [_verdict(resort.menu.food / float(Balance.MENU.food.fair)), _verdict(resort.menu.drink / float(Balance.MENU.drink.fair))])
+			rows.append("Every chalet on your resort uses these prices.")
 			if t:
 				rows.append(["Food sales today", _signed(t.food), Look.GOOD])
 				rows.append(["Drink sales today", _signed(t.drink), Look.GOOD])
@@ -872,10 +882,38 @@ func _show_project(p: Dictionary) -> void:
 	var closes: Array = resort.net.closed_by(p).map(func(i: Dictionary) -> String: return i.name)
 	if closes:
 		rows.append("Keeps closed: %s." % ", ".join(closes))
-	hud.show_card(("Upgrading %s" if p.has("to") else "%s") % p.item.name, rows, [["Cancel work, get %s back" % Resort.coins(resort.cancel_refund(p)), func() -> void:
+	var price := resort.rush_price(p)
+	rows.append(["Finish it now", Balance.tokens(price), Look.INK if price <= resort.tokens else Look.BAD])
+	rows.append(["You have", Balance.tokens(resort.tokens)])
+	var now := ["Finish now", func() -> void:
+		var why := resort.rush(p)
+		if why:
+			hud.say(why)
+		else:
+			show_item(p.item)]
+	if price > resort.tokens:
+		now = ["Get " + Balance.TOKEN.many, show_shop]
+	hud.show_card(("Upgrading %s" if p.has("to") else "%s") % p.item.name, rows, [now, ["Cancel work, get %s back" % Resort.coins(resort.cancel_refund(p)), func() -> void:
 		if resort.projects.has(p):
 			resort.cancel(p)
 		hud.close_card()]])
+
+## Real payments come much later. For now this explains the tokens and shows what will be here.
+func show_shop() -> void:
+	_refresh_card = Callable()
+	pick_tool("land" if resort.plots.is_empty() else "")
+	var many: String = Balance.TOKEN.many
+	var rows := [["You have", Balance.tokens(resort.tokens)],
+		"%s finish building work right away. One skips %d days. Click anything under construction to use them." % [many, Balance.DAYS_PER_TOKEN]]
+	rows.append("Earn them")
+	if Goals.LIST.is_empty():
+		rows.append(["   Goals", "Coming later"])
+	for g in Goals.LIST:
+		rows.append(["   " + g.name, "Done" if resort.goals_done.has(g.id) else "+%d" % g.tokens, Look.GOOD if resort.goals_done.has(g.id) else Look.INK])
+	rows.append("Buy them")
+	for p: Dictionary in Balance.TOKEN_PACKS:
+		rows.append(["   %s, %s" % [p.name, Resort.coins(p.tokens)], "Coming later"])
+	hud.show_card("%s shop" % Balance.TOKEN.one, rows)
 
 func show_forecast() -> void:
 	_refresh_card = Callable()
@@ -884,14 +922,14 @@ func show_forecast() -> void:
 	var names := ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 	var i := 1
 	for f in resort.weather.forecast():
-		var text := "%d°F, %s" % [f.temp, "rain" if f.rain > 0.05 else "%d in of snow" % f.snow if f.snow >= 1.0 else "windy" if f.wind > 30 else "clear"]
+		var text := "%d°F, %s" % [f.temp, "rain" if f.rain > 0.05 else "%s of snow" % _snowfall(f) if f.snow >= 1.0 else "windy" if f.wind > 30 else "clear"]
 		rows.append([names[(resort.weekday() + i) % 7], text])
 		if resort.snowmakers:
 			var wet := resort.wet_bulb_at(resort.snowmakers[0].at, f)
 			var power := Resort.snow_output(wet)
 			rows.append(["   Snowmaking", "%d°F wet bulb, %s" % [roundi(wet), "too warm" if power == 0.0 else "slow" if power < 0.45 else "good" if power < 0.85 else "great"], Look.BAD if power == 0.0 else Look.GOOD])
 		i += 1
-	rows.append("The third day is the least certain.")
+	rows.append("The third day is the least certain. The bigger number is at your highest lift.")
 	hud.show_card("Next three days", rows)
 
 ## Snow on every run, thinnest first.
@@ -899,6 +937,13 @@ func show_snow() -> void:
 	_refresh_card = show_snow
 	world.picked = {}
 	var rows := [["Average", "%d in" % roundi(resort.average_snow())], "A run opens once its thinnest part has %d inches." % Balance.MIN_DEPTH]
+	if resort.runs:
+		var by_height := resort.snow_by_height()
+		for i: int in [2, 1, 0]:
+			rows.append([["Low runs", "Middle", "High runs"][i], "%d in" % roundi(by_height[i])])
+		if resort.season.get("fell", {}).get("base", 0.0) > 0.0:
+			rows.append(["Fallen this winter, top", "%d in" % roundi(resort.season.fell.top)])
+			rows.append(["Fallen this winter, base", "%d in" % roundi(resort.season.fell.base)])
 	var by_depth := resort.runs.duplicate()
 	by_depth.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.depth < b.depth)
 	for run: Dictionary in by_depth.slice(0, 12):
@@ -955,7 +1000,7 @@ func show_season(s: Dictionary) -> void:
 	pick_tool("")
 	var words := {"dry": "A dry winter", "normal": "A normal winter", "big": "A huge snow year"}
 	var rows := [["Profit from skiing", _signed(s.profit), Look.GOOD if s.profit >= 0 else Look.BAD], ["Coins in the bank", Resort.coins(s.cash)],
-		["Skiers", Resort.coins(s.visitors)], ["Days open", "%d, %s to %s" % [s.days_open, s.get("first_day", ""), s.get("final_day", "")] if s.get("first_day", "") else str(s.days_open)], ["Average happiness", "%d out of 100" % s.happy]]
+		["Skiers", Resort.coins(s.visitors)], ["Days open", "%d, %s to %s" % [s.days_open, s.get("first_day", ""), s.get("final_day", "")] if s.get("first_day", "") else str(s.days_open)], ["Average happiness", "%d out of 100" % s.happy], ["Reputation", str(roundi(s.reputation))]]
 	if s.worst:
 		rows.append("What held you back: %s." % SkiDay.LOSS_TEXT[s.worst].to_lower())
 	if s.turned_away > 50:
@@ -963,7 +1008,9 @@ func show_season(s: Dictionary) -> void:
 	_refresh_card = Callable()
 	hud.show_card("Season %d report" % s.year, rows, [["See the office", func() -> void:
 		speed = 1
-		open_office("Money")], ["On to summer", func() -> void:
+		open_office("Money")], ["Past years", func() -> void:
+		speed = 1
+		open_office("Years")], ["On to summer", func() -> void:
 		speed = 1
 		hud.close_card()]], [words[s.winter], ["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
 		["Parking", _signed(s.income.parking)], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],

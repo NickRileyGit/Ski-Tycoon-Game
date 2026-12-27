@@ -10,7 +10,7 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 6
+const SAVE_VERSION := 7
 const HISTORY_DAYS := 400
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
@@ -31,6 +31,9 @@ var snowmakers: Array[Dictionary] = []
 var projects: Array[Dictionary] = []
 var next_id := 1
 var buzz := Balance.UNKNOWN          ## reputation, which follows fame_target()
+var menu := {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}   ## one price list for every chalet
+var tokens := Balance.START_TOKENS
+var goals_done := {}                 ## goal id -> the day it was reached
 var market := Balance.MARKET         ## people who would come on an ordinary day
 var broke_days := 0
 var winter_on := false               ## the ski season is under way
@@ -46,6 +49,7 @@ var history: Array[Dictionary] = []  ## one short line per ski day, for the char
 var net: Network
 var _by_id := {}
 var _surveys := {}
+var _heights := {}                   ## run id -> height of each section
 var _cover := {}                     ## snowmaker id -> covered_by, until runs change
 var _cover_for := []
 
@@ -292,9 +296,7 @@ func plan_building(kind: String, at: Vector2) -> Dictionary:
 		return _no("Too steep to build on. Find flatter ground.")
 	var item := {"type": "building", "kind": kind, "tiles": tiles, "corner": corner, "level": 0,
 		"at": (Vector2(corner) + Vector2(size) * 0.5) * Balance.TILE, "name": spec.name}
-	if kind == "chalet":
-		item.prices = {"food": Balance.MENU.food.fair, "drink": Balance.MENU.drink.fair}
-	else:
+	if kind != "chalet":
 		item.fee = 0
 	var lines := _clearing_lines(tiles)
 	lines.append([spec.name, spec.cost])
@@ -381,7 +383,55 @@ func wet_bulb_at(at: Vector2, d: Dictionary) -> float:
 	return Weather.wet_bulb(Weather.night_low(d) - lapse(at), d.humid)
 
 func lapse(at: Vector2) -> float:
-	return terrain.height_at(at) / 450.0 * 6.0
+	return _colder(terrain.height_at(at))
+
+static func _colder(height: float) -> float:
+	return height / 450.0 * 6.0
+
+## How many times the snow at the bottom falls at a height.
+static func snow_share(height: float) -> float:
+	var pts: Array = Balance.SNOW_BY_HEIGHT
+	for i in range(1, pts.size()):
+		if height < pts[i][0]:
+			return lerpf(pts[i - 1][1], pts[i][1], maxf(0.0, inverse_lerp(pts[i - 1][0], pts[i][0], height)))
+	return pts[-1][1]
+
+## Inches of snow and rain at a height, from the weather at the bottom. Rain down there can be snow up here.
+static func falls_at(height: float, w: Dictionary) -> Dictionary:
+	var wet: float = w.snow + w.rain * 10.0
+	var share: float = w.snow / wet if wet > 0.0 else 0.0
+	share = maxf(share, clampf((36.0 - w.temp + _colder(height)) / 5.0, 0.0, 1.0))
+	return {"snow": wet * share * snow_share(height), "rain": wet * (1.0 - share) * 0.1}
+
+## The highest point skiers can get to.
+func top_height() -> float:
+	return lifts.reduce(func(h: float, l: Dictionary) -> float: return maxf(h, terrain.height_at(l.top)), 0.0)
+
+func _heights_of(run: Dictionary) -> PackedFloat32Array:
+	if not _heights.has(run.id):
+		var out := PackedFloat32Array()
+		for k in run.sections.size():
+			out.append(terrain.height_at(run.path[mini(k * Balance.SECTION + Balance.SECTION / 2, run.path.size() - 1)]))
+		_heights[run.id] = out
+	return _heights[run.id]
+
+## Average snow on the lowest, middle and highest thirds of the ground your runs cover.
+func snow_by_height() -> Array:
+	var low := INF
+	var high := -INF
+	for r in runs:
+		for h in _heights_of(r):
+			low = minf(low, h)
+			high = maxf(high, h)
+	var sums := [0.0, 0.0, 0.0]
+	var counts := [0, 0, 0]
+	for r in runs:
+		var at := _heights_of(r)
+		for k in at.size():
+			var third := clampi(int((at[k] - low) / maxf(1.0, high - low) * 3.0), 0, 2)
+			sums[third] += r.sections[k]
+			counts[third] += 1
+	return range(3).map(func(i: int) -> float: return sums[i] / maxi(1, counts[i]))
 
 ## How hard a snowmaker can run, 0 to 1.
 static func snow_output(wet_bulb: float) -> float:
@@ -536,10 +586,10 @@ func set_enabled(item: Dictionary, on: bool) -> void:
 	item.enabled = on
 	refresh()
 
-## Changes one setting on something you built, such as a lift's speed or a price.
+## Changes one setting on something you built, such as a lift's speed or a price. Every chalet shares one menu.
 func adjust(item: Dictionary, key: String, value: Variant) -> void:
 	if key in ["food", "drink"]:
-		item.prices[key] = clampi(value, 1, 60)
+		menu[key] = clampi(value, 1, 60)
 	elif key == "fee":
 		item.fee = clampi(value, 0, 40)
 	else:
@@ -643,6 +693,7 @@ func next_day() -> void:
 	_work_on_projects()
 	_turn_season()
 	refresh()
+	Goals.check(self)
 
 ## Winter starts once you can ski, or on Nov 15 whatever the snow. It ends when the snow runs out after Apr 15.
 func _turn_season() -> void:
@@ -773,17 +824,24 @@ func _overnight_snow() -> void:
 			_measure(r)
 		return
 	var sun := smoothstep(273.0, 335.0, day_of_year())   ## Mar 1 to May 1
+	if season.has("fell"):
+		season.fell.base += falls_at(0.0, w).snow
+		season.fell.top += falls_at(top_height(), w).snow
 	for r in runs:
 		var mid: Vector2 = r.path[r.path.size() / 2]
 		var temp: float = w.temp - lapse(mid)
-		var fresh: float = w.snow
-		var melt: float = maxf(0.0, temp - 33.0) * lerpf(Balance.MELT, Balance.SPRING_MELT, sun) + w.rain * 1.2
+		var here := falls_at(terrain.height_at(mid), w)
+		var fresh: float = here.snow
+		var heights := _heights_of(r)
 		var traffic: float = last_day.get("run_load", {}).get(r.id, 0.0)
 		for k in r.sections.size():
-			r.sections[k] = maxf(0.0, r.sections[k] + fresh * 0.75 - melt - 0.06 - traffic * 0.0012)
+			var fell := falls_at(heights[k], w)
+			var melt: float = maxf(0.0, w.temp - _colder(heights[k]) - 33.0) * lerpf(Balance.MELT, Balance.SPRING_MELT, sun) + fell.rain * 1.2
+			var packed := maxf(0.0, r.sections[k] - Balance.PACK_FROM) * Balance.PACKING
+			r.sections[k] = maxf(0.0, r.sections[k] + fell.snow * 0.75 - melt - packed - 0.06 - traffic * 0.0012)
 		if fresh >= 1.0:
 			r.surface = minf(1.0, maxf(r.surface, 0.55) + fresh * 0.09)
-		elif temp > 37.0 or w.rain > 0.05:
+		elif temp > 37.0 or here.rain > 0.05:
 			r.surface = lerpf(r.surface, 0.3, 0.45)
 		else:
 			r.surface = lerpf(r.surface, Balance.RUN_CARE[r.care].rest, 0.18) - minf(0.05, traffic * 0.0002)
@@ -836,34 +894,63 @@ func _run_snowmaker(m: Dictionary) -> void:
 
 func _work_on_projects() -> void:
 	for p: Dictionary in projects.duplicate():
-		if not p.started:
-			p.started = true
-			var fresh: Array = p.item.tiles.filter(func(t: Vector2i) -> bool: return not cleared.has(t))
-			for t: Vector2i in fresh:
-				cleared[t] = true
-			cleared_tiles.emit(fresh)
+		_break_ground(p)
 		p.days_left -= 1
-		if p.days_left > 0:
-			continue
-		projects.erase(p)
-		if p.has("to"):
-			_finish_upgrade(p)
-			continue
-		match p.item.type:
-			"run":
-				# A fresh cut catches up with the snow around it.
-				for r in runs:
-					p.item.sections.fill(maxf(p.item.sections[0], r.depth * 0.8))
-				_measure(p.item)
-				runs.append(p.item)
-			"lift": lifts.append(p.item)
-			"building": buildings.append(p.item)
-			"snowmaker": snowmakers.append(p.item)
-		news.emit("%s is finished." % p.item.name)
+		if p.days_left <= 0:
+			_complete(p)
+
+func _break_ground(p: Dictionary) -> void:
+	if p.started:
+		return
+	p.started = true
+	var fresh: Array = p.item.tiles.filter(func(t: Vector2i) -> bool: return not cleared.has(t))
+	for t: Vector2i in fresh:
+		cleared[t] = true
+	cleared_tiles.emit(fresh)
+
+func _complete(p: Dictionary) -> void:
+	projects.erase(p)
+	if p.has("to"):
+		_finish_upgrade(p)
+		return
+	match p.item.type:
+		"run":
+			# A fresh cut catches up with the snow around it.
+			for r in runs:
+				p.item.sections.fill(maxf(p.item.sections[0], r.depth * 0.8))
+			_measure(p.item)
+			runs.append(p.item)
+		"lift": lifts.append(p.item)
+		"building": buildings.append(p.item)
+		"snowmaker": snowmakers.append(p.item)
+	news.emit("%s is finished." % p.item.name)
+
+# ---------------------------------------------------------------- tokens
+
+## Tokens to finish this work today.
+func rush_price(project: Dictionary) -> int:
+	return maxi(1, ceili(project.days_left / Balance.DAYS_PER_TOKEN))
+
+func rush(project: Dictionary) -> String:
+	if not projects.has(project):
+		return "That work is already done."
+	var price := rush_price(project)
+	if price > tokens:
+		return "You need %s and have %d." % [Balance.tokens(price), tokens]
+	tokens -= price
+	_break_ground(project)
+	_complete(project)
+	refresh()
+	return ""
+
+## The one way tokens come in, for goals now and the shop later.
+func earn_tokens(n: int) -> void:
+	tokens += n
+	changed.emit()
 
 func _blank_season() -> Dictionary:
 	return {"income": SkiDay.no_income(), "costs": {}, "items": {}, "land": 0, "building": 0, "days_open": 0, "visitors": 0,
-		"happy_sum": 0.0, "turned_away": 0, "best_day": 0, "best_date": "", "losses": {}, "first_day": "", "final_day": ""}
+		"happy_sum": 0.0, "turned_away": 0, "best_day": 0, "best_date": "", "losses": {}, "first_day": "", "final_day": "", "fell": {"base": 0.0, "top": 0.0}}
 
 func _end_season() -> void:
 	winter_on = false
@@ -872,6 +959,8 @@ func _end_season() -> void:
 	last_season.year = year()
 	last_season.winter = weather.winter
 	last_season.runs = runs.size()
+	last_season.lifts = lifts.size()
+	last_season.reputation = buzz
 	last_season.happy = season.happy_sum / maxi(1, season.visitors)
 	last_season.profit = profit(season)
 	last_season.cash = cash
@@ -911,6 +1000,8 @@ func restore(d: Dictionary) -> bool:
 		d.version = 6
 		for r: Dictionary in d.runs:
 			r.skied = d.day
+	if d.get("version", 0) == 6:
+		d = _from_version_6(d)
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -922,6 +1013,7 @@ func restore(d: Dictionary) -> bool:
 	net.forget()
 	_by_id = {}
 	_cover = {}
+	_heights = {}
 	# Loading makes copies, so point each upgrade back at the thing it is for.
 	for p in projects:
 		if p.has("to"):
@@ -936,6 +1028,33 @@ func restore(d: Dictionary) -> bool:
 	if easy_fame:
 		_rescore_fame()
 	return true
+
+## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
+func _from_version_6(old: Dictionary) -> Dictionary:
+	var d := old.duplicate(true)
+	d.version = 7
+	d.tokens = Balance.START_TOKENS
+	d.goals_done = {}
+	d.menu = {}
+	var chalets: Array = d.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "chalet")
+	for k: String in Balance.MENU:
+		# The price most chalets have, or the first one's if they all differ.
+		var votes := {}
+		for b: Dictionary in chalets:
+			votes[b.prices[k]] = votes.get(b.prices[k], 0) + 1
+		d.menu[k] = Balance.MENU[k].fair
+		for price: int in votes:
+			if votes[price] == votes.values().max():
+				d.menu[k] = price
+				break
+	for b: Dictionary in d.buildings:
+		b.erase("prices")
+	for p: Dictionary in d.projects:
+		p.item.erase("prices")
+	# Reputation only moves on ski days, so until the next one it is what last winter ended with.
+	if d.seasons and not d.winter_on and d.season.days_open == 0:
+		d.seasons[-1].reputation = d.buzz
+	return d
 
 ## Reputation used to be plain happiness, so two good runs could reach 90. Score it the new way at once.
 func _rescore_fame() -> void:
@@ -1045,7 +1164,7 @@ func _first_bare(run: Dictionary) -> int:
 	return -1
 
 func _saved() -> Array[String]:
-	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz", "market",
+	return ["cash", "day", "ticket", "plots", "cleared", "runs", "lifts", "buildings", "snowmakers", "projects", "next_id", "buzz", "market", "menu", "tokens", "goals_done",
 		"broke_days", "winter_on", "idle_days", "over", "season", "last_season", "last_day", "seasons", "history"]
 
 static func coins(n: int) -> String:

@@ -28,6 +28,9 @@ func _init() -> void:
 	test_upgrades(land)
 	test_reputation(land)
 	test_growth()
+	test_height_snow(land)
+	test_menu_and_years(land)
+	test_tokens(land)
 	test_seen_from_behind()
 	print("%d of %d checks passed" % [checks - failed, checks])
 	quit(1 if failed else 0)
@@ -305,7 +308,7 @@ func test_snowmaking(land: Object) -> void:
 	for guns: int in opens:
 		print("%d runs with snowmakers: opens %s, closes %s, %d days open" % [guns, none.date_text(roundi(opens[guns])), none.date_text(roundi(closes[guns])), skied[guns]])
 	check(opens[3] < opens[0] - 7.0, "snowmakers open the season earlier")
-	check(closes[3] > closes[0] + 7.0, "and keep it going later")
+	check(closes[3] > closes[0] + 2.0, "and keep it going a little later, now that natural snow is deeper up the hill")
 
 func test_circles(land: Object) -> void:
 	var r := opened(land)
@@ -431,8 +434,7 @@ func big_resort(lifts: int, runs_each: int) -> Resort:
 			r.runs.append({"id": id + 1 + k, "type": "run", "name": "R", "path": path, "tiles": [], "rating": ["green", "blue", "black"][k % 3], "steepest": 0.3,
 				"length_ft": int(RunShape.length(path) * 10), "drop_ft": 900, "depth": 40.0, "mean": 40.0, "sections": Resort._sections(path, 40.0),
 				"surface": 0.7, "enabled": true, "care": "extra"})
-		r.buildings.append({"id": id + 50, "type": "building", "kind": "chalet", "level": 2, "name": "Lodge", "tiles": [], "at": Vector2(x + 20, 900),
-			"prices": {"food": 14, "drink": 5}, "paid": 0})
+		r.buildings.append({"id": id + 50, "type": "building", "kind": "chalet", "level": 2, "name": "Lodge", "tiles": [], "at": Vector2(x + 20, 900), "paid": 0})
 		r.buildings.append({"id": id + 51, "type": "building", "kind": "parking", "level": 3, "name": "Bus", "tiles": [], "at": Vector2(x, 960), "fee": 0, "paid": 0})
 	r.day = 225
 	r.winter_on = true
@@ -491,6 +493,92 @@ func test_reputation(land: Object) -> void:
 	var again := Resort.new(land, 1)
 	again.restore(bytes_to_var(var_to_bytes(r.save())))
 	check(again.notice == "" and again.buzz == r.buzz, "only once")
+
+func test_height_snow(land: Object) -> void:
+	var cold := {"snow": 10.0, "rain": 0.0, "temp": 20}
+	var base: float = Resort.falls_at(0.0, cold).snow
+	var middle: float = Resort.falls_at(250.0, cold).snow
+	var peak: float = Resort.falls_at(500.0, cold).snow
+	check(base == 10.0 and middle > base * 2.0 and peak > middle * 1.1 and peak < base * 3.0, "snow by height follows real resorts: %.1f %.1f %.1f" % [base, middle, peak])
+	var mild := {"snow": 0.0, "rain": 0.5, "temp": 38}
+	check(Resort.falls_at(0.0, mild).snow == 0.0 and Resort.falls_at(500.0, mild).snow > 0.0, "rain in the valley can be snow at the top")
+	var sums := [0.0, 0.0, 0.0]
+	var deepest := 0.0
+	for seed_value in range(1, 25):
+		var r := opened(land, seed_value)
+		Autopilot.run_days(r, 60)
+		var run := r.runs[0].duplicate(true)
+		run.merge({"id": 950, "path": RunShape.even(PackedVector2Array([Vector2(880, 60), Vector2(880, 260)]), 4.0)}, true)
+		run.sections = Resort._sections(run.path, 0.0)
+		r.runs.append(run)
+		while r.day < 304:
+			r.next_day()
+			var w := r.weather.today()
+			for i in 3:
+				sums[i] += Resort.falls_at([0.0, 250.0, 500.0][i], w).snow / 24.0
+			deepest = maxf(deepest, run.mean)
+		var levels := r.snow_by_height()
+		check(levels[2] > levels[0], "high ground holds more snow than low ground")
+	print("average winter to Apr 1: %d in at the base, %d in the middle, %d at the peak. deepest high run %d" % [sums[0], sums[1], sums[2], deepest])
+	check(sums[0] > 100 and sums[0] < 220 and sums[2] > 300 and sums[2] < 520, "in the range real resorts report")
+	check(deepest < 260.0, "deep snow packs down")
+
+func test_menu_and_years(land: Object) -> void:
+	var f := FileAccess.open("res://tests/version_6.save", FileAccess.READ)
+	var old: Dictionary = f.get_var()
+	var r := Resort.new(land, 1)
+	check(r.restore(old) and r.today.open, "a save from the sixth release loads")
+	check(r.seasons.size() == old.seasons.size() and r.seasons[0].profit == old.seasons[0].profit, "with its past winters")
+	check(r.menu.food in [14, 17] and not r.buildings[0].has("prices"), "and one menu for the resort")
+	var chalets := r.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "chalet")
+	r.adjust(chalets[0], "food", 20)
+	r.projects.clear()
+	r.refresh()
+	for b: Dictionary in chalets:
+		check(r.today.items[b.id].food == r.today.items[b.id].food_sold * 20, "a price set at one chalet counts at every chalet")
+	r.menu.food = 14
+	var winters := r.seasons.size()
+	Autopilot.run_days(r, Balance.YEAR)
+	check(r.seasons.size() == winters + 1 and r.seasons[-1].reputation > 0.0 and not r.seasons[0].has("reputation"), "winters from now on record reputation")
+	check(r.seasons[-1].has("lifts"), "and lifts")
+	Autopilot.run_days(r, Balance.YEAR)
+	check(r.seasons[-1].fell.top > r.seasons[-1].fell.base, "and snowfall")
+	var summer := old.duplicate(true)
+	summer.winter_on = false
+	summer.season.days_open = 0
+	var s := Resort.new(land, 1)
+	s.restore(summer)
+	check(s.seasons[-1].reputation == summer.buzz, "loading in summer still knows last winter's reputation")
+
+func test_tokens(land: Object) -> void:
+	var r := opened(land)
+	check(r.tokens == Balance.START_TOKENS, "everyone starts with a few tokens")
+	var p := r.projects[0]
+	var price := r.rush_price(p)
+	r.tokens = price - 1
+	check(r.rush(p) != "" and r.projects.has(p) and r.tokens == price - 1, "too few tokens changes nothing")
+	r.tokens = 200
+	var cash := r.cash
+	check(r.rush(p) == "" and r.tokens == 200 - price and r.cash == cash and not r.projects.has(p), "tokens finish work right away")
+	check(r.find(p.item.id).size() > 0 and p.item.tiles.all(func(t: Vector2i) -> bool: return r.cleared.has(t)), "and it is really there, with its trees cleared")
+	check(r.rush(p) != "" and r.tokens == 200 - price, "it can't be paid for twice")
+	while r.projects:
+		r.rush(r.projects[0])
+	r.cash = 5_000_000
+	r.upgrade(r.lifts[0])
+	check(r.rush(r.projects[0]) == "" and r.lifts[0].kind == "double", "upgrades finish too")
+	var kept := Resort.new(land, 1)
+	kept.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(kept.tokens == r.tokens, "tokens are saved")
+	Goals.LIST.assign([{"id": "test", "name": "Test", "tokens": 40, "reached": func(x: Resort) -> bool: return x.lifts.size() > 0}])
+	var before := r.tokens
+	r.next_day()
+	r.next_day()
+	check(r.tokens == before + 40, "a goal pays once")
+	kept.restore(bytes_to_var(var_to_bytes(r.save())))
+	kept.next_day()
+	check(kept.tokens == before + 40, "even after loading")
+	Goals.LIST.clear()
 
 func test_growth() -> void:
 	var small := big_resort(1, 6)

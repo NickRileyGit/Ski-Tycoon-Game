@@ -206,9 +206,9 @@ static func _sell_lunch(r: Resort, out: Dictionary, seats: int) -> void:
 		var it: Dictionary = out.items[b.id]
 		it.guests = int(guests)
 		for k: String in Balance.MENU:
-			var sold := int(guests * buyers(k, b.prices[k]))
+			var sold := int(guests * buyers(k, r.menu[k]))
 			it[k + "_sold"] = sold
-			it[k] = sold * int(b.prices[k])
+			it[k] = sold * int(r.menu[k])
 			it.cost += sold * Balance.MENU[k].supplies
 			out.income[k] += it[k]
 			out.costs.supplies += sold * Balance.MENU[k].supplies
@@ -225,15 +225,9 @@ static func _park(r: Resort, out: Dictionary) -> void:
 			out.items[b.id].fees = cars * int(b.fee)
 			out.income.parking += cars * int(b.fee)
 
-## How far menu prices sit over fair, averaged over the chalets. 0.5 is half again too much.
+## How far menu prices sit over fair. 0.5 is half again too much.
 static func _menu_over(r: Resort) -> float:
-	var over := 0.0
-	var n := 0
-	for b in r.open_buildings():
-		if b.kind == "chalet":
-			over += (b.prices.food / float(Balance.MENU.food.fair) - 1.0) * 0.65 + (b.prices.drink / float(Balance.MENU.drink.fair) - 1.0) * 0.35
-			n += 1
-	return over / maxi(1, n)
+	return (r.menu.food / float(Balance.MENU.food.fair) - 1.0) * 0.65 + (r.menu.drink / float(Balance.MENU.drink.fair) - 1.0) * 0.35
 
 static func _fee(r: Resort) -> float:
 	var sum := 0.0

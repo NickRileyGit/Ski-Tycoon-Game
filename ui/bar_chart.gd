@@ -4,12 +4,15 @@ extends Control
 
 const GRID := Color("d5dae8")
 
+signal picked(index: int)     ## a bar was clicked
+
 var title := ""
 var values: Array = []        ## numbers, oldest first
 var names: Array = []         ## a date for each
 var suffix := ""
 var bar_color := Color("2b6fdb")
 var loss_color := Look.BAD
+var empty := "Nothing yet. Check back once you've opened."
 var top := 0.0                ## fixed top of the scale, or 0 to fit
 var _hover := -1
 
@@ -33,6 +36,8 @@ func _gui_input(e: InputEvent) -> void:
 		if i != _hover:
 			_hover = i
 			queue_redraw()
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			picked.emit(i)
 
 func _step() -> float:
 	return size.x / maxi(10, values.size())
@@ -41,7 +46,7 @@ func _draw() -> void:
 	var f := get_theme_default_font()
 	draw_string(f, Vector2(0, 18), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.INK)
 	if values.is_empty():
-		draw_string(f, Vector2(0, 80), "Nothing yet. Check back once you've opened.", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Look.SOFT)
+		draw_string(f, Vector2(0, 80), empty, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Look.SOFT)
 		return
 	var hi: float = maxf(1.0, top if top else values.max())
 	var lo: float = minf(0.0, values.min())

@@ -24,6 +24,7 @@ var skip := Button.new()
 var finish := Button.new()              ## ends a spring season early
 var ticket := Button.new()
 var menu := Button.new()
+var shop := Button.new()
 var ratings := Button.new()
 var tools := {}
 var speeds := {}
@@ -117,7 +118,7 @@ func _build_bottom() -> void:
 	ratings.toggled.connect(func(on: bool) -> void: ratings_toggled.emit(on))
 	menu.text = "Menu"
 	office_button.text = "Office"
-	for b: Button in [office_button, ratings, ticket, menu]:
+	for b: Button in [office_button, ratings, ticket, shop, menu]:
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size.y = 42
 		row.add_child(b)
