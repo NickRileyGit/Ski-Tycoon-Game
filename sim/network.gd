@@ -130,8 +130,8 @@ func _open(r: Resort) -> void:
 			problems[run.id] = "Roped off while %s is being built" % shut[run.id]
 		elif not run.enabled:
 			problems[run.id] = "You closed it"
-		elif run.depth < Balance.MIN_DEPTH:
-			problems[run.id] = "Needs %d in of snow, thinnest part has %d" % [Balance.MIN_DEPTH, run.depth]
+		elif run.depth < run.needs:
+			problems[run.id] = "Needs %s of snow, thinnest part has %s" % [Balance.feet(run.needs), Balance.feet(run.depth)]
 		else:
 			ready_runs[run.id] = run
 	var wind: float = r.weather.today().wind

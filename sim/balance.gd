@@ -73,8 +73,9 @@ const BUILDINGS := {
 ## Real machines start at about 28 F wet bulb and make the most at about 15 F and below.
 const SNOWMAKER := {"name": "Snowmaker", "cost": 18_000, "days": 3, "nightly": 170,
 	"warmest": 28.0, "best": 15.0, "least": 0.15, "feet": 16_000.0, "radius": 48.0}   ## feet: cubic feet of snow on the best night
-const SNOW_TARGETS := {"off": {"name": "Off", "depth": 0.0}, "thin": {"name": "18 in", "depth": 18.0},
-	"deep": {"name": "36 in", "depth": 36.0}, "most": {"name": "60 in", "depth": 60.0}}
+## extra: inches on top of what each run needs to open.
+const SNOW_TARGETS := {"off": {"name": "Off"}, "thin": {"name": "Just open", "extra": 4.0},
+	"deep": {"name": "+1 ft", "extra": 12.0}, "most": {"name": "+3 ft", "extra": 36.0}}
 const SNOWMAKER_REACH := 40.0  ## px from a run
 const SECTION := 5             ## points of a run that share one snow depth, 200 ft
 
@@ -144,7 +145,12 @@ const FAME_UP := 0.02        ## of the gap closed each open day
 const FAME_DOWN := 0.04      ## it is easier to lose
 const FAMES := [[0, "Poor"], [25, "Shaky"], [35, "Unknown"], [48, "Known nearby"], [60, "Well liked"],
 	[72, "Known across the country"], [84, "Famous"], [94, "Legendary"]]
-const MIN_DEPTH := 12.0      ## inches a run needs to open
+## Feet of snow a run needs to open, by how steep its steepest stretch is. A smooth, gentle run opens on
+## the 18 inch base Breckenridge and Loveland start with. Mammoth's steeps open at about 3 ft and Arapahoe
+## Basin's steepest ground at 4 or more, because machines can't smooth it and skiers scrape it bare.
+const NEEDS := [[0.15, 1.5], [0.25, 2.0], [0.40, 3.0], [0.60, 4.5]]
+const ROCK_NEEDS := 1.0      ## more feet on the rockiest ground, to bury the boulders
+const PART_ROCKY := 0.25     ## of the way to solid rock, enough to say so
 
 const RUN_HALF_WIDTH := 5.5  ## px
 const JOIN := 26.0           ## px: how close ends must be to connect
@@ -160,6 +166,10 @@ static func building(b: Dictionary, level := -1) -> Dictionary:
 	if level > 0:
 		spec.merge(BUILDING_UPGRADES[b.kind][level - 1], true)
 	return spec
+
+## Snow on the ground in feet. Rounds down, so a run just short of enough never looks ready.
+static func feet(inches: float) -> String:
+	return "%s ft" % String.num(floorf(inches / 12.0 * 10.0 + 0.001) / 10.0, 1).trim_suffix(".0")
 
 static func tokens(n: int) -> String:
 	return "%d %s" % [n, TOKEN.one if n == 1 else TOKEN.many]

@@ -10,7 +10,7 @@ signal season_ended(report: Dictionary)
 signal went_broke
 signal news(text: String)
 
-const SAVE_VERSION := 8
+const SAVE_VERSION := 9
 const HISTORY_DAYS := 400
 const PACK_STEP := 50.0              ## px of height between the entries of pack
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
@@ -185,7 +185,7 @@ func plan_run(drawn: PackedVector2Array, quick := false) -> Dictionary:
 	var path := RunShape.smooth(pts)
 	var shape := RunShape.read(terrain, path)
 	var tiles := _tiles_along(path, Balance.RUN_HALF_WIDTH)
-	var item := {"type": "run", "path": path, "tiles": tiles, "rating": Land.rating(shape.steepest), "steepest": shape.steepest,
+	var item := {"type": "run", "path": path, "tiles": tiles, "rating": Land.rating(shape.steepest), "steepest": shape.steepest, "rocky": shape.rocky, "needs": shape.needs,
 		"length_ft": int(RunShape.length(path) * Balance.FT_PER_PX),
 		"drop_ft": int(shape.drop * Balance.SLOPE_SCALE * Balance.FT_PER_PX), "depth": 0.0, "mean": 0.0, "sections": _sections(path, 0.0), "surface": 0.6, "enabled": true, "care": "normal"}
 	item.name = _run_name(item.rating)
@@ -689,8 +689,8 @@ func next_day() -> void:
 	weather.advance(day)
 	if day == Balance.SEASON_START - 3:
 		# The first winter always starts with one good storm, so opening day has snow.
-		weather.days[2].merge({"snow": 11.0, "rain": 0.0, "temp": 25}, true)
-		weather.days[1].merge({"snow": 8.0, "rain": 0.0, "temp": 24}, true)
+		weather.days[2].merge({"snow": 17.0, "rain": 0.0, "temp": 25}, true)
+		weather.days[1].merge({"snow": 13.0, "rain": 0.0, "temp": 24}, true)
 	_overnight_snow()
 	_work_on_projects()
 	_turn_season()
@@ -704,7 +704,7 @@ func _turn_season() -> void:
 	var ski := can_ski()
 	if winter_on:
 		idle_days = 0 if ski else idle_days + 1
-		var bare := not runs.any(func(r: Dictionary) -> bool: return r.depth >= Balance.MIN_DEPTH)
+		var bare := not runs.any(func(r: Dictionary) -> bool: return r.depth >= r.needs)
 		if t > Balance.LATEST_CLOSE or t > Balance.SEASON_END and (bare or idle_days >= Balance.IDLE_DAYS):
 			_end_season()
 	elif t >= Balance.EARLIEST_OPEN and t <= Balance.SEASON_END and (ski or t >= Balance.SEASON_START):
@@ -912,13 +912,13 @@ func average_snow() -> float:
 	return deep / maxf(1.0, feet)
 
 func _run_snowmaker(m: Dictionary) -> void:
-	var target: float = Balance.SNOW_TARGETS[m.target].depth
+	var extra: float = Balance.SNOW_TARGETS[m.target].get("extra", 0.0)
 	var wet := wet_bulb_at(m.at, weather.today())
 	var covered := cover_of(m).filter(func(c: Array) -> bool: return find(c[0].id).size() > 0)
 	var thin := []   ## [run, section] for every part that still needs snow
 	for c: Array in covered:
 		for k: int in c[1]:
-			if c[0].sections[k] < target:
+			if c[0].sections[k] < c[0].needs + extra:
 				thin.append([c[0], k])
 	if m.target == "off":
 		m.why = "Switched off"
@@ -933,7 +933,7 @@ func _run_snowmaker(m: Dictionary) -> void:
 		m.made = inches_made(thin.size(), wet)
 		m.cost = Balance.SNOWMAKER.nightly
 		for t: Array in thin:
-			t[0].sections[t[1]] = minf(target, t[0].sections[t[1]] + m.made)
+			t[0].sections[t[1]] = minf(t[0].needs + extra, t[0].sections[t[1]] + m.made)
 			t[0].surface = maxf(t[0].surface, 0.55)
 
 func _work_on_projects() -> void:
@@ -1049,6 +1049,10 @@ func restore(d: Dictionary) -> bool:
 		d = d.duplicate(true)
 		d.version = 8
 		d.pack = _bare_pack()
+	var one_depth: bool = d.get("version", 0) == 8
+	if one_depth:
+		d = d.duplicate(true)
+		d.version = 9
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
@@ -1058,6 +1062,10 @@ func restore(d: Dictionary) -> bool:
 		else:
 			set(k, d[k])
 	net.forget()
+	for r: Dictionary in all_of("run"):
+		var shape := RunShape.read(terrain, r.path)
+		r.rocky = shape.rocky
+		r.needs = shape.needs
 	_by_id = {}
 	_cover = {}
 	_heights = {}
@@ -1076,6 +1084,8 @@ func restore(d: Dictionary) -> bool:
 		_rescore_fame()
 	if little_snow and winter_on:
 		_catch_up_snow()
+	if one_depth and runs:
+		_explain_needs()
 	return true
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
@@ -1116,6 +1126,16 @@ func _catch_up_snow() -> void:
 		var text := "It snows more now, and runs built in winter start with the snow that has already fallen there. Your runs went from %d to %d inches on average." % [roundi(was), roundi(average_snow())]
 		notice = text if notice == "" else notice + "\n\n" + text
 	refresh()
+
+## Every run used to open on 12 inches. Says so, and names any that the new rule shuts today.
+func _explain_needs() -> void:
+	var text := "Runs now need different amounts of snow to open, like real ones: 1.5 ft on gentle, smooth ground, and up to 5.5 ft where it is steep and rocky. Click Snow on the top bar to see what each of yours needs."
+	if winter_on:
+		var shut := runs.filter(func(r: Dictionary) -> bool: return r.enabled and r.depth >= 12.0 and r.depth < r.needs)
+		if shut:
+			var names := shut.slice(0, 6).map(func(r: Dictionary) -> String: return r.name)
+			text += "\n\nWaiting for more snow now: %s%s." % [", ".join(names), " and %d more" % (shut.size() - 6) if shut.size() > 6 else ""]
+	notice = text if notice == "" else notice + "\n\n" + text
 
 ## Reputation used to be plain happiness, so two good runs could reach 90. Score it the new way at once.
 func _rescore_fame() -> void:

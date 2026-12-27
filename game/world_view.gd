@@ -134,7 +134,7 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
 	var thin := PackedByteArray()
 	for d: float in run.sections:
-		thin.append(1 if _some_snow and d < Balance.MIN_DEPTH else 0)
+		thin.append(1 if _some_snow and d < run.needs else 0)
 	if p.get("thin") != thin:
 		p.thin = thin
 		_shape_snow(run, p)

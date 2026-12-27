@@ -25,7 +25,9 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **Growing.** The number of people who might come follows how many skiers your lifts and runs can take, with no ceiling, and word spreads faster with a better reputation. Reputation starts at 40, and near 100 takes about 30 green, 50 blue and 50 black runs that are all run well. Click Reputation on the top bar to see where it is heading. You also need parking and chalet seats for them.
 
-**Snowmakers** go beside a run and cover the yellow circle around them, so long runs need several. They only work when the wet bulb temperature (temperature and dryness together) is 28°F or colder, and make more as it gets colder. The resort opens as soon as a run has 12 inches from top to bottom, from Oct 15, or on Nov 15 at the latest. After Apr 15 it stays open while the snow lasts, or until you close for summer.
+**Snowmakers** go beside a run and cover the yellow circle around them, so long runs need several. They only work when the wet bulb temperature (temperature and dryness together) is 28°F or colder, and make more as it gets colder. The resort opens as soon as a run has enough snow from top to bottom, from Oct 15, or on Nov 15 at the latest. After Apr 15 it stays open while the snow lasts, or until you close for summer.
+
+**Snow a run needs.** Gentle, smooth runs open on 1.5 ft. Steeper ones need up to 4.5 ft, and rocky ground or bare rock above the trees adds up to another foot. The thinnest 200 ft decides. You see the figure while you draw a run, on its card, and under Snow on the top bar. The numbers are `Balance.NEEDS` and come from real resorts.
 
 **Snow.** The odds of snow and how much falls each month are Vail's real averages, plus 10%, and whole winters vary as much as real ones do. The top of the mountain gets about two and a half times the snow of the valley, like real resorts, and rain at the bottom can be snow at the top. Click Snow on the top bar to compare.
 
