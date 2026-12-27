@@ -27,7 +27,7 @@ var offers: Array[Dictionary] = []   ## {kind, target, coins, tokens}
 var year := 0                        ## the winter they are for
 var picked := -1
 var done := false                    ## the goal was reached and paid
-var past: Array[Dictionary] = []     ## {year, text, won, prize}
+var past: Array[Dictionary] = []     ## the goals you picked, each with {year, won}
 
 func _init(r: Resort, seed_: int) -> void:
 	resort = r
@@ -60,7 +60,9 @@ func finish() -> Dictionary:
 		return {}
 	if not done and _now(g) >= _aim(g):
 		_win(g)
-	var out := {"year": year, "text": text(g), "won": done, "prize": prize(g)}
+	# The goal itself is kept, not its words, because the dates in them depend on the country.
+	var out := g.duplicate()
+	out.merge({"year": year, "won": done})
 	past.append(out)
 	return out
 

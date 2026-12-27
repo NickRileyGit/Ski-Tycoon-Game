@@ -118,7 +118,7 @@ func start(saved := {}) -> void:
 	_changed()
 
 func _settle(country: String) -> void:
-	resort.country = country
+	resort.settle(country)
 	hud.say("Welcome to %s!" % Countries.in_sentence(country))
 	_changed()
 
@@ -1152,7 +1152,7 @@ func show_season(s: Dictionary) -> void:
 	if s.worst:
 		rows.append("What held you back: %s." % SkiDay.loss_text(s.worst).to_lower())
 	if s.get("goal", {}):
-		rows.insert(2, ["Goal: " + s.goal.text, "Reached" if s.goal.won else "Missed", Look.GOOD if s.goal.won else Look.BAD])
+		rows.insert(2, ["Goal: " + resort.winter_goals.text(s.goal), "Reached" if s.goal.won else "Missed", Look.GOOD if s.goal.won else Look.BAD])
 	if s.turned_away > 50:
 		rows.append("%s people were turned away because parking was full." % Resort.coins(s.turned_away))
 	_refresh_card = Callable()

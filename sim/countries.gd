@@ -18,10 +18,13 @@ const BY_CONTINENT := {
 	"Oceania": ["Australia", "New Zealand"],
 }
 
-## Where winter really comes in the middle of the year.
+## Where winter comes in the middle of the year, so the calendar is half a year ahead.
 const SOUTHERN := ["Argentina", "Australia", "Chile", "Lesotho", "New Zealand", "South Africa"]
 
 static var NAMES: Array = BY_CONTINENT.values().reduce(func(all: Array, some: Array) -> Array: return all + some, [])
+
+static func is_southern(country: String) -> bool:
+	return country in SOUTHERN
 
 ## The name as it reads in the middle of a sentence: "the United States", "Canada".
 static func in_sentence(country: String) -> String:

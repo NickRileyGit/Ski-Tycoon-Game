@@ -22,7 +22,7 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 		var latest := g.past.slice(-3)
 		latest.reverse()
 		for p: Dictionary in latest:
-			office._cells(grid, ["Year %d: %s" % [p.year, p.text], "Reached" if p.won else "Missed", p.prize if p.won else ""], Look.GOOD if p.won else Look.INK)
+			office._cells(grid, ["Year %d: %s" % [p.year, g.text(p)], "Reached" if p.won else "Missed", WinterGoals.prize(p) if p.won else ""], Look.GOOD if p.won else Look.INK)
 	var done := Goals.LIST.filter(func(x: Dictionary) -> bool: return r.goals_done.has(x.id)).size()
 	into.add_child(office._label("Achievements, %d of %d" % [done, Goals.LIST.size()], 28))
 	var list := GridContainer.new()

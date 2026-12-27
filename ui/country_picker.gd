@@ -75,7 +75,7 @@ func _choose(country: String) -> void:
 		_buttons[c].set_pressed_no_signal(c == country)
 	_go.disabled = country == ""
 	_go.text = "Pick a country" if country == "" else "Choose " + Countries.in_sentence(country)
-	_note.text = "Winter there is really June to September. In the game it still runs from November to April." if country in Countries.SOUTHERN else ""
+	_note.text = "South of the equator, so winter comes in the middle of the year." if Countries.is_southern(country) else ""
 
 ## A heading over its countries, which read down each column.
 func _continent(continent: String) -> Control:

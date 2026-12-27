@@ -390,11 +390,13 @@ static func season_curve(r: Resort) -> float:
 	for i in pts.size() - 1:
 		if t >= pts[i][0]:
 			s = lerpf(pts[i][1], pts[i + 1][1], clampf((t - pts[i][0]) / float(pts[i + 1][0] - pts[i][0]), 0.0, 1.0))
-	if is_holiday(t):
+	if is_holiday(t, Countries.is_southern(r.country)):
 		s *= 1.45
 	return s
 
-static func is_holiday(t: int) -> bool:
+static func is_holiday(t: int, southern := false) -> bool:
+	if southern:
+		return (t >= 216 and t <= 229) or (t >= 259 and t <= 262)   ## The July school holidays, Jul 5 to 18, and a long weekend from Aug 17
 	return (t >= 203 and t <= 216) or (t >= 259 and t <= 262)   ## Dec 21 to Jan 3, and Presidents' weekend
 
 static func weather_pull(w: Dictionary) -> float:

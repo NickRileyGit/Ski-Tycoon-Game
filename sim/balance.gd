@@ -7,7 +7,7 @@ const TILE := 8.0            ## world px per tile
 const FT_PER_PX := 10.0      ## one tile is 80 ft
 const SLOPE_SCALE := 0.37    ## heights are exaggerated for looks; this undoes it
 
-# --- Calendar (day 0 is June 1) ---
+# --- Calendar (day 0 is June 1, or December 1 in southern countries. The dates below are the northern ones) ---
 const YEAR := 365
 const SNOW_START := 122      ## Oct 1, when snow can start to stay on the ground
 const EARLIEST_OPEN := 136   ## Oct 15, if there is enough snow
