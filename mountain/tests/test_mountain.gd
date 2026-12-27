@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_test_land_is_repeatable()
 	_test_slices_join_up()
 	_test_clearing()
+	_test_snow_marks()
 	_test_from_behind()
 	_test_from_above()
 	await _test_camera()
@@ -57,6 +58,25 @@ func _test_slices_join_up() -> void:
 			var j := right.tiles.find(left.tiles[i])
 			_check(j >= 0 and right.corners[j] == left.corners[i] - Vector2i(SlicePainter.WIDTH, 0), "sprite on %s joins up" % left.tiles[i])
 	_check(crossing > 0, "some sprites cross the edge")
+
+
+func _test_snow_marks() -> void:
+	# Snow lasts all summer near the summits and nowhere else, and deep snow hides everything.
+	var slice := SlicePainter.survey(5)
+	var marks := SlicePainter.compose(slice, {})[2]
+	var lasting := 0
+	for x in range(0, marks.get_width(), 2):
+		for y in range(0, marks.get_height(), 2):
+			var mark := marks.get_pixel(x, y)
+			var need := mark.g * (1.0 - SlicePainter.LOWEST_MARK) + SlicePainter.LOWEST_MARK
+			_check(need < 1.0, "full cover is white everywhere")
+			if need <= 0.0:
+				lasting += 1
+				_check(mark.r * SlicePainter.MARKED_HEIGHT > SlicePainter.LASTING.x - 3.0, "no summer snow low down")
+	_check(lasting > 50, "patches of snow stay by the summit (%d)" % lasting)
+	_check(slice.sprites.size() == slice.summer_sprites.size(), "every tree has a summer look")
+	for i in slice.sprites.size():
+		_check(slice.sprites[i].get_size() == slice.summer_sprites[i].get_size(), "of the same size")
 
 
 func _test_clearing() -> void:

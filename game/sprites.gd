@@ -24,6 +24,7 @@ static var tow_shed: Texture2D
 static var parkings: Array[Texture2D] = []  ## by level
 static var big_hut: Texture2D
 static var works: Texture2D
+static var _summer := {}                    ## a picture with snow on it -> the same one without
 
 static func load_all() -> void:
 	if not skiers.is_empty():
@@ -64,6 +65,27 @@ static func load_all() -> void:
 	parkings = [_parking(), _deck(1), _deck(2), _terminal()]
 	works = _works()
 	snowmaker = _snowmaker()
+	const GRASS := {"8fabd4": "5d8c43"}
+	for t in chalets:
+		_thaw(t, GRASS.merged({"ffffff": "8a4f2d"}))
+	for t: Texture2D in [hut, big_hut, fast_hut, tow_shed]:
+		_thaw(t, GRASS.merged({"ffffff": "a9afc8"}))
+	_thaw(parkings[3], {"ffffff": "c3c8da"})
+	_thaw(snowmaker, GRASS)
+
+## A picture as it looks with or without snow on the ground.
+static func dressed(t: Texture2D, white: bool) -> Texture2D:
+	return t if white else _summer.get(t, t)
+
+## Makes the summer version of a picture by swapping colors.
+static func _thaw(t: Texture2D, swaps: Dictionary) -> void:
+	var im := t.get_image()
+	for y in im.get_height():
+		for x in im.get_width():
+			var c := im.get_pixel(x, y)
+			if c.a > 0.0 and swaps.has(c.to_html(false)):
+				im.set_pixel(x, y, Color(swaps[c.to_html(false)]))
+	_summer[t] = _tex(im)
 
 static func _chair(n: int, seats: int) -> Texture2D:
 	var w := seats * 5 + 1

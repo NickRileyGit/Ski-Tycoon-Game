@@ -11,6 +11,7 @@ const STREETS := [104.0, 196.0]              ## where people walk, one in front 
 const CROSSINGS := [-6.0, 200.0, 242.0, 446.0]   ## ways between the streets
 const ROWS := [94.0, 186.0]                  ## the ground line of each row
 const LOT := 62.0
+const LAYER := 4
 
 var game: Game
 var people := Villagers.new()
@@ -27,10 +28,11 @@ var _busy := false
 var _hover := -1                 ## the lot under the pointer
 var _from := []                  ## where the camera was, to go back to
 var _lights := VillageArt.lights()
+var _snowy := true               ## snow lies on the village
 
 func setup(g: Game) -> void:
 	game = g
-	_layer.layer = 4         # Over the mountain, under the menus.
+	_layer.layer = LAYER     # Over the mountain, under the menus.
 	add_child(_layer)
 	VillageArt.load_all()
 	_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -154,6 +156,7 @@ func _freeze(on: bool) -> void:
 		n.process_mode = how
 	if on:
 		game.mountain.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		game.mountain._show_snow()
 
 ## True while the zoom plays, when the clock stands still too.
 func is_moving() -> bool:
@@ -206,7 +209,8 @@ func _place_button() -> void:
 
 func _draw() -> void:
 	var c := _art
-	c.draw_texture(VillageArt.backdrop, BACK.position)
+	_snowy = main_chalet().is_empty() or game.world.is_white(main_chalet().at)
+	c.draw_texture(VillageArt.backdrop if _snowy else VillageArt.summer_backdrop, BACK.position)
 	_draw_slope(c)
 	var things := []     ## [y, what, thing]
 	var picked: Dictionary = game.world.picked.get("item", {})
@@ -233,16 +237,15 @@ func _draw() -> void:
 	for t: Array in things:
 		match t[1]:
 			"shop": _draw_shop(c, t[2], picked == t[2])
-			"pine": c.draw_texture(VillageArt.pine, (t[2] - Vector2(4, 13)).round())
+			"pine": c.draw_texture(Sprites.dressed(VillageArt.pine, _snowy), (t[2] - Vector2(4, 13)).round())
 			"bench": c.draw_texture(VillageArt.bench, t[2])
-			"lamp": c.draw_texture(VillageArt.lamp, t[2])
+			"lamp": c.draw_texture(Sprites.dressed(VillageArt.lamp, _snowy), t[2])
 			"person": _draw_person(c, t[2])
 			"tree": _draw_tree(c)
 			"chalet":
 				if t[2]:
-					var pic: Texture2D = Sprites.chalets[t[2].level]
+					var pic := Sprites.dressed(Sprites.chalets[t[2].level], _snowy)
 					c.draw_texture(pic, Vector2(roundf(WIDTH / 2.0 - pic.get_width() / 2.0), ROWS[0] - pic.get_height() + 2.0))
-	_draw_snowfall(c)
 	for s in people.sales:
 		_text(c, s.at - Vector2(0, s.t * 9.0), s.text, Look.GOLD, minf(1.0, (1.3 - s.t) * 3.0))
 	if _hover >= 0:
@@ -251,7 +254,7 @@ func _draw() -> void:
 func _draw_lot(c: Node2D, lot: int, choosing: bool) -> void:
 	var b := base(lot)
 	var on := choosing and lot == _hover
-	var col := Look.GOLD if choosing else Color("b4cbec")
+	var col := Look.GOLD if choosing else Color("b4cbec" if _snowy else "5d8c43")
 	var r := Rect2(b.x - 27.0, b.y - 17.0, 54.0, 18.0)
 	if choosing:
 		c.draw_rect(r, Color(Look.GOLD, 0.55 if on else 0.22))
@@ -273,7 +276,7 @@ func _draw_shop(c: Node2D, s: Dictionary, picked: bool) -> void:
 	if picked:
 		c.draw_rect(Rect2(b.x - 29.0, b.y - 3.0, 58.0, 7.0), Look.GOLD)
 	if made:
-		var pic: Texture2D = VillageArt.shops[s.kind][s.level]
+		var pic := Sprites.dressed(VillageArt.shops[s.kind][s.level], _snowy)
 		var pool: bool = s.kind == "pools"
 		c.draw_texture(pic, Vector2(roundf(b.x - pic.get_width() / 2.0), b.y - pic.get_height() + (3.0 if pool else 2.0)), faint)
 		if pool:
@@ -308,7 +311,7 @@ func _draw_person(c: Node2D, p: Dictionary) -> void:
 	var walking: bool = p.still <= 0.0
 	var step := int(people.clock * 6.0 * p.pace + p.seat * 9.0) % 2 if walking else 0
 	var at: Vector2 = (p.at - Vector2(3, 8 + (step if walking else 0))).round()
-	c.draw_rect(Rect2((p.at - Vector2(2, 0)).round(), Vector2(5, 1)), Color("b4cbec"))
+	c.draw_rect(Rect2((p.at - Vector2(2, 0)).round(), Vector2(5, 1)), Color("b4cbec" if _snowy else "a08a5a"))
 	c.draw_texture(VillageArt.walkers[p.look * 2 + step], at)
 	match p.carry:
 		"rental":
@@ -324,7 +327,7 @@ func _draw_person(c: Node2D, p: Dictionary) -> void:
 
 func _draw_tree(c: Node2D) -> void:
 	var at := Vector2(WIDTH / 2.0 - 15.0, 129.0)
-	c.draw_texture(VillageArt.tree, at)
+	c.draw_texture(Sprites.dressed(VillageArt.tree, _snowy), at)
 	const COLORS := ["ffd23f", "e8413a", "4fd3e8", "ff7a2f"]
 	for i in _lights.size():
 		if (int(people.clock * 1.6) + i) % 3:
@@ -349,15 +352,6 @@ func _draw_slope(c: Node2D) -> void:
 		var row := f * 9.0 - 1.0
 		var at := Vector2(VillageArt._piste(int(row)) + (VillageArt._piste(int(row) + 1) - VillageArt._piste(int(row))) * fposmod(row, 1.0) + sin(people.clock * 2.0 + k) * 7.0, -8.0 + f * 76.0)
 		c.draw_rect(Rect2(at.round(), Vector2(2, 3)), Color(Sprites.OUTFITS[k % 6][2]))
-
-func _draw_snowfall(c: Node2D) -> void:
-	if game.resort.weather.today().snow < 0.5:
-		return
-	for k in 130:
-		var h := absi(hash(k * 104729))
-		var x := BACK.position.x + fposmod(h % 1000 + sin(people.clock * 0.8 + k) * 6.0, 1000.0)
-		var y := -120.0 + fposmod((h / 1000) % 400 + people.clock * (16.0 + k % 9), 400.0)
-		c.draw_rect(Rect2(Vector2(x, y).round(), Vector2.ONE * (1.0 + k % 2)), Color(1, 1, 1, 0.9))
 
 ## Says what is on the lot under the pointer.
 func _draw_name(c: Node2D) -> void:
