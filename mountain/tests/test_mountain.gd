@@ -148,7 +148,12 @@ func _test_camera() -> void:
 	_check((camera.position + (point - middle) / camera.zoom).distance_to(under) < 0.5, "zoom keeps the spot under the pointer")
 
 	camera.scroll_by(Vector2(0, 1e6))
-	_check(is_zero_approx(camera.view_rect().position.y), "stops at the sky")
+	_check(is_equal_approx(camera.position.y, Terrain.summit_line()), "stops with the peaks halfway down the screen")
+	camera.zoom_at(camera.MAX_ZOOM, middle)
+	_check(is_equal_approx(camera.position.y, Terrain.summit_line()), "zooms in close on a peak")
+	camera.zoom_at(0.01, middle)
+	_check(camera.view_rect().position.y > -camera.covered_below / camera.zoom.y - 1.0 or camera.view_rect().end.y >= Terrain.PICTURE_HEIGHT, "zoomed right out, the whole mountain shows")
+	camera.zoom_at(2.0, middle)
 	camera.scroll_by(Vector2(0, -1e6))
 	_check(is_equal_approx(camera.view_rect().end.y - camera.covered_below / camera.zoom.y, Terrain.PICTURE_HEIGHT), "stops at the valley floor")
 	camera.scroll_by(Vector2(-60000, 0))
