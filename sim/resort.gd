@@ -52,6 +52,7 @@ var last_day := {}
 var seasons: Array[Dictionary] = []
 var history: Array[Dictionary] = []  ## one short line per ski day, for the charts
 var net: Network
+var olympics: Olympics
 var _by_id := {}
 var _surveys := {}
 var _heights := {}                   ## run id -> height of each section
@@ -62,6 +63,8 @@ func _init(terrain_: Object, seed_value := 0) -> void:
 	terrain = terrain_
 	net = Network.new(self)
 	weather.start(seed_value if seed_value else randi(), day)
+	olympics = Olympics.new(self)
+	olympics.seed_value = seed_value if seed_value else randi()
 	season = _blank_season()
 	refresh()
 
@@ -755,6 +758,7 @@ func next_day() -> void:
 	_work_on_projects()
 	_turn_season()
 	refresh()
+	olympics.new_day()
 	Goals.check(self)
 
 ## Winter starts once you can ski, or on Nov 15 whatever the snow. It ends when the snow runs out after Apr 15.
@@ -1096,7 +1100,7 @@ func _end_season() -> void:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	var d := {"version": SAVE_VERSION, "weather": weather.save()}
+	var d := {"version": SAVE_VERSION, "weather": weather.save(), "olympics": olympics.save()}
 	for k: String in _saved():
 		var v: Variant = get(k)
 		d[k] = v.duplicate(true) if v is Dictionary or v is Array else v
@@ -1143,6 +1147,8 @@ func restore(d: Dictionary) -> bool:
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
 	weather.restore(d.weather)
+	if d.has("olympics"):
+		olympics.restore(d.olympics)
 	for k: String in _saved():
 		if get(k) is Array:
 			get(k).assign(d[k])
@@ -1175,6 +1181,8 @@ func restore(d: Dictionary) -> bool:
 		_explain_needs()
 	if no_village and has_chalet():
 		_explain_village()
+	if not d.has("olympics") and d.seasons:
+		_explain_olympics()
 	return true
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
@@ -1228,6 +1236,10 @@ func _explain_needs() -> void:
 
 func _explain_village() -> void:
 	var text := "You have a village now. Press Village at the bottom, or point at a chalet, to build shops there. Skiers won't mind an empty one until the winter of year %d. After that, a resort without rentals, guest services and the rest loses happiness and reputation." % [village_from / Balance.YEAR + 1]
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_olympics() -> void:
+	var text := "You can now try to host the %s. It is a long climb: open the Office and press Olympics to see what you need. The next vote is on Mar 1 of year %d, then every 4 years." % [Olympics.NAME, olympics.vote_year()]
 	notice = text if notice == "" else notice + "\n\n" + text
 
 ## Reputation used to be plain happiness, so two good runs could reach 90. Score it the new way at once.

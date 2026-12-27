@@ -89,6 +89,7 @@ func start(saved := {}) -> void:
 	resort.day_ended.connect(func(_r: Dictionary) -> void: _day_turned = true)
 	resort.season_ended.connect(show_season)
 	resort.went_broke.connect(show_broke)
+	resort.olympics.voted.connect(show_vote)
 	_clear(resort.cleared.keys())
 	_show_snow(true)
 	world.setup(resort, crowd)
@@ -156,7 +157,7 @@ func _process(dt: float) -> void:
 					break
 				hud.say(("Opening early, on %s!" % resort.date_text() if resort.day_of_year() < Balance.SEASON_START else "Opening day!") if resort.today.get("open", false) else "The season has started. %s." % resort.today.get("why", ""))
 				break
-			if speed == 0 or resort.over:
+			if speed == 0 or resort.over or hud.office.visible:
 				break
 		if _day_turned and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			_day_turned = false
@@ -188,7 +189,7 @@ func _refresh_clock() -> void:
 	elif speed == 0 or hud.office.visible:
 		text += "\nPaused"
 	elif resort.in_season():
-		text += "\nSpring skiing" if resort.can_end_season() else "\nWinter season"
+		text += "\nOlympic Games" if resort.olympics.is_games_day() else "\nSpring skiing" if resort.can_end_season() else "\nWinter season"
 	else:
 		text += "\n%d days to opening" % resort.days_to_opening()
 	hud.date.text = text
@@ -1061,6 +1062,20 @@ func show_season(s: Dictionary) -> void:
 		hud.close_card()]], [words[s.winter], ["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
 		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
 		["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
+
+## The committee has voted. Everything stops for it if you were in the race.
+func show_vote(result: Dictionary) -> void:
+	if not result.bid:
+		return
+	skipping = false
+	OlympicsPage.show_vote = true
+	_open_vote.call_deferred()
+
+func _open_vote() -> void:
+	pick_tool("")
+	hud.close_card()
+	hud.office.open("Olympics")
+	_refresh_bar()
 
 func show_broke() -> void:
 	_refresh_card = Callable()

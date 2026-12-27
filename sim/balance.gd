@@ -182,6 +182,37 @@ const NEEDS := [[0.15, 1.5], [0.25, 2.0], [0.40, 3.0], [0.60, 4.5]]
 const ROCK_NEEDS := 1.0      ## more feet on the rockiest ground, to bury the boulders
 const PART_ROCKY := 0.25     ## of the way to solid rock, enough to say so
 
+# --- The Winter Olympics. sim/olympics.gd explains how the vote works ---
+const OLYMPIC_YEARS := 4     ## a vote every fourth winter
+const OLYMPIC_DEADLINE := 245   ## Feb 1, the last day to apply
+const OLYMPIC_VOTE := 273    ## Mar 1
+const GAMES := [250, 266]    ## Feb 6 to Feb 22, the winter after the vote
+const BID_COST := 1_000_000  ## to apply, win or lose
+const GAMES_PAY := 750_000   ## from the organizers, for each day of the Games
+const GAMES_CROWD := 1.5     ## times the usual crowd during the Games
+const GAMES_FAME := 1.2      ## times the people who would come, for good, afterwards
+## What the committee looks at. least: needed to apply. best: more than this adds nothing.
+## weight: how much it counts in an ordinary vote. step: what rivals' numbers are rounded to.
+## needs: the Resort function that counts it, for things from other parts of the game.
+const OLYMPICS := {
+	"acres": {"name": "Skiable acres", "least": 300, "best": 900, "weight": 1.0, "step": 10},
+	"black": {"name": "Black runs, 1,500 ft or longer", "least": 12, "best": 50, "weight": 1.0, "step": 1},
+	"drop": {"name": "Biggest drop on one black run", "least": 1000, "best": 1700, "weight": 0.8, "step": 10, "unit": " ft"},
+	"room": {"name": "Skiers a day your slopes can take", "least": 5000, "best": 14_000, "weight": 1.0, "step": 100},
+	"village": {"name": "Skiers a day every kind of shop can serve", "least": 2500, "best": 10_000, "weight": 1.0, "step": 100},
+	"rooms": {"name": "Hotel rooms", "least": 500, "best": 3500, "weight": 1.0, "step": 10, "needs": "hotel_rooms"},
+	"parks": {"name": "Terrain park rating", "least": 60, "best": 95, "weight": 1.0, "step": 1, "needs": "park_score"},
+	"snow": {"name": "Runs covered by snowmakers", "least": 30, "best": 90, "weight": 0.8, "step": 1, "unit": "%"},
+	"fame": {"name": "Reputation", "least": 65, "best": 95, "weight": 1.2, "step": 1},
+}
+const LEAST_WORTH := 0.35    ## what the minimum is worth, from 0 to 1
+const WEAK_POINT := 0.2      ## how much of a bid's score is its weakest point
+const VOTE_LUCK := 2.5       ## points a score can move on the day
+const COMMITTEE := 99        ## votes
+## How good the rivals are, 0 to 1: always one favorite, one strong bid and two outsiders.
+const RIVAL_LEVELS := [[0.80, 0.88], [0.70, 0.80], [0.52, 0.66], [0.52, 0.66]]
+const RIVALS_GROW := [0.01, 0.05]   ## better by this much at each vote, up to a limit
+
 const RUN_HALF_WIDTH := 5.5  ## px
 const JOIN := 26.0           ## px: how close ends must be to connect
 const WALK := 100.0          ## px skiers will walk from a chalet to a lift
