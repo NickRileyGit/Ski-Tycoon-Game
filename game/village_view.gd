@@ -26,6 +26,7 @@ var _button: Button              ## "Show Village", over a chalet
 var _over := {}                  ## the chalet it is over
 var _busy := false
 var _hover := -1                 ## the lot under the pointer
+var _hover_sign := ""            ## or the event whose sign it is
 var _from := []                  ## where the camera was, to go back to
 var _lights := VillageArt.lights()
 var _snowy := true               ## snow lies on the village
@@ -35,11 +36,14 @@ func setup(g: Game) -> void:
 	_layer.layer = LAYER     # Over the mountain, under the menus.
 	add_child(_layer)
 	VillageArt.load_all()
+	EventDressing.load_all()
 	_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_screen.clip_contents = true
 	_screen.visible = false
 	_screen.gui_input.connect(_on_input)
-	_screen.mouse_exited.connect(func() -> void: _hover = -1)
+	_screen.mouse_exited.connect(func() -> void:
+		_hover = -1
+		_hover_sign = "")
 	_layer.add_child(_screen)
 	_art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_art.draw.connect(_draw)
@@ -171,8 +175,8 @@ func _process(dt: float) -> void:
 	_place_button()
 	if not is_open:
 		return
-	if not game.is_busy() and game.speed > 0:
-		people.step(minf(dt, 0.1) * sqrt(game.speed))
+	if not game.is_busy() and game.pace() > 0:
+		people.step(minf(dt, 0.1) * sqrt(game.pace()))
 	# The biggest whole or half step that fits between the bars, so the pixels stay square.
 	var top := 62.0
 	var room := _screen.size - Vector2(0, top + game.hud.bottom_bar.size.y)
@@ -230,6 +234,13 @@ func _draw() -> void:
 		things.append([150.0, "bench", Vector2(x - 7.0 + (12.0 if x < 220.0 else -12.0), 144.0)])
 		for y: float in [118.0, 190.0]:
 			things.append([y, "lamp", Vector2(x - 3.0, y - 21.0)])
+	for key: String in EventDressing.SIGNS:
+		if game.resort.events[key].has_hosted():
+			things.append([EventDressing.SIGNS[key].y - 1.0, "sign", key])
+	var event := game.resort.event_on()
+	if event:
+		for at: Vector2 in EventDressing.village_flags(event.key):
+			things.append([at.y, "flag", at])
 	for p in people.all:
 		if p.inside <= 0.0:
 			things.append([p.at.y, "person", p])
@@ -242,14 +253,36 @@ func _draw() -> void:
 			"lamp": c.draw_texture(Sprites.dressed(VillageArt.lamp, _snowy), t[2])
 			"person": _draw_person(c, t[2])
 			"tree": _draw_tree(c)
+			"sign": EventDressing.draw_sign(c, t[2], people.clock, t[2] == _hover_sign)
+			"flag": EventDressing.flag(c, t[2], 24.0, 11, int(t[2].x) / 20, people.clock)
 			"chalet":
 				if t[2]:
 					var pic := Sprites.dressed(Sprites.chalets[t[2].level], _snowy)
 					c.draw_texture(pic, Vector2(roundf(WIDTH / 2.0 - pic.get_width() / 2.0), ROWS[0] - pic.get_height() + 2.0))
+	if event:
+		EventDressing.string_village(c, event.key, people.clock)
 	for s in people.sales:
 		_text(c, s.at - Vector2(0, s.t * 9.0), s.text, Look.GOLD, minf(1.0, (1.3 - s.t) * 3.0))
-	if _hover >= 0:
+	if _hover_sign:
+		_text(c, EventDressing.SIGNS[_hover_sign] + Vector2(0, 12), Balance.EVENTS[_hover_sign].name, Color.WHITE, 1.0, true)
+	elif _hover >= 0:
 		_draw_name(c)
+
+## Where light comes from at night, on the screen.
+func lamps() -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var spots := [base(-1) - Vector2(0, 8), Vector2(WIDTH / 2.0, 155.0)]
+	for x: float in [186.0, 254.0]:
+		for y: float in [100.0, 172.0]:
+			spots.append(Vector2(x, y))
+	for s in game.resort.shops:
+		spots.append(base(s.lot) - Vector2(0, 10))
+	for key: String in EventDressing.SIGNS:
+		if game.resort.events[key].has_hosted():
+			spots.append(EventDressing.sign_rect(key).get_center())
+	for p: Vector2 in spots:
+		out.append(_art.position + p * _art.scale.x)
+	return out
 
 func _draw_lot(c: Node2D, lot: int, choosing: bool) -> void:
 	var b := base(lot)
@@ -388,6 +421,7 @@ func _text(c: Node2D, at: Vector2, text: String, col: Color, alpha := 1.0, boxed
 func _on_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		_hover = lot_at(_spot(e.position))
+		_hover_sign = _sign_at(_spot(e.position))
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed and not _busy:
 		tap(_spot(e.position))
 
@@ -408,7 +442,9 @@ func tap(p: Vector2) -> void:
 		if lot >= 0:
 			_show_plan(game.resort.plan_shop(game.tool, lot))
 		return
-	if here:
+	if _sign_at(p):
+		show_sign(_sign_at(p))
+	elif here:
 		game.show_item(here)
 	elif absf(p.x - WIDTH / 2.0) < 26.0 and p.y > ROWS[0] - 62.0 and p.y < ROWS[0] + 4.0 and main_chalet():
 		game.show_item(main_chalet())
@@ -416,6 +452,15 @@ func tap(p: Vector2) -> void:
 		game.hud.close_card()
 		if lot >= 0:
 			game.hud.say("An empty lot. Pick a shop below, then tap here to build it.")
+
+## The event whose sign is here, or "". Lots come first while you choose one.
+func _sign_at(p: Vector2) -> String:
+	if moving or Balance.SHOPS.has(game.tool):
+		return ""
+	for key: String in EventDressing.SIGNS:
+		if game.resort.events[key].has_hosted() and EventDressing.sign_rect(key).grow(2.0).has_point(p):
+			return key
+	return ""
 
 func next_step() -> String:
 	if moving:
@@ -505,6 +550,23 @@ func show_shop(s: Dictionary) -> void:
 		game._refresh_bar()])
 	buttons.append(["Remove", game.ask_remove.bind(s)])
 	game.hud.show_card(s.name, rows, buttons, details)
+
+## Every year you hosted an event, with who won it, and its scenes to watch again.
+func show_sign(key: String) -> void:
+	const SHOWN := 6
+	var years: Array = game.resort.events[key].years_hosted()
+	var n := years.size()
+	var rows := [["Hosted", "Once" if n == 1 else "%d times" % n]]
+	var show_ := Show.make(key)
+	for year: int in years.slice(-SHOWN):
+		show_.about(key, year)
+		rows.insert(1, ["Year %d" % year, "%s won" % show_.winner])
+	if n > SHOWN:
+		rows.append("Also in years %s." % ", ".join(years.slice(0, -SHOWN).map(func(y: int) -> String: return str(y))))
+	game._refresh_card = Callable()
+	game.hud.show_card(Balance.EVENTS[key].name, rows, [
+		["Watch the opening", game.shows.play.bind(key, 0, years[-1], true)],
+		["Watch the final", game.shows.play.bind(key, 1, years[-1], true)]])
 
 func _show_housing(s: Dictionary, spec: Dictionary) -> void:
 	var staff := game.resort.staff

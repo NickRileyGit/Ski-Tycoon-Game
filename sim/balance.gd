@@ -30,6 +30,7 @@ const DRIFTS_FROM := 45.0     ## in spring, bare patches start to show below thi
 const IDLE_DAYS := 3         ## closed days in a row that end a spring season
 const SKI_DAY_SECONDS := 15.0
 const SUMMER_DAY_SECONDS := 1.5
+const EVENT_DAY_SECONDS := 30.0       ## the first and last day of an event, which can't be sped up
 
 # --- Money ---
 const START_CASH := 500_000
@@ -295,20 +296,20 @@ const MEASURES := {
 ## rivals: how good each one is, 0 to 1. grow: how much better they get at each vote, up to a limit.
 ## needs: what counts. [needed to apply, more than this adds nothing, how much it counts in an ordinary vote].
 const EVENTS := {
-	"regional": {"name": "Regional Championships", "short": "Regionals", "every": 1, "closes": 122, "vote": 153, "days": [223, 225],
+	"regional": {"name": "Regional Championships", "final": "Slalom final", "short": "Regionals", "every": 1, "closes": 122, "vote": 153, "days": [223, 225],
 		"cost": 50_000, "pay": 40_000, "crowd": 1.25, "fame": 1.05, "tokens": 20,
 		"rivals": [[0.50, 0.66], [0.40, 0.55], [0.35, 0.50]], "grow": [0.0, 0.0],
 		"needs": {"acres": [80, 300, 1.0], "black": [2, 8, 1.0], "drop": [500, 1200, 1.0], "room": [1200, 4000, 1.0], "fame": [42, 62, 1.0]}},
-	"national": {"name": "National Championships", "short": "Nationals", "every": 1, "closes": 122, "vote": 160, "days": [292, 298],
+	"national": {"name": "National Championships", "final": "Downhill final", "short": "Nationals", "every": 1, "closes": 122, "vote": 160, "days": [292, 298],
 		"cost": 250_000, "pay": 120_000, "crowd": 1.35, "fame": 1.1, "tokens": 50,
 		"rivals": [[0.50, 0.62], [0.42, 0.55], [0.36, 0.48], [0.36, 0.48]], "grow": [0.0, 0.0],
 		"needs": {"acres": [250, 700, 1.0], "black": [5, 24, 1.0], "drop": [1000, 1700, 1.0], "room": [4000, 10_000, 1.0],
 			"village": [600, 2500, 0.8], "rooms": [80, 1000, 0.8], "fame": [50, 80, 1.0]}},
-	"xgames": {"name": "X Games", "short": "X Games", "every": 2, "closes": 122, "vote": 167, "days": [235, 238],
+	"xgames": {"name": "X Games", "final": "Big air final", "short": "X Games", "every": 2, "closes": 122, "vote": 167, "days": [235, 238],
 		"cost": 750_000, "pay": 500_000, "crowd": 1.6, "fame": 1.15, "tokens": 80,
 		"rivals": [[0.66, 0.78], [0.55, 0.68], [0.42, 0.56], [0.42, 0.56]], "grow": [0.01, 0.03],
 		"needs": {"park1": [75, 100, 2.0], "park2": [60, 95, 1.6], "room": [5000, 12_000, 0.6], "rooms": [330, 1600, 0.6], "fame": [58, 85, 0.6]}},
-	"olympics": {"name": "Winter Olympics", "short": "Olympics", "every": 4, "closes": 245, "vote": 273, "days": [250, 266],
+	"olympics": {"name": "Winter Olympics", "final": "Ski jumping final", "short": "Olympics", "every": 4, "closes": 245, "vote": 273, "days": [250, 266],
 		"cost": 3_000_000, "pay": 1_000_000, "crowd": 1.5, "fame": 1.2, "tokens": 150,
 		"rivals": [[0.80, 0.88], [0.70, 0.80], [0.52, 0.66], [0.52, 0.66]], "grow": [0.01, 0.05],
 		"needs": {"acres": [700, 1400, 1.0], "black": [30, 65, 1.0], "drop": [1450, 1750, 0.8], "room": [10_000, 24_000, 1.0], "village": [5000, 10_000, 1.0],

@@ -148,8 +148,8 @@ func _process(dt: float) -> void:
 	if not game.resort.runs.has(park):
 		leave()     # It was just removed.
 		return
-	if not game.is_busy() and game.speed > 0:
-		riders.step(minf(dt, 0.1) * sqrt(game.speed))
+	if not game.is_busy() and game.pace() > 0:
+		riders.step(minf(dt, 0.1) * sqrt(game.pace()))
 	# The biggest whole or half step that fits between the bars, so the pixels stay square.
 	var top := 62.0
 	var room := _screen.size - Vector2(0, top + game.hud.bottom_bar.size.y)

@@ -94,6 +94,7 @@ var seed_value := 0
 var applied := 0                     ## the number of the vote you have applied for, or 0
 var results: Array[Dictionary] = []  ## every vote so far, oldest first
 var host_year := 0                   ## the last year you were chosen to host, or 0
+var seen := [false, false]           ## whether its opening and its final have been watched
 
 func _init(r: Resort, key_: String, seed_: int) -> void:
 	resort = r
@@ -142,6 +143,16 @@ func is_on(day := resort.day) -> bool:
 	var t := day % Balance.YEAR
 	return host_year > 0 and day / Balance.YEAR + 1 == host_year and t >= spec.days[0] and t <= spec.days[1]
 
+## "opening" on its first day here, "final" on its last, and "" on every other day.
+func big_day() -> String:
+	if not is_on() or not resort.in_season():
+		return ""
+	return {spec.days[0]: "opening", spec.days[1]: "final"}.get(resort.day_of_year(), "")
+
+## Every year you have held it to the end, oldest first.
+func years_hosted() -> Array:
+	return results.filter(func(x: Dictionary) -> bool: return x.won and _is_over(x.held)).map(func(x: Dictionary) -> int: return x.held)
+
 ## True from winning a vote until the event is over.
 func is_host() -> bool:
 	return host_year > 0 and not _is_over(host_year)
@@ -154,7 +165,7 @@ func times_won() -> int:
 
 ## True once you have held it at least once, all the way to the end.
 func has_hosted() -> bool:
-	return results.any(func(x: Dictionary) -> bool: return x.won and _is_over(held_in(x.vote)))
+	return not years_hosted().is_empty()
 
 # ---------------------------------------------------------------- the ladder
 
@@ -400,7 +411,10 @@ func new_day() -> void:
 	elif host_year == resort.year() and resort.day_of_year() == spec.days[1] + 1:
 		resort.market *= spec.fame
 		var up := _after()
-		resort.news.emit("The %s are over, and more people know your resort.%s" % [spec.name, " Now you can bid for %s!" % up.title() if up and not up.times_won() else ""])
+		var more := " Now you can bid for %s!" % up.title() if up and not up.times_won() else ""
+		if years_hosted().size() == 1:
+			more += " A new sign in your village marks the year."
+		resort.news.emit("The %s are over, and more people know your resort.%s" % [spec.name, more])
 
 ## The next event up the ladder, or null at the top.
 func _after() -> Contest:
@@ -454,7 +468,7 @@ static func _count_votes(bids: Array) -> void:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	return {"seed": seed_value, "applied": applied, "results": results.duplicate(true), "host_year": host_year}
+	return {"seed": seed_value, "applied": applied, "results": results.duplicate(true), "host_year": host_year, "seen": seen.duplicate()}
 
 func restore(d: Dictionary) -> void:
 	seed_value = d.seed
@@ -463,3 +477,4 @@ func restore(d: Dictionary) -> void:
 	for x in results:
 		x.held = x.get("held", held_in(x.vote))
 	host_year = d.host_year
+	seen = d.get("seen", [false, false])
