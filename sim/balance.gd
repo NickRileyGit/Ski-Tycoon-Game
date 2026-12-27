@@ -14,6 +14,12 @@ const EARLIEST_OPEN := 136   ## Oct 15, if there is enough snow
 const SEASON_START := 167    ## Nov 15, when winter starts with or without snow
 const SEASON_END := 318      ## Apr 15. After this the resort stays open as long as the snow lasts
 const LATEST_CLOSE := 357    ## May 24
+## How much more snow falls higher up: [height in px, times the snow at the bottom].
+## Jackson Hole gets 162 in at the base, 390 in halfway and 464 in near the top. The towns of Steamboat Springs
+## and Vail get about 185 and 189 in, and their mountains about 400 and 335.
+const SNOW_BY_HEIGHT := [[40.0, 1.0], [250.0, 2.2], [500.0, 2.65]]
+const PACK_FROM := 90.0       ## inches. Deeper snow packs down under its own weight
+const PACKING := 0.035        ## of anything deeper, each day
 const MELT := 0.09            ## inches a day for each degree over 33 F in midwinter
 const SPRING_MELT := 0.30     ## the same by May 1, when the sun is high
 const IDLE_DAYS := 3         ## closed days in a row that end a spring season
@@ -22,6 +28,12 @@ const SUMMER_DAY_SECONDS := 1.5
 
 # --- Money ---
 const START_CASH := 500_000
+## The second currency, which finishes work right away. This is the only place its name is written.
+const TOKEN := {"one": "Snowflake", "many": "Snowflakes"}
+const START_TOKENS := 50     ## a gift, so everyone can try them
+const DAYS_PER_TOKEN := 3.0  ## of work one token skips
+## What the shop will sell once real payments exist. The buttons don't work until then.
+const TOKEN_PACKS := [{"name": "Handful", "tokens": 50}, {"name": "Bucket", "tokens": 300}, {"name": "Avalanche", "tokens": 1000}]
 const DEFAULT_TICKET := 32
 const SELL_BACK := 0.9       ## land
 const SALVAGE := 0.2         ## lifts and buildings
@@ -145,3 +157,6 @@ static func building(b: Dictionary, level := -1) -> Dictionary:
 	if level > 0:
 		spec.merge(BUILDING_UPGRADES[b.kind][level - 1], true)
 	return spec
+
+static func tokens(n: int) -> String:
+	return "%d %s" % [n, TOKEN.one if n == 1 else TOKEN.many]

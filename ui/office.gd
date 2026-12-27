@@ -13,6 +13,7 @@ var resort: Resort
 var _body := VBoxContainer.new()
 var _tabs := {}
 var tab := "Overview"
+var _year := -1               ## which past winter is showing, counted from the first. -1 is the latest
 
 func _init() -> void:
 	visible = false
@@ -27,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Money"]:
+	for t: String in ["Overview", "Skiers", "Money", "Years"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -49,11 +50,13 @@ func open(which := tab) -> void:
 		"Overview": _overview()
 		"Skiers": _skiers()
 		"Money": _money()
+		"Years": _years()
 	for i in 2:
 		await get_tree().process_frame
 		reset_size()
 
 func close() -> void:
+	_year = -1
 	if visible:
 		visible = false
 		closed.emit()
@@ -181,6 +184,68 @@ func _money() -> void:
 	var all := Resort.profit(s)
 	_cells(grid, ["Profit", _signed(net) if now else "-", _signed((all + int(s.costs.get("closed", 0))) / n) if s.days_open else "-", _signed(all)], Look.GOOD if all >= 0 else Look.BAD)
 	_body.add_child(_label("Not counted above: %s coins on building and %s on land." % [Resort.coins(s.building), Resort.coins(s.land)], 21, Look.SOFT))
+
+## Every past winter: money and reputation over time, and the report for one of them.
+func _years() -> void:
+	var all := resort.seasons
+	if all.is_empty():
+		_body.add_child(_label("Your first winter isn't over yet. Each report is kept here.", 23, Look.INK, true))
+		return
+	var show := func(i: int) -> void:
+		_year = i
+		open(tab)
+	var charts := HBoxContainer.new()
+	charts.add_theme_constant_override("separation", 30)
+	_body.add_child(charts)
+	var names := all.map(func(s: Dictionary) -> String: return "Year %d" % s.year)
+	var profits := BarChart.new().fill("Profit from skiing", all.map(func(s: Dictionary) -> int: return s.profit), names)
+	profits.picked.connect(show)
+	charts.add_child(profits)
+	# Winters from before reputation was recorded are left out, not drawn as zero.
+	var first := 0
+	while first < all.size() and not all[first].has("reputation"):
+		first += 1
+	var fame := BarChart.new().fill("Reputation", all.slice(first).map(func(s: Dictionary) -> int: return roundi(s.reputation)), names.slice(first), "", 100.0)
+	fame.empty = "Recorded from the end of this winter on."
+	fame.picked.connect(func(i: int) -> void: show.call(i + first))
+	charts.add_child(fame)
+	var at := clampi(_year if _year >= 0 else all.size() - 1, 0, all.size() - 1)
+	var s := all[at]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_body.add_child(row)
+	var name_ := _label("Year %d report" % s.year, 28)
+	name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_)
+	for step: Array in [["Year before", at - 1], ["Year after", at + 1]]:
+		var b := _button(step[0], show.bind(step[1]))
+		b.disabled = step[1] < 0 or step[1] >= all.size()
+		row.add_child(b)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 40)
+	_body.add_child(halves)
+	var left := _grid(2, halves)
+	_cells(left, ["Profit from skiing", _signed(s.profit)], Look.GOOD if s.profit >= 0 else Look.BAD)
+	for k: String in INCOME:
+		if s.income.get(k, 0):
+			_cells(left, ["   " + INCOME[k], _signed(s.income[k])], Look.SOFT)
+	_cells(left, ["   Running costs", _signed(-Resort.sum(s.costs))], Look.SOFT)
+	_cells(left, ["Spent on building", _signed(-s.building)])
+	_cells(left, ["Spent on land", _signed(-s.land)])
+	_cells(left, ["Coins in the bank", Resort.coins(s.cash)])
+	var right := _grid(2, halves)
+	_cells(right, ["Reputation", str(roundi(s.reputation)) if s.has("reputation") else "Not recorded"])
+	_cells(right, ["Average happiness", "%d out of 100" % s.happy])
+	_cells(right, ["Skiers", Resort.coins(s.visitors)])
+	_cells(right, ["Busiest day", "%s on %s" % [Resort.coins(s.best_day), s.best_date] if s.best_day else "-"])
+	_cells(right, ["Days open", str(s.days_open)])
+	_cells(right, ["Runs", str(s.runs)])
+	if s.has("lifts"):
+		_cells(right, ["Lifts", str(s.lifts)])
+	if s.has("fell"):
+		_cells(right, ["Snowfall, base and top lift", "%d and %d in" % [roundi(s.fell.base), roundi(s.fell.top)]])
+	var total: int = all.reduce(func(n: int, x: Dictionary) -> int: return n + int(x.profit), 0)
+	_body.add_child(_label("%s coins of profit over %d winter%s. Click a bar to see that year." % [Resort.coins(total), all.size(), "" if all.size() == 1 else "s"], 21, Look.SOFT))
 
 func _chart(title: String, key: String, suffix := "", top := 0.0) -> BarChart:
 	var recent := resort.history.slice(-DAYS)
