@@ -1147,29 +1147,28 @@ func show_shop() -> void:
 	rows.append("Earn them")
 	rows.append(["   Achievements", "%d of %d done" % [resort.goals_done.size(), Goals.LIST.size()]])
 	rows.append(["   The hardest winter goal", "+%d" % Balance.GOAL_TOKENS])
-	rows.append("Buy them")
-	for p: Dictionary in Balance.TOKEN_PACKS:
-		rows.append(["   %s, %s" % [p.name, Resort.coins(p.tokens)], "Coming later"])
+	rows.append({"heads": ["Buy them", Balance.TOKEN.many, "Price"], "lines": Balance.TOKEN_PACKS.map(func(p: Dictionary) -> Array:
+		return [p.name, Resort.coins(p.tokens), "Coming later"])})
 	hud.show_card("%s shop" % Balance.TOKEN.one, rows, [["See the goals", open_office.bind("Goals")]])
 
 func show_forecast() -> void:
 	_refresh_card = Callable()
 	world.picked = {}
-	var rows := []
+	var lines := []
 	var names := ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 	var i := 1
 	for f in resort.weather.forecast():
 		var text := "%d°F, %s" % [f.temp, "rain" if f.rain > 0.05 else "%s of snow" % _snowfall(f) if f.snow >= 1.0 else "windy" if f.wind > 30 else "clear"]
-		rows.append([names[(resort.weekday() + i) % 7], text])
+		lines.append([names[(resort.weekday() + i) % 7], text])
 		if resort.snowmakers:
 			var wet := resort.wet_bulb_at(resort.snowmakers[0].at, f)
 			var power := Resort.snow_output(wet)
-			rows.append(["   Snowmaking", "%d°F wet bulb, %s" % [roundi(wet), "too warm" if power == 0.0 else "slow" if power < 0.45 else "good" if power < 0.85 else "great"], Look.BAD if power == 0.0 else Look.GOOD])
+			lines.append(["   Snowmaking", "%d°F wet bulb, %s" % [roundi(wet), "too warm" if power == 0.0 else "slow" if power < 0.45 else "good" if power < 0.85 else "great"], Look.BAD if power == 0.0 else Look.GOOD])
 		if i == 1 and resort.avalanches.gear.forecaster and resort.in_season():
 			var risky := resort.avalanches.risky_tomorrow().size()
-			rows.append(["   Avalanche danger", "On %d black run%s" % [risky, "" if risky == 1 else "s"] if risky else "Low", Look.BAD if risky else Look.GOOD])
+			lines.append(["   Avalanche danger", "On %d black run%s" % [risky, "" if risky == 1 else "s"] if risky else "Low", Look.BAD if risky else Look.GOOD])
 		i += 1
-	rows.append("The third day is the least certain. The bigger number is at your highest lift.")
+	var rows := [{"heads": ["Day", "Weather"], "lines": lines}, "The third day is the least certain. The bigger number is at your highest lift."]
 	hud.show_card("Next three days", rows)
 
 ## Snow on every run, the ones furthest from opening first.
@@ -1179,17 +1178,18 @@ func show_snow() -> void:
 	var rows := [["Average", Balance.feet(resort.average_snow())], "A run opens once its thinnest part has enough. Steep and rocky runs need the most."]
 	if resort.runs:
 		var by_height := resort.snow_by_height()
-		for i: int in [2, 1, 0]:
-			rows.append([["Low runs", "Middle", "High runs"][i], Balance.feet(by_height[i])])
+		rows.append({"heads": ["Height", "Average snow"], "lines": [2, 1, 0].map(func(i: int) -> Array:
+			return [["Low runs", "Middle", "High runs"][i], Balance.feet(by_height[i])])})
 		if resort.season.get("fell", {}).get("base", 0.0) > 0.0:
 			rows.append(["Fallen this winter, top", "%d in" % roundi(resort.season.fell.top)])
 			rows.append(["Fallen this winter, base", "%d in" % roundi(resort.season.fell.base)])
 	var by_depth := resort.runs.duplicate()
 	by_depth.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.depth - a.needs < b.depth - b.needs)
-	for run: Dictionary in by_depth.slice(0, 12):
-		rows.append([run.name, "%s, needs %s" % [Balance.feet(run.depth), Balance.feet(run.needs)], Look.INK if run.depth >= run.needs else Look.BAD])
-	if by_depth.size() > 12:
-		rows.append("And %d more runs with snow to spare." % (by_depth.size() - 12))
+	if by_depth:
+		rows.append({"heads": ["Run", "Snow", "Needs"], "lines": by_depth.slice(0, 8).map(func(run: Dictionary) -> Array:
+			return [run.name, Balance.feet(run.depth), Balance.feet(run.needs), Look.INK if run.depth >= run.needs else Look.BAD])})
+	if by_depth.size() > 8:
+		rows.append("And %d more runs with snow to spare." % (by_depth.size() - 8))
 	hud.show_card("Snow on your runs", rows)
 
 func show_reputation() -> void:
@@ -1202,10 +1202,12 @@ func show_reputation() -> void:
 	rows.append(["Best your runs allow", str(roundi(resort.fame_limit()))])
 	var known := resort.known_runs()
 	var fits := SkiDay.tastes(known)
+	var lines := []
 	for level: String in fits:
 		var color: String = Balance.WANTS[level][0]
 		var n := known.filter(func(run: Dictionary) -> bool: return run.rating == color).size()
-		rows.append(["%ss, %d %s run%s" % [level.capitalize(), n, color, "" if n == 1 else "s"], "%d%% happy" % roundi(fits[level] * 100.0)])
+		lines.append([level.capitalize() + "s", "%d %s" % [n, color], "%d%%" % roundi(fits[level] * 100.0)])
+	rows.append({"heads": ["Skier level", "Runs for them", "Happy"], "lines": lines})
 	rows.append_array(village.fame_rows())
 	rows.append("More runs of each color raise the best you can reach. Lines, poor snow and high prices pull you below it.")
 	var size := SkiDay.capacity(resort)
@@ -1255,8 +1257,8 @@ func show_season(s: Dictionary) -> void:
 		speed = 1
 		open_office("Years")], ["On to summer", func() -> void:
 		speed = 1
-		hud.close_card()]], [words[s.winter], ["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
-		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Hotel rooms", _signed(s.income.get("hotels", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)],
+		hud.close_card()]], [words[s.winter], {"heads": ["Coins in and out", "This winter"], "lines": [["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
+		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Hotel rooms", _signed(s.income.get("hotels", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)]]},
 		["Avalanches", str(s.get("avalanches", {}).get("slides", 0))], ["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
 
 ## The committee has voted. Everything stops for it if you were in the race.

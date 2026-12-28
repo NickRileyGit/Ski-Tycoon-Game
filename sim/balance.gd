@@ -229,10 +229,10 @@ const PATROL_PER_RUN := 40.0         ## people to clear one more run each mornin
 const CLEAR_COST := 900              ## explosives for one run
 const CLEARED_BY := [0.36, 0.3, 0.24, 0.18]   ## of the day has passed, by how many blasters you have
 const BLASTERS_CLEAR := 2            ## more runs a morning for each step
-const FORECASTER_CLEARS := 1
+const FORECASTER_CLEARS := 2         ## the forecasting team helps patrol
 const GEAR := {
-	"forecaster": {"name": "Snow forecaster", "about": "Tells you the day before, and works out the exact chance of an avalanche. Patrol starts earlier and clears one more run.",
-		"steps": [{"cost": 180_000, "days": 10, "daily": 450}]},
+	"forecaster": {"name": "Forecasting team", "about": "Four experts who test the snow every morning. They warn you the day before, work out the exact chance on each run, and help patrol clear two more.",
+		"steps": [{"cost": 900_000, "days": 15, "daily": 3500}]},
 	"blasters": {"name": "Remote blasters", "about": "Towers on the steep runs that patrol fires from the office. Each step clears two more runs, and they open earlier.",
 		"steps": [{"cost": 250_000, "days": 20, "daily": 300}, {"cost": 600_000, "days": 25, "daily": 700}, {"cost": 1_400_000, "days": 30, "daily": 1500}]},
 }

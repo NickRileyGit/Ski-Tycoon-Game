@@ -558,9 +558,11 @@ func show_sign(key: String) -> void:
 	var n := years.size()
 	var rows := [["Hosted", "Once" if n == 1 else "%d times" % n]]
 	var show_ := Show.make(key)
+	var lines := []
 	for year: int in years.slice(-SHOWN):
 		show_.about(key, year)
-		rows.insert(1, ["Year %d" % year, "%s won" % show_.winner])
+		lines.push_front(["Year %d" % year, show_.winner])
+	rows.append({"heads": ["Hosted in", "Winner"], "lines": lines})
 	if n > SHOWN:
 		rows.append("Also in years %s." % ", ".join(years.slice(0, -SHOWN).map(func(y: int) -> String: return str(y))))
 	game._refresh_card = Callable()

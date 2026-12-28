@@ -12,7 +12,7 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 	tiles.add_theme_constant_override("separation", 10)
 	into.add_child(tiles)
 	var worst: float = steep.reduce(func(d: float, run: Dictionary) -> float: return maxf(d, a.danger(run)), 0.0)
-	tiles.add_child(office._tile("Danger today", Avalanches.danger_name(worst), "on your %d black run%s" % [steep.size(), "" if steep.size() == 1 else "s"], StormPanel.tone(worst)))
+	tiles.add_child(office._tile("Avalanche danger", Avalanches.danger_name(worst), "on your %d black run%s" % [steep.size(), "" if steep.size() == 1 else "s"], StormPanel.tone(worst)))
 	tiles.add_child(office._tile("Patrol can clear", "%d run%s" % [a.capacity(), "" if a.capacity() == 1 else "s"], "a morning"))
 	var t: Dictionary = r.season.get("avalanches", {"storms": 0, "slides": 0, "hurt": 0})
 	tiles.add_child(office._tile("This winter", "%d avalanche%s" % [t.slides, "" if t.slides == 1 else "s"], "after %d risky morning%s" % [t.storms, "" if t.storms == 1 else "s"], Look.BAD if t.slides else Look.INK))
@@ -35,8 +35,10 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 		into.add_child(_gear(office, a, k))
 	var busy := r.runs.filter(func(run: Dictionary) -> bool: return a.is_risky(run) or a.job_on(run.id).size() > 0)
 	busy.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return a.danger(x) > a.danger(y))
+	var more := ""
 	if busy and r.in_season():
 		var grid := office._grid(3, into)
+		Look.heads(grid, ["Run", "Avalanche danger", "Today"])
 		for run: Dictionary in busy.slice(0, 3):
 			var state: String = r.net.problems.get(run.id, "Open")
 			if a.is_late(run.id):
@@ -45,8 +47,8 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 				state = "Open, not cleared"
 			office._cells(grid, [run.name, "Safe now" if a.is_late(run.id) else Avalanches.danger_name(a.danger(run)), state])
 		if busy.size() > 3:
-			into.add_child(office._label("And %d more." % (busy.size() - 3), 20, Look.SOFT))
-	into.add_child(office._label("One more run for every %d people in the patrol crew. Extra people help, under Crews." % int(Balance.PATROL_PER_RUN), 20, Look.SOFT))
+			more = "And %d more. " % (busy.size() - 3)
+	into.add_child(office._label(more + "Patrol clears one more run for every %d people in the patrol crew. Extra people help, under Crews." % int(Balance.PATROL_PER_RUN), 20, Look.SOFT))
 
 static func _gear(office: Office, a: Avalanches, k: String) -> Control:
 	var spec: Dictionary = Balance.GEAR[k]
@@ -75,7 +77,7 @@ static func _gear(office: Office, a: Avalanches, k: String) -> Control:
 			office.open())
 		b.disabled = price > a.resort.tokens
 	elif step:
-		b = office._button("%s for %s" % ["Hire" if k == "forecaster" else "Upgrade" if have else "Buy", Resort.coins(step.cost)], func() -> void:
+		b = office._button("%s for %s" % ["Hire them" if k == "forecaster" else "Upgrade" if have else "Buy", Resort.coins(step.cost)], func() -> void:
 			a.buy(k)
 			office.open())
 		b.disabled = step.cost > a.resort.cash

@@ -42,3 +42,48 @@ static func bar() -> StyleBoxFlat:
 	s.content_margin_left = 12
 	s.content_margin_right = 12
 	return s
+
+## The strip behind a table's column headers. reach_left and reach_right fill the gaps between columns.
+static func strip(reach_left := 0.0, reach_right := 0.0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color("d9e2f3")
+	s.anti_aliasing = false
+	s.expand_margin_left = reach_left
+	s.expand_margin_right = reach_right
+	return s
+
+## Column headers as the first row of a grid. Every table in the game starts with these.
+static func heads(grid: GridContainer, texts: Array, font_size := 21) -> void:
+	var gap := grid.get_theme_constant("h_separation") / 2.0
+	for i in texts.size():
+		var l := Label.new()
+		l.text = texts[i]
+		l.add_theme_font_size_override("font_size", font_size)
+		l.add_theme_stylebox_override("normal", strip(gap if i else 4.0, gap if i < texts.size() - 1 else 4.0))
+		if i == 0:
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		else:
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(l)
+
+## Column headers over rows that are not a grid: [text, width] for each. The first one takes the room that is left.
+static func head_row(columns: Array, separation: int, pad_left := 0.0, pad_right := 0.0) -> Control:
+	var box_ := PanelContainer.new()
+	var s := strip()
+	s.content_margin_left = pad_left
+	s.content_margin_right = pad_right
+	box_.add_theme_stylebox_override("panel", s)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", separation)
+	box_.add_child(row)
+	for i in columns.size():
+		var l := Label.new()
+		l.text = columns[i][0]
+		l.add_theme_font_size_override("font_size", 21)
+		l.custom_minimum_size.x = columns[i][1]
+		if i == 0:
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		elif columns[i].size() > 2:
+			l.horizontal_alignment = columns[i][2]
+		row.add_child(l)
+	return box_

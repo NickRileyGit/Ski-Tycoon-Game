@@ -300,9 +300,10 @@ func show_tip(text: String, at: Vector2, tone := Color.WHITE) -> void:
 
 ## r is a sentence, [label, value, colour], or one of the controls:
 ## {step, value, down, up} for a price, {pick, options, now, set} for a choice.
+## A table is {heads, lines}. Each line has a text for every column, and can end with a colour.
 func _row(r: Variant, small := false) -> Control:
 	if r is Dictionary:
-		return _control_row(r)
+		return _table(r) if r.has("heads") else _control_row(r)
 	if r is String:
 		var l := Label.new()
 		l.text = r
@@ -325,6 +326,24 @@ func _row(r: Variant, small := false) -> Control:
 			l.add_theme_font_size_override("font_size", 21)
 		row.add_child(l)
 	return row
+
+func _table(r: Dictionary) -> Control:
+	var grid := GridContainer.new()
+	grid.columns = r.heads.size()
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 1)
+	Look.heads(grid, r.heads)
+	for line: Array in r.lines:
+		var tone: Color = line[-1] if line[-1] is Color else Look.INK
+		for i in grid.columns:
+			var l := Label.new()
+			l.text = str(line[i])
+			l.add_theme_font_size_override("font_size", 21)
+			l.add_theme_color_override("font_color", tone if i else Look.SOFT)
+			if i:
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			grid.add_child(l)
+	return grid
 
 func _control_row(r: Dictionary) -> Control:
 	var row := HBoxContainer.new()

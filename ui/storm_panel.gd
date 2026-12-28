@@ -3,8 +3,9 @@ extends Control
 ## The morning after a storm: which steep runs patrol clears, which stay closed and which open anyway.
 ## It covers the whole screen, and the game waits until you have decided.
 
-const TALLEST := 296.0       ## px for the list before it scrolls
+const TALLEST := 258.0       ## px for the list before it scrolls
 const WIDE := 880.0
+const PICKS := {"clear": 104, "closed": 116, "open": 124}   ## px for each button
 
 var resort: Resort
 var _panel := PanelContainer.new()
@@ -49,10 +50,23 @@ func ask(r: Resort) -> void:
 	list.add_theme_constant_override("separation", 5)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
-	scroll.custom_minimum_size = Vector2(WIDE, minf(TALLEST, risky.size() * 47.0))
-	col.add_child(scroll)
+	var tall := risky.size() * 47.0 - 5.0
+	scroll.custom_minimum_size = Vector2(WIDE, minf(TALLEST, tall))
+	var bar := 0.0
+	if tall > TALLEST:
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+		bar = scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	var table := VBoxContainer.new()
+	table.add_theme_constant_override("separation", 5)
+	col.add_child(table)
+	var heads := [["Run", 0], ["Length", 86], ["Avalanche danger", 146]]
+	if a.gear.forecaster:
+		heads.append(["Chance", 70])
+	table.add_child(Look.head_row(heads + [["What to do with it", PICKS.clear + PICKS.closed + PICKS.open + 16]], 8, 0, bar))
+	table.add_child(scroll)
 	for run: Dictionary in risky:
 		list.add_child(_row(run))
+	col.add_child(_label(_scale(), 21, Look.SOFT))
 	col.add_child(_tiles)
 	_full = _label("", 21, Look.SOFT)
 	col.add_child(_full)
@@ -105,20 +119,30 @@ func _row(run: Dictionary) -> Control:
 	row.add_child(name_)
 	row.add_child(_column("%s ft" % Resort.coins(run.length_ft), 86, Look.SOFT))
 	var d := a.danger(run)
-	var text := Avalanches.danger_name(d)
+	row.add_child(_column(Avalanches.danger_name(d), 146, tone(d)))
 	if a.gear.forecaster:
-		text += ", " + odds(a.chance(run))
-	row.add_child(_column(text, 178 if a.gear.forecaster else 110, tone(d)))
+		row.add_child(_column(odds(a.chance(run)), 70, tone(d)))
 	var picks := {}
 	for plan: String in Avalanches.PLANS:
 		var b := _button(Avalanches.PLANS[plan], func() -> void:
 			a.set_plan(run.id, plan)
 			_update())
 		b.toggle_mode = true
+		b.custom_minimum_size.x = PICKS[plan]
 		picks[plan] = b
 		row.add_child(b)
 	_rows[run.id] = picks
 	return row
+
+## What the danger words mean, in chances.
+func _scale() -> String:
+	var steps := Balance.DANGERS
+	var parts := []
+	for i in steps.size():
+		var least := resort.avalanches.chance_at(steps[i][0])
+		var most := resort.avalanches.chance_at(steps[i + 1][0] if i + 1 < steps.size() else Balance.WORST)
+		parts.append("%s %d to %s" % [steps[i][1], maxi(1, roundi(least * 100.0)), odds(most)])
+	return "Chance of an avalanche today if you open a run anyway: %s." % ", ".join(parts)
 
 func _update() -> void:
 	var a := resort.avalanches

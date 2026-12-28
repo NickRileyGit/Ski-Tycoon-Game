@@ -81,9 +81,10 @@ static func danger_name(d: float) -> String:
 
 ## The chance of an avalanche on a run in a day, if it opens without being cleared.
 func chance(run: Dictionary) -> float:
-	if not is_risky(run):
-		return 0.0
-	var x := clampf(inverse_lerp(Balance.RISKY, Balance.WORST, danger(run)), 0.0, 1.0)
+	return chance_at(danger(run)) if is_risky(run) else 0.0
+
+func chance_at(how_bad: float) -> float:
+	var x := clampf(inverse_lerp(Balance.RISKY, Balance.WORST, how_bad), 0.0, 1.0)
 	return lerpf(Balance.SLIDE_CHANCE[0], Balance.SLIDE_CHANCE[1], x * x) * (Balance.SLIDE_GENTLE if is_gentle() else 1.0)
 
 func is_gentle() -> bool:
