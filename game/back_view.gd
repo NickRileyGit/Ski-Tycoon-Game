@@ -46,6 +46,7 @@ func setup(g: Game) -> void:
 	row.offset_right = -12
 	row.offset_top = 66
 	game.hud.root.add_child(row)
+	game.hud.root.move_child(row, 0)     # The Office, cards and bars stay on top.
 
 func _process(_dt: float) -> void:
 	var spots: Array[Vector2] = []
