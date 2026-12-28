@@ -42,7 +42,6 @@ func _init() -> void:
 		"seasons": test_seasons.bind(land),
 		"parks": test_parks.bind(land),
 		"country": test_country.bind(land),
-		"mountains": test_mountains,
 		"southern_winter": test_southern_winter.bind(land),
 		"events": test_events.bind(land),
 		"ladder": test_ladder.bind(land),
@@ -1297,20 +1296,6 @@ func test_country(land: Object) -> void:
 		check(seen.has(c), "%s is on the list" % c)
 	check(not seen.has("Guatemala"), "countries without skiing are not")
 	check(Countries.in_sentence("United States") == "the United States" and Countries.in_sentence("Canada") == "Canada", "names read well in a sentence")
-
-## Every new resort has its own land. Whatever it is, the first hill has to be affordable.
-func test_mountains() -> void:
-	for number: int in [11, 22, 33]:
-		Terrain.use(number)
-		var r := opened(LandSource.new())
-		r.mountain = number
-		var kept := Resort.new(LandSource.new(), 2)
-		check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.mountain == number, "the mountain is saved")
-	Terrain.use(0)
-	var old: Dictionary = FileAccess.open("res://tests/version_10.save", FileAccess.READ).get_var()
-	var s := Resort.new(LandSource.new(), 1)
-	s.mountain = 5
-	check(s.restore(old) and s.mountain == 0, "resorts from before stay on the first mountain")
 
 ## Southern countries have the same year, with dates half a year away.
 func test_southern_winter(land: Object) -> void:

@@ -2,8 +2,6 @@ extends SceneTree
 ## Checks the mountain rules. Run from the project folder:
 ##   godot --headless --script res://mountain/tests/test_mountain.gd
 
-const FIRST_MOUNTAIN := "ede2d6c793c7b208568a805a9a7d4bd8" ## What its heights add up to.
-
 var _failed := 0
 
 
@@ -16,7 +14,6 @@ func _initialize() -> void:
 	_test_from_behind()
 	_test_from_above()
 	_test_slope_view()
-	_test_new_mountains()
 	await _test_camera()
 	print("FAILED: %d" % _failed if _failed else "All mountain checks passed")
 	quit(1 if _failed else 0)
@@ -178,55 +175,6 @@ func _test_slope_view() -> void:
 	Terrain.from_above = false
 	for slope: float in [0.1, 0.249, 0.25, 0.399, 0.4, 0.59]:
 		_check(["green", "blue", "black"][SlopePainter.kind(slope)] == Land.rating(slope), "%s is colored like a run that steep" % slope)
-
-
-func _test_new_mountains() -> void:
-	# Resorts have been built on the first mountain, so not one spot of it may ever move.
-	var first := HashingContext.new()
-	first.start(HashingContext.HASH_MD5)
-	for strip in range(-12, 24, 2):
-		for h in Terrain.strip(strip):
-			first.update(var_to_bytes(roundi(h * 100.0)))
-	var mark := first.finish().hex_encode()
-	_check(mark == FIRST_MOUNTAIN, "the first mountain is as it always was (%s)" % mark)
-	var spot := Vector2(1234, 567)
-	var before := Terrain.height_at(spot)
-
-	for number: int in [1, 2, 3]:
-		Terrain.use(number)
-		for side: int in [-1, 1]:
-			for deal in 3:
-				var kinds := range(1, 6).map(func(i: int) -> String: return Regions.kind(number, side * (deal * 5 + i)))
-				kinds.sort()
-				var all := Regions.KINDS.keys()
-				all.sort()
-				_check(kinds == all, "mountain %d has one of every kind in five areas" % number)
-		_check(Regions.kind(number, 0) == "mixed", "a resort starts with a bit of everything")
-		var near := [Regions.kind(number, -1), Regions.kind(number, 0), Regions.kind(number, 1)]
-		_check(near[0] != near[1] and near[1] != near[2] and near[0] != near[2], "and three different areas to choose from")
-		_check(not BackSide.peaks(Regions.START, Regions.START + Regions.WIDTH).is_empty(), "mountain %d has a back run to build close by" % number)
-		var steep := {}
-		for area in range(-5, 6):
-			for x in range(Regions.left_of(area), Regions.left_of(area) + Regions.WIDTH, 40):
-				for y in range(60, 1340, 40):
-					var at := Vector2(x, y)
-					_check(Terrain.height_at(at) < Terrain.MAX_HEIGHT, "nothing is too tall")
-					var look: Vector2i = steep.get_or_add(Regions.kind(number, area), Vector2i.ZERO)
-					steep[Regions.kind(number, area)] = look + Vector2i(int(Terrain.slope_pct_at(at) >= 40.0), 1)
-			for y in range(0, Terrain.DEPTH, 50):
-				var edge := Regions.left_of(area)
-				_check(absf(Terrain.height_at(Vector2(edge - 2, y)) - Terrain.height_at(Vector2(edge + 2, y))) < 12.0, "areas join up")
-		var share := func(kind: String) -> float: return float(steep[kind].x) / steep[kind].y
-		_check(share.call("easy") < 0.05 and share.call("easy") < share.call("mixed") and share.call("mixed") < share.call("hard") and share.call("hard") < share.call("extreme"),
-			"mountain %d gets steeper from kind to kind" % number)
-		_check(share.call("extreme") > 0.25, "extreme areas are really steep")
-		_check(Terrain.height_at(spot) != before, "mountain %d is another one" % number)
-		var here := Terrain.height_at(spot)
-		Terrain.use(0)
-		_check(Terrain.height_at(spot) == before, "the first mountain comes back")
-		Terrain.use(number)
-		_check(Terrain.height_at(spot) == here, "and so does mountain %d" % number)
-	Terrain.use(0)
 
 
 func _test_camera() -> void:

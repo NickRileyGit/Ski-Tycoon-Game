@@ -6,8 +6,6 @@ const DETAIL_ZOOM := 0.8
 const CABLE := 13.0
 enum { GRASS, PATCHY, THIN, SNOWY }   ## how a part of a run looks
 
-const LAND_STEP := 400.0   ## scrolling this far draws the land for sale again
-
 var resort: Resort
 var crowd: Crowd
 var show_ratings := false
@@ -19,7 +17,6 @@ var picked := {}          ## the thing or plot whose card is open
 var show_circles := false  ## while placing a snowmaker, everyone's circle shows
 var draft := {}           ## what a build tool is lining up: {pts, item, ok}
 var zoom := 1.0
-var _land_drawn := 0
 var early := false        ## patrol is still clearing runs, and nobody may ski those yet
 var calm := true          ## time passes slowly enough to see patrol at work
 var scene: AvalancheScene ## the avalanche coming down, if there is one
@@ -62,11 +59,6 @@ func _process(dt: float) -> void:
 		var off := maxf(cam.zoom.x / zoom, zoom / cam.zoom.x)
 		if off > 1.03 and _rested > 0.1 or off > 2.0 or (cam.zoom.x < DETAIL_ZOOM) != (zoom < DETAIL_ZOOM):
 			zoom = cam.zoom.x
-			redraw()
-		# Plots for sale and the names of areas are only drawn around the middle of the screen.
-		var land := roundi(cam.position.x / LAND_STEP)
-		if land != _land_drawn and (show_land or resort and resort.plots.is_empty()):
-			_land_drawn = land
 			redraw()
 	_moving.queue_redraw()
 
@@ -486,18 +478,7 @@ func _draw_land(c: Node2D) -> void:
 			_plot_label(c, p, mine)
 		elif resort.plots.is_empty():
 			_outline(c, p, Color(col, 0.8), 1.7 / minf(zoom, 1.5), 0.4)
-	if show_land and resort.mountain:
-		_name_areas(c)
 	_draw_border(c)
-
-## What kind of skiing each part of the mountain has, for choosing where to buy.
-func _name_areas(c: Node2D) -> void:
-	var here := Regions.at(centre().x)
-	for area in range(here - 2, here + 3):
-		var middle := Regions.left_of(area) + Regions.WIDTH / 2.0
-		var spot := Vector2(middle, 330.0)
-		if not (Terrain.from_behind and Terrain.is_hidden(spot)):
-			_note(c, Terrain.to_picture(spot), Regions.name_at(resort.mountain, middle))
 
 ## One line around everything you own.
 func _draw_border(c: Node2D) -> void:

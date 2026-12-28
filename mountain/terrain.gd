@@ -4,16 +4,13 @@ class_name Terrain
 ## World units are art pixels, about 10 feet each. x runs left to right with no
 ## limit. y runs from the summit ridge (0) down to the valley floor (DEPTH).
 ## Heights are worked out in strips and cached. Safe to call from any thread.
-##
-## Every resort has a mountain number, which decides its land. Regions invents them all but
-## number 0, the first mountain, which every resort had before they each got their own.
 
 const DEPTH := 1500          ## Summit ridge to valley floor.
 const PICTURE_TOP := 560     ## Where height 0 at y 0 lands in the picture.
 const PICTURE_HEIGHT := 1312
 const TILT := 0.5            ## How much the angled view squashes y.
 const ROAD := Vector2(1444, 1476) ## The valley road runs between these two y values.
-const MAX_HEIGHT := 600.0    ## Nothing is taller than this.
+const MAX_HEIGHT := 470.0    ## Nothing is taller than this.
 
 ## Heights are exaggerated for looks. This turns them back into real slopes.
 const SLOPE_PCT := 37.0
@@ -24,9 +21,9 @@ const STRIP_COLS := STRIP_WIDTH / CELL
 const ROWS := DEPTH / CELL + 3
 const MAX_CACHED_STRIPS := 96
 
-const MASSIF_WIDTH := 2800   ## Each group of peaks on the first mountain spans this much land.
+const MASSIF_WIDTH := 2800   ## Each group of peaks spans this much land.
 
-## The approved first mountain, at x 0 to 2800. Each ridge is [spread, points], and
+## The approved mountain, at x 0 to 2800. Each ridge is [spread, points], and
 ## each point is x, y, height.
 const HOME_RIDGES := [
 	[230.0, [[-60, 480, 100], [250, 300, 170], [560, 205, 235], [760, 185, 255], [1040, 225, 215], [1290, 130, 280], [1450, 120, 285], [1720, 200, 225], [1960, 150, 268], [2140, 155, 272], [2420, 270, 220], [2860, 470, 120]]],
@@ -55,28 +52,8 @@ const ABOVE_TILT := 1.0
 const ABOVE_RISE := 0.5      ## How much of its height the land keeps.
 static var from_above := false
 
-## The mountain being played. Change it with use().
-static var mountain := 0
-
 static var _lock := Mutex.new()
 static var _strips := {}
-
-
-## Switches to another mountain. Nothing may be painting while it changes.
-static func use(number: int) -> void:
-	if number == mountain:
-		return
-	mountain = number
-	_lock.lock()
-	_strips.clear()
-	_lock.unlock()
-	BackSide.forget()
-	LandCover.use(number)
-
-
-## A number for a new resort's mountain.
-static func new_mountain() -> int:
-	return randi_range(1, 0x7fffffff)
 
 
 ## Height of the ground at a spot, in art pixels.
@@ -231,14 +208,13 @@ static func _make_strip(index: int) -> PackedFloat32Array:
 	var at := 0
 	for col in STRIP_COLS:
 		var x := float(left + col * CELL)
-		var rough := Regions.ground(mountain, x).x if mountain else 1.0
 		for row in ROWS:
-			out[at] = _raw_height(x, float(row * CELL), segments, rough)
+			out[at] = _raw_height(x, float(row * CELL), segments)
 			at += 1
 	return out
 
 
-static func _raw_height(x: float, y: float, segments: PackedFloat64Array, rough: float) -> float:
+static func _raw_height(x: float, y: float, segments: PackedFloat64Array) -> float:
 	# Bend the ridges a little so none of them look ruler-straight.
 	var wx := x + 16.0 * sin(y * 0.021) + 9.0 * sin(y * 0.047 + x * 0.01)
 	var wy := y + 14.0 * sin(x * 0.019) + 8.0 * sin(x * 0.051)
@@ -258,7 +234,7 @@ static func _raw_height(x: float, y: float, segments: PackedFloat64Array, rough:
 			c *= c
 			sum += c * c
 	var apron := maxf(0.0, 1.0 - y / 1400.0)
-	var bumps := rough * clampf((1420.0 - y) / 250.0, 0.0, 1.0)
+	var bumps := clampf((1420.0 - y) / 250.0, 0.0, 1.0)
 	return pow(sum, 0.25) + 165.0 * pow(apron, 1.15) + bumps * (
 		5.0 * sin(x * 0.037 + y * 0.013)
 		+ 4.0 * sin(y * 0.041 - x * 0.015)
@@ -269,9 +245,9 @@ static func _raw_height(x: float, y: float, segments: PackedFloat64Array, rough:
 ## each to the far end, length squared, and spread.
 static func _segments_near(left: float, right: float) -> PackedFloat64Array:
 	var out := PackedFloat64Array()
-	var middle := Regions.at(left) if mountain else floori(left / MASSIF_WIDTH)
-	for group in range(middle - 1, middle + 2):
-		for ridge: Array in Regions.ridges(mountain, group) if mountain else _ridges(group):
+	var middle := floori(left / MASSIF_WIDTH)
+	for massif in range(middle - 1, middle + 2):
+		for ridge: Array in _ridges(massif):
 			var spread: float = ridge[0]
 			var points: Array = ridge[1]
 			var reach := spread * 4.0 + 30.0
@@ -286,8 +262,8 @@ static func _segments_near(left: float, right: float) -> PackedFloat64Array:
 	return out
 
 
-## The first mountain. Massif 0 is the approved one, and the rest are invented from their
-## number. Resorts have been built on this land, so it must never change.
+## Massif 0 is the approved mountain. The rest are invented from their number,
+## so the same land is always in the same place.
 static func _ridges(massif: int) -> Array:
 	if massif == 0:
 		return HOME_RIDGES
