@@ -1352,11 +1352,15 @@ func show_reputation() -> void:
 	rows.append_array(village.fame_rows())
 	rows.append("More runs of each color raise the best you can reach. Lines, poor snow and high prices pull you below it.")
 	var size := SkiDay.capacity(resort)
-	var goal := resort.market_target()
+	var goal := resort.pool_heading() * Balance.CROWD
+	var pool := resort.market * Balance.CROWD
 	rows.append(["Resort size", resort.size_name()])
 	rows.append(["Comfortable with", "%s skiers a day" % Resort.coins(size.total)])
-	rows.append(["Would come on a typical day", Resort.coins(int(resort.market))])
-	rows.append("That is growing toward %s as word spreads." % Resort.coins(int(goal)) if goal > resort.market * 1.03 else "That is about right for your size. Build more to draw more people.")
+	rows.append(["Would come on a typical day", Resort.coins(int(pool))])
+	if goal < pool * 0.97:
+		rows.append("That is falling toward %s, because people go home unhappy and don't come back." % Resort.coins(int(goal)))
+	else:
+		rows.append("That is growing toward %s as word spreads." % Resort.coins(int(goal)) if goal > pool * 1.03 else "That is about right for your size. Build more to draw more people.")
 	if size.total > 0:
 		rows.append("Runs are what limits your size. Cut more of them." if size.runs < size.lifts else "Lifts are what limits your size. Add or upgrade one.")
 	hud.show_card("Your reputation", rows)

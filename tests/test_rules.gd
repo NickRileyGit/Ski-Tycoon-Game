@@ -71,6 +71,8 @@ func _init() -> void:
 		"season_passes": test_season_passes.bind(land),
 		"pass_refunds": test_pass_refunds.bind(land),
 		"lift_care_in_old_saves": test_lift_care_in_old_saves.bind(land),
+		"play_styles": test_play_styles,
+		"harder_in_old_saves": test_harder_in_old_saves.bind(land),
 		"warming_huts": test_warming_huts.bind(land),
 		"huts_in_old_saves": test_huts_in_old_saves.bind(land),
 	}
@@ -945,7 +947,7 @@ func test_village(land: Object) -> void:
 	var missed := 0.0
 	for kind: String in Balance.SHOPS:
 		missed += without.losses[kind]
-		check(is_equal_approx(without.losses[kind], Balance.SHOPS[kind].misses), "with no %s, a big resort loses all of its points" % kind)
+		check(is_equal_approx(without.losses[kind], Balance.SHOPS[kind].misses * Balance.PICKY), "with no %s, a big resort loses all of its points" % kind)
 	check(without.losses.rental > without.losses.gift and without.losses.help > without.losses.gift, "rentals and guest services matter most")
 	check(without.income.shops + without.income.hotels == 0 and without.costs.shops + without.costs.hotels == 0, "no shops, no sales")
 	for kind: String in Balance.SHOPS:
@@ -2112,7 +2114,7 @@ func test_breakdowns() -> void:
 		if good:
 			check(b.lifts.all(func(x: Dictionary) -> bool: return b.lift_care.condition(x) > 45.0), "looked after, they stay in shape")
 	print("breakdowns of 4 lifts in 4 winters: %d with a service each summer, %d without" % [counts[true], counts[false]])
-	check(counts[true] <= 4 and counts[false] >= 10, "a service is what keeps them running")
+	check(counts[true] <= 2 and counts[false] >= 6, "a service is what keeps them running")
 	# One that is torn down, and event days.
 	r = big_resort(2, 6)
 	r.lift_care.jobs.append({"id": r.lifts[0].id, "kind": "broken", "days_left": 3, "rush": 100})
@@ -2369,3 +2371,30 @@ func test_huts_in_old_saves(land: Object) -> void:
 	for v in range(1, 11):
 		var s := Resort.new(land, 1)
 		check(s.restore(FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()) and s.huts_from > s.day, "a version %d save gets the same warning" % v)
+
+## Looking after the place has to pay, and greed must not.
+func test_play_styles() -> void:
+	check(SkiDay.come_back(90.0) == 1.0 and SkiDay.come_back(40.0) == Balance.COME_BACK.least, "happy skiers come back, unhappy ones mostly don't")
+	var careful := PlayStyles.play("careful", 1, 5)
+	var greedy := PlayStyles.play("greedy", 1, 5)
+	print("careful: ", PlayStyles.line(careful[-1]), "\ngreedy: ", PlayStyles.line(greedy[-1]))
+	check(careful.all(func(w: Dictionary) -> bool: return w.profit > 0 and w.loans == 0) and careful[-1].lifts > 1, "a well run hill earns enough to grow")
+	check(greedy[-1].profit < 0 and greedy[-1].lifts == 1, "high prices and poor pay end up losing money")
+
+func test_harder_in_old_saves(land: Object) -> void:
+	for v in range(1, 11):
+		var r := Resort.new(land, 1)
+		check(r.restore(FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()), "version %d loads" % v)
+		check(r.notice.contains("harder") and r.staff.calm_until > r.day, "says it is harder, with a summer to get ready")
+	var now := opened(land)
+	Autopilot.run_days(now, Balance.YEAR + Balance.FALL + 1)
+	var d := now.save()
+	d.erase("harder")
+	d.last_season.erase("harder")
+	d.winter_goals.offers[0].merge({"kind": "record", "target": 1000}, true)
+	var r := Resort.new(land, 1)
+	check(r.restore(bytes_to_var(var_to_bytes(d))) and r.winter_goals.offers[0].target == 850 and r.cash == now.cash, "goals set before are eased")
+	var old := r.winter_goals._start("crowd")
+	check(r.winter_goals._target("crowd", 0) < old * 0.95, "and so are the next ones")
+	var again := Resort.new(land, 1)
+	check(again.restore(bytes_to_var(var_to_bytes(r.save()))) and not again.notice.contains("harder") and again.winter_goals.offers[0].target == 850, "but only once")

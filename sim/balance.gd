@@ -227,8 +227,8 @@ const CREWS := {
 const CREW_HARM := 1.0       ## how much a missing crew hurts. 0.5 is half as much, 0 is not at all
 const EXPERIENCE := 0.15     ## more work done by a crew where everyone has been here for years
 const LEARNS := 0.003        ## of that, each winter day
-const FIRST_MOOD := 62.0
-const FAIR_MOOD := 60.0      ## with the going rate, enough people and somewhere to live
+const FIRST_MOOD := 60.0
+const FAIR_MOOD := 54.0      ## with the going rate, enough people and somewhere to live
 const MOOD_MOVES := 0.025    ## of the way each winter day
 const MOODS := [[0, "Furious"], [25, "Unhappy"], [45, "Grumbling"], [55, "Content"], [72, "Happy"], [85, "Proud"]]
 const LEAVE_BELOW := 45.0    ## people start to quit
@@ -251,7 +251,7 @@ const STRIKE_ASKS := 1.1     ## times the going rate to settle
 const STRIKE_REST := 45      ## days before they would do it again
 const STRIKE_CROWD := 0.7    ## of the usual skiers come while a crew is out
 const OVERTIME := 1.25       ## times the pay, for each job nobody fills
-const GLOOM_BELOW := 50.0    ## average mood. Skiers notice when it is lower
+const GLOOM_BELOW := 52.0    ## average mood. Skiers notice when it is lower
 const GLOOM := 14.0          ## happiness points, at a mood of 0
 const GLOOM_CROWD := 0.35    ## fewer skiers, the same way
 
@@ -371,6 +371,12 @@ const RUN_CARE := {
 	"normal": {"name": "Normal", "cost": 90, "rest": 0.6},
 	"extra": {"name": "Extra", "cost": 220, "rest": 0.78},
 }
+const CROWD := 0.85          ## of the people a good name would bring really come. The main knob for how hard the game is
+const CHEER := 97.0          ## happiness on a day when nothing goes wrong
+const PICKY := 1.2           ## how much skiers mind every complaint except the cold, which has its own knob, and too few runs, which only land can fix
+## Skiers who go home unhappy don't come back, and tell their friends. How well run a day has to be [happiness, leaving
+## out the choice of runs] for nobody or for all of them to come again, and the share of the pool that is left at worst.
+const COME_BACK := {"none": 50.0, "all": 82.0, "least": 0.25}
 const MIX := {"beginner": 0.3, "intermediate": 0.5, "expert": 0.2}
 const SUITS := {
 	"beginner": {"green": 1.0, "blue": 0.35, "black": 0.0, "park": 0.1},

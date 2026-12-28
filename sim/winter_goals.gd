@@ -133,6 +133,14 @@ func _now(g: Dictionary) -> float:
 		"unbroken": return float(not resort.season.has("breakdowns"))
 	return 0.0
 
+## Winters from before the game got harder brought more skiers and money than the same resort does now.
+const EASED := {"crowd": 0.85, "record": 0.85, "profit": 0.8}
+
+## For a save from back then: the goals on offer, or already picked, are brought into line.
+func ease() -> void:
+	for o in offers:
+		o.target = ceili(o.target * EASED.get(o.kind, 1.0))
+
 ## What last winter managed, which is where each goal starts from. Below 0 means it makes no sense now.
 func _start(kind: String) -> float:
 	var l := resort.last_season
@@ -152,6 +160,8 @@ func _start(kind: String) -> float:
 
 func _target(kind: String, level: int) -> int:
 	var from := _start(kind)
+	if from > 0.0 and resort.last_season and not resort.last_season.has("harder"):
+		from *= EASED.get(kind, 1.0)
 	var step: float = KINDS[kind].steps[level]
 	match kind:
 		"early", "crews", "unbroken": return int(step)

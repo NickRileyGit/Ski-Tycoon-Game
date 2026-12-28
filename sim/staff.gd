@@ -154,7 +154,7 @@ func says(k: String) -> String:
 		return "\"Best paid crew around!\""
 	if why.housing >= 3.0:
 		return "\"Good to live so close.\""
-	return "\"Fair pay, fair work.\""
+	return "\"It pays the bills.\"" if crews[k].mood < 55.0 else "\"Fair pay, fair work.\""
 
 ## How much skiers notice that the people looking after them are unhappy, 0 to 1.
 func gloom() -> float:
