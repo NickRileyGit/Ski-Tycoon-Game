@@ -47,6 +47,7 @@ func _init() -> void:
 		"parks": test_parks.bind(land),
 		"country": test_country.bind(land),
 		"mountains": test_mountains,
+		"tutorial": test_tutorial,
 		"southern_winter": test_southern_winter.bind(land),
 		"events": test_events.bind(land),
 		"ladder": test_ladder.bind(land),
@@ -1451,6 +1452,41 @@ func test_mountains() -> void:
 	var s := Resort.new(LandSource.new(), 1)
 	s.mountain = 5
 	check(s.restore(old) and s.mountain == 0, "resorts from before stay on the first mountain")
+
+## Every page has its clip, all of it fits in 3 minutes, and it can be skipped.
+func test_tutorial() -> void:
+	var player := VideoStreamPlayer.new()
+	var all := 0.0
+	for p: Dictionary in Tutorial.PAGES:
+		var long := 0.0
+		if p.has("clip"):
+			var found := ResourceLoader.exists(Tutorial.clip_path(p.clip))
+			check(found, "the tutorial has a clip for " + p.title)
+			if found:
+				player.stream = load(Tutorial.clip_path(p.clip))
+				long = player.get_stream_length()
+				check(long > 4.0, "and it plays: " + p.title)
+		check(p.text.count("*") % 2 == 0, "every highlight ends: " + p.title)
+		all += Tutorial.time_for(p, long)
+	player.free()
+	check(all <= Tutorial.LONGEST, "the tutorial takes 3 minutes at most, now %d seconds" % all)
+	print("The tutorial takes about %d seconds" % all)
+	var t := Tutorial.new()
+	var ended := [0]
+	t.closed.connect(func() -> void: ended[0] += 1)
+	t.open(true)
+	check(t.visible and t.page == 0, "it opens on the first page")
+	t.turn(-1)
+	check(t.page == 0, "there is nothing before that")
+	t.close()
+	check(not t.visible and ended[0] == 1, "it can be skipped")
+	t.open(true)
+	for i in Tutorial.PAGES.size() - 1:
+		t.turn(1)
+	check(t.visible and t.page == Tutorial.PAGES.size() - 1, "every page can be reached")
+	t.turn(1)
+	check(not t.visible and ended[0] == 2, "and the last one starts the game")
+	t.free()
 
 ## Southern countries have the same year, with dates half a year away.
 func test_southern_winter(land: Object) -> void:

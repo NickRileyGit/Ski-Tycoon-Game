@@ -45,6 +45,7 @@ var village := Button.new()
 var office := Office.new()
 var country_picker := CountryPicker.new()
 var resorts := ResortsPanel.new()
+var tutorial := Tutorial.new()
 var storm := StormPanel.new()
 var loan := LoanPanel.new()
 var _details_open := false
@@ -274,6 +275,7 @@ func _build_extras() -> void:
 	tip.add_child(tip_text)
 	root.add_child(country_picker)
 	root.add_child(resorts)
+	root.add_child(tutorial)
 	root.add_child(storm)
 	root.add_child(loan)
 

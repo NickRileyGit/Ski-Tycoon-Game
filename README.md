@@ -20,6 +20,8 @@ After pulling an update with Godot open, choose **Project > Reload Current Proje
 4. Skip to opening day, set the price of a day ticket under **Office > Tickets**, and watch the season. Space pauses.
 5. In spring you get a report. Spend the profit on a chairlift, more runs or the land next door.
 
+**The tutorial** opens with every new resort, right after you pick a country. It has 17 short pages, 16 of them with a clip of the game, and takes under 3 minutes. **Skip tutorial** or Esc closes it, the arrow keys turn its pages, and **Menu > How to play** opens it again. The words are `Tutorial.PAGES` in `ui/tutorial.gd`. The clips are in `tutorial/`. When a menu changes, film the ones it is in again with `tests/record_tutorial.gd`, which plays the real game with a pretend pointer. The top of that script says how.
+
 Press **Build** for everything you can build, on the mountain and in the village. Inside the village or a terrain park it lists what fits there. Point at one to see its price and limits. Drag from bottom to top for a lift. Draw runs freehand: the line turns green, blue or black as you go, and red where skiers would have to climb. To carry on a drawn run, press on its loose end.
 
 **Getting around.** A lift opens only if skiers can walk to it from a chalet (1,000 ft) step off another open lift close by, or ski down to it. Click a lift, chalet or parking lot to upgrade it.
