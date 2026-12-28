@@ -66,6 +66,8 @@ Press **Build** for everything you can build, on the mountain and in the village
 
 **From one side to the other.** **View from above** shows both sides of every ridge at once, with arrows pointing downhill while you draw. Or start a lift or run on one side, change the view, and finish it on the other.
 
+**Slope difficulty.** The button at the top right colors the ground by how steep it is, with the trees out of the way: green under 25%, blue to 40%, black above that, and a red edge around anything over 60%, which still counts as a black run but needs the most snow. Trail signs show the same thing. The lines join ground of equal height, so close together means steep, and the thick ones say how many feet above the valley floor they are. The box on the left reads out the spot you point at. It works from the front, from behind and from above, and while you build. A run is rated by its steepest 440 ft, so one that winds across a black slope can still be blue.
+
 ## Moving around
 
 | | Scroll | Zoom |
@@ -83,6 +85,7 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 - `mountain/terrain.gd` is the shape of the land.
 - `mountain/land_cover.gd` decides where trees and boulders stand, and tracks cleared tiles.
 - `mountain/slice_painter.gd` and `mountain/mountain_view.gd` draw it, one slice at a time, in the background. Each slice is painted in snow and in summer, and `mountain/snow.gdshader` mixes the two, so a new day needs no repainting.
+- `mountain/slope_painter.gd` works out the slope difficulty view, and `game/slope_view.gd` is its button and legend.
 - `mountain/back_side.gd` finds the slopes that ridges hide, and where the view from behind starts. `Terrain.from_behind` says which side is showing.
 - `mountain/map_camera.gd` is scrolling and zooming.
 

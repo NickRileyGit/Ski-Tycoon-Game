@@ -14,6 +14,7 @@ var crowd: Crowd
 var world := WorldView.new()
 var hud := GameHud.new()
 var back := BackView.new()
+var slopes := SlopeView.new()
 var village := VillageView.new()
 var park := ParkView.new()
 var snowfall := Snowfall.new()
@@ -43,6 +44,8 @@ func _ready() -> void:
 	slide.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	slide.finished.connect(_after_avalanche)
 	add_child(hud)
+	add_child(slopes)
+	slopes.setup(self)
 	add_child(back)
 	back.setup(self)
 	add_child(village)

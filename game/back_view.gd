@@ -38,6 +38,7 @@ func setup(g: Game) -> void:
 	_up = game.hud.button("View from above", rise)
 	var row := _row
 	row.add_theme_constant_override("separation", 8)
+	row.add_child(game.slopes.button)
 	row.add_child(_up)
 	row.add_child(_back)
 	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -49,6 +50,10 @@ func setup(g: Game) -> void:
 func _process(_dt: float) -> void:
 	var spots: Array[Vector2] = []
 	_row.visible = not game.is_inside()
+	# A long hint pushes the buttons down a line.
+	var hint := game.hud.hint_box
+	var clash := hint.visible and hint.position.x + hint.size.x + 8 > game.hud.root.size.x - 12 - _row.size.x
+	_row.position.y = hint.position.y + hint.size.y + 8 if clash else 66.0
 	if not (game.is_inside() or game.village.is_moving() or game.park.is_moving() or Terrain.from_behind or Terrain.from_above or turning or game.is_drawing() or game.hud.office.visible or game.resort.plots.is_empty()):
 		spots = _spots()
 	while _buttons.size() < spots.size():

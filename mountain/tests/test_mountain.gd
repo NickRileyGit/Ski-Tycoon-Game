@@ -13,6 +13,7 @@ func _initialize() -> void:
 	_test_snow_marks()
 	_test_from_behind()
 	_test_from_above()
+	_test_slope_view()
 	await _test_camera()
 	print("FAILED: %d" % _failed if _failed else "All mountain checks passed")
 	quit(1 if _failed else 0)
@@ -151,6 +152,31 @@ func _test_from_above() -> void:
 	Terrain.from_above = false
 
 
+func _test_slope_view() -> void:
+	for side: String in ["front", "behind", "above"]:
+		Terrain.from_behind = side == "behind"
+		Terrain.from_above = side == "above"
+		var index := -5 if Terrain.from_behind else 4
+		var lay := SlopePainter.survey(index, Terrain.from_behind, Terrain.from_above)
+		var seen := 0
+		for i in 300:
+			var at := Vector2i(i * 53 % SlicePainter.WIDTH, 60 + i * 97 % (lay.image.get_height() - 80))
+			var c := lay.image.get_pixelv(at)
+			var world := Terrain.to_world(Vector2(at) + Vector2(index * SlicePainter.WIDTH, 0.5))
+			if c.a8 == 0 or world == Vector2.INF or world.y > Terrain.DEPTH - 12 or world.y < 12:
+				continue
+			seen += 1
+			var height := (c.g8 * 256 + c.b8) / 65535.0 * SlicePainter.MARKED_HEIGHT
+			_check(absf(height - Terrain.height_at(world)) < 5.0, "%s, height at %s" % [side, world])
+			_check(absf(c.r - Terrain.slope_pct_at(world) / 100.0) < 0.06, "%s, slope at %s" % [side, world])
+		_check(seen > 100, "%s, ground in the slope difficulty view (%d spots)" % [side, seen])
+		_check(not lay.labels.is_empty(), "%s, heights are written on the lines" % side)
+	Terrain.from_behind = false
+	Terrain.from_above = false
+	for slope: float in [0.1, 0.249, 0.25, 0.399, 0.4, 0.59]:
+		_check(["green", "blue", "black"][SlopePainter.kind(slope)] == Land.rating(slope), "%s is colored like a run that steep" % slope)
+
+
 func _test_camera() -> void:
 	# Headless windows start at 64 points, where the menus cover everything.
 	await process_frame
@@ -211,6 +237,14 @@ func _test_camera() -> void:
 	before = camera.zoom.x
 	root.push_input(wheel)
 	_check(camera.zoom.x < before, "mouse wheel zooms out")
+
+	var slopes: SlopeView = main.get_node("Game").slopes
+	slopes.button.pressed.emit()
+	while not mountain.is_painted() or mountain.is_busy():
+		await process_frame
+	_check(slopes.on and not mountain.height_labels().is_empty(), "slope difficulty comes on")
+	slopes.button.pressed.emit()
+	_check(not slopes.on and not main.get_node("Game").world.labels.is_valid(), "and goes off again")
 
 	# Clearing repaints what is on screen.
 	while mountain.is_busy() or not mountain._shown.has(5):
