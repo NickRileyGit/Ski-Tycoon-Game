@@ -47,6 +47,8 @@ func _process(dt: float) -> void:
 		_moved += (here - _last) * cam.zoom.x
 	_last = here
 	var on := fits(game.pace(), game.is_skipping())
+	if game.slopes.on and not game.is_inside():
+		on = false     # Flakes would look like more trail signs.
 	layer = VillageView.LAYER if game.is_inside() else 1     # Over the picture, under the menus.
 	var falling := inches() if on else 0.0
 	# It clears at once when time speeds up, and drifts in and out otherwise.

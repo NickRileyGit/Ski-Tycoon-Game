@@ -11,6 +11,7 @@ var crowd: Crowd
 var show_ratings := false
 var show_land := false
 var show_falls := false    ## while drawing a run or lift from above
+var labels := Callable()   ## in the slope difficulty view, gives the heights to write on the lines
 var hover_plot := Vector2i(9999, 9999)
 var picked := {}          ## the thing or plot whose card is open
 var show_circles := false  ## while placing a snowmaker, everyone's circle shows
@@ -157,6 +158,8 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 		col = Color("d0402f")
 	elif late:
 		col = Color("ffb02e")
+	elif labels.is_valid():
+		col = Color.WHITE     # The ground has the colors now, so a run needs another edge to stand out.
 	for side: String in ["left", "right"]:
 		_trace(c, p, side, col, 1.0, 3 if building or shut or late else 0)
 	if Resort.is_park(run):
@@ -442,6 +445,8 @@ func _draw_far(c: Node2D) -> void:
 			continue
 		c.draw_circle(Terrain.to_picture(m.at), 3.0 / zoom, Color("ffb02e"))
 	for run in resort.runs:
+		if labels.is_valid():
+			_trace(c, path_of(run), "pic", Color.WHITE, 4.0 / zoom)
 		_trace(c, path_of(run), "pic", Sprites.RATING[run.rating], 1.6 / zoom)
 	for l in resort.lifts:
 		if Terrain.from_behind:
@@ -550,7 +555,9 @@ func _draw_moving() -> void:
 	for l in resort.lifts:
 		if resort.lift_care.job_on(l.id) or resort.lift_care.condition(l) < Balance.LIFT_WARNS:
 			_draw_wrench(c, l)
-	if show_falls and Terrain.from_above:
+	if labels.is_valid():
+		_draw_heights(c)
+	elif show_falls and Terrain.from_above:
 		_draw_falls(c)
 	if not draft.is_empty():
 		_draw_draft(c)
@@ -666,6 +673,25 @@ func _person(c: Node2D, s: Dictionary, q: Vector2) -> void:
 ## Where someone is in their turns. Snowboarders take wider, slower ones.
 func _sway(s: Dictionary) -> float:
 	return crowd.clock * (1.4 if s.board else 2.0) + s.wob
+
+## Feet above the valley floor, on the thick lines of the slope difficulty view.
+func _draw_heights(c: Node2D) -> void:
+	const SIZE := 18
+	const APART := 30.0          # Screen points between two on top of each other.
+	var last := Vector3(INF, INF, 0.0)
+	for at: Vector3 in labels.call():
+		if at.x == last.x and absf(at.y - last.y) * zoom_now() < APART:
+			continue
+		last = at
+		var text := "%s ft" % Resort.coins(int(at.z))
+		var left := -Look.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x / 2.0
+		c.draw_set_transform(Vector2(at.x, at.y), 0.0, Vector2.ONE / zoom_now())
+		c.draw_string_outline(Look.font, Vector2(left, 6), text, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, 7, Sprites.INK)
+		c.draw_string(Look.font, Vector2(left, 6), text, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, Color.WHITE)
+	c.draw_set_transform(Vector2.ZERO)
+
+func zoom_now() -> float:
+	return get_viewport().get_camera_2d().zoom.x
 
 ## Small arrows down the slope, colored like the runs. From above the land looks flat, so
 ## these show which way it falls and where the valleys are.
