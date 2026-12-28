@@ -17,6 +17,8 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 	var beds := s.beds()
 	var need := s.beds_needed()
 	tiles.add_child(office._tile("Staff beds", "%s of %s" % [Resort.coins(beds), Resort.coins(need)] if need else "None needed", "The town has room" if need == 0 else "Everyone has a home" if beds >= need else "Build housing in the village" if r.day >= s.housing_from else "No complaints until year %d" % (s.housing_from / Balance.YEAR + 1), Look.BAD if beds < need and r.day >= s.housing_from else Look.INK))
+	const MID := HORIZONTAL_ALIGNMENT_CENTER
+	into.add_child(Look.head_row([["Crew", 0], ["People", 186, MID], ["Coins a day, each", 170, MID], ["Mood out of 100", 140]], 12, 5, 5))
 	for k: String in s.crews:
 		if s.needed(k) > 0:
 			into.add_child(_row(office, s, k))

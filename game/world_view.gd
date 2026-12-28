@@ -16,6 +16,9 @@ var picked := {}          ## the thing or plot whose card is open
 var show_circles := false  ## while placing a snowmaker, everyone's circle shows
 var draft := {}           ## what a build tool is lining up: {pts, item, ok}
 var zoom := 1.0
+var early := false        ## patrol is still clearing runs, and nobody may ski those yet
+var calm := true          ## time passes slowly enough to see patrol at work
+var scene: AvalancheScene ## the avalanche coming down, if there is one
 var cover := Resort._bare_pack()   ## how white the ground is by height, as the mountain shows it
 
 var _static := Node2D.new()
@@ -95,7 +98,17 @@ func _draw_static() -> void:
 			_trace(c, path_of(picked.item), side, Color("ffd23f"), maxf(3.0, 3.0 / zoom))
 	elif picked.has("item") and picked.item.type == "run":
 		_trace(c, path_of(picked.item), "pic", Color("ffd23f"), maxf(3.0, 3.0 / zoom))
+	for j in resort.avalanches.jobs:
+		if j.kind == "dig" and not (scene.is_on and scene.what.run == j.id):
+			AvalancheScene.aftermath(c, path_of(resort.find(j.id)), j)
 	var things := []
+	if resort.avalanches.gear.blasters:
+		for run in resort.runs:
+			if Avalanches.can_slide(run):
+				var i: int = resort.avalanches.spot_of(run).from
+				var side: Vector2 = (run.path[mini(i + 1, run.path.size() - 1)] - run.path[maxi(i - 1, 0)]).orthogonal().normalized()
+				var at: Vector2 = run.path[i] + side * (Balance.RUN_HALF_WIDTH + 4.0)
+				things.append([at.y, "blaster", run, at])
 	for l in resort.all_of("lift"):
 		things.append([l.bottom.y, "station", l, l.bottom])
 		things.append([l.top.y, "station", l, l.top])
@@ -118,6 +131,9 @@ func _draw_static() -> void:
 	for p in resort.projects:
 		if not p.item.type in ["shop", "feature"]:
 			_draw_sign(c, p)
+	for j in resort.avalanches.jobs:
+		if j.kind in ["dig", "repair"] and not (scene.is_on and scene.what.run == j.id):
+			_draw_sign(c, {"item": resort.find(j.id)})
 	if zoom < DETAIL_ZOOM:
 		_draw_far(c)
 
@@ -125,6 +141,7 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 	var p := path_of(run)
 	var col: Color = Sprites.RATING[run.rating]
 	var shut := not building and resort.in_season() and not resort.net.is_open(run.id)
+	var late: bool = early and not shut and not building and not resort.net.early.has(run.id)
 	if not building:
 		_snow(c, run, p)
 	if show_ratings:
@@ -138,8 +155,10 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 		col = Color("ff9d2e")
 	elif shut:
 		col = Color("d0402f")
+	elif late:
+		col = Color("ffb02e")
 	for side: String in ["left", "right"]:
-		_trace(c, p, side, col, 1.0, 3 if building or shut else 0)
+		_trace(c, p, side, col, 1.0, 3 if building or shut or late else 0)
 	if Resort.is_park(run):
 		if show_ratings:
 			return
@@ -299,6 +318,8 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 	var col := Color.WHITE if made else Color(1, 1, 1, 0.55)
 	var white := is_white(at)
 	match what:
+		"blaster":
+			AvalancheScene.blaster(c, q)
 		"station":
 			var t: Texture2D = {"tow": Sprites.tow_shed, "double": Sprites.hut, "quad": Sprites.big_hut, "six": Sprites.fast_hut}[item.kind]
 			t = Sprites.dressed(t, white)
@@ -496,6 +517,7 @@ func _draw_moving() -> void:
 		_draw_cars(c)
 		_draw_people(c)
 		_draw_snowmaking(c)
+		_draw_patrol(c)
 	if show_falls and Terrain.from_above:
 		_draw_falls(c)
 	if not draft.is_empty():
@@ -568,6 +590,24 @@ func _park_rider(park: Dictionary, s: Dictionary) -> Vector2:
 			up = sin(clampf((t - 0.45) / 0.45, 0.0, 1.0) * PI) * high
 			swing = sin(t * TAU * 1.5) * 0.36 if f.kind in ["halfpipe", "superpipe"] else 0.0
 	return Terrain.to_picture(in_park(park, along, (lane - 1) * 0.62 + swing), up)
+
+## Patrol clearing runs in the morning, and digging out buried ones all day.
+func _draw_patrol(c: Node2D) -> void:
+	var a := resort.avalanches
+	if early and calm:
+		for id: int in a.plans:
+			var run := resort.find(id)
+			if a.is_late(id) and run:
+				AvalancheScene.blast(c, path_of(run), a.spot_of(run).from, crowd.clock, id)
+	for j in a.jobs:
+		var run := resort.find(j.id)
+		if j.kind != "dig" or run.is_empty() or scene.is_on and scene.what.run == j.id:
+			continue
+		var p := path_of(run)
+		for k in 3:
+			var i := mini(int(lerpf(j.from, j.to, 0.5 + 0.18 * k)), p.pic.size() - 1)
+			if not p.hid[i]:
+				AvalancheScene.patroller(c, p.pic[i] + Vector2(k * 5.0 - 5.0, 0), int(crowd.clock * 3.0) + k)
 
 ## Snow drifting out of the machines that ran last night.
 func _draw_snowmaking(c: Node2D) -> void:

@@ -18,7 +18,7 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 		into.add_child(office._label("Three goals are offered on %s each year, sized to your resort. Pick one before winter starts, and get paid for reaching it." % r.date_text(Balance.FALL), 21, Look.SOFT, true))
 	if g.past:
 		var grid := office._grid(3, into)
-		office._cells(grid, ["Past winters", "", ""], Look.SOFT)
+		Look.heads(grid, ["Past winter goals", "Result", "Paid"])
 		var latest := g.past.slice(-3)
 		latest.reverse()
 		for p: Dictionary in latest:
@@ -30,6 +30,8 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 	list.add_theme_constant_override("h_separation", 34)
 	list.add_theme_constant_override("v_separation", 0)
 	into.add_child(list)
+	for i in 2:
+		list.add_child(Look.head_row([["Achievement", 0], [Balance.TOKEN.many, 0]], 4))
 	for x in Goals.LIST:
 		var ok: bool = r.goals_done.has(x.id)
 		var line := HBoxContainer.new()

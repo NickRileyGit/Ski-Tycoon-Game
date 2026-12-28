@@ -44,6 +44,8 @@ Point at a build button to see its price and limits. Drag from bottom to top for
 
 **Crews.** Five crews run the resort: lifts, ski patrol, grooming, snowmaking and village. **Office > Crews** shows how many people each has, what you pay and how they feel. Hiring follows what you need unless you change it. Mood depends on pay against the going rate, on having enough people, and on **staff housing**, which goes in the village. Going rates change every Sept 1. Happy crews come back in the fall with experience, so you need fewer of them. Unhappy ones quit, and a crew with gaps does its job worse: lines grow, runs stay roped off, snow gets rough. A big crew that is very unhappy gives two weeks' notice of a strike. You can make a deal, fix the cause or risk it. The numbers are `Balance.CREWS` and the lines below it, and `Balance.CREW_HARM` sets how much it hurts to be short of people. `sim/staff.gd` explains how it works.
 
+**Avalanches.** Loose snow builds up at the top of black runs after big storms and strong wind, and settles by itself in a few days. On a morning when it is dangerous the clock stops and you choose for each run: patrol clears it first and it opens late, you keep it closed, or you open it anyway. Powder draws people, so closing has a price. An avalanche buries the run for days, can damage a lift and costs reputation, and skiers can get hurt but always recover. How many runs patrol can clear depends on the patrol crew. **Office > Patrol** sells a forecasting team and remote blasters that clear more, and lets patrol decide by itself, always safely. Patrol also decides while you skip ahead and on the first and last day of an event. Snowflakes finish the digging and repairs, but never remove the danger. The rules are in `sim/avalanches.gd`, and the numbers start at `Balance.RISKY`: `SLIDE_CHANCE` is how often runs slide, and `POWDER_LOST` how much closing costs.
+
 **Winter goals.** On Sept 1 you are offered three goals, sized from your last winter, and can pick one. **Office > Goals** shows it, with achievements that pay Snowflakes once. Winter goals are in `sim/winter_goals.gd` and achievements in `sim/goals.gd`.
 
 **Office** shows how happy skiers are, how many come, and each stream of income and expenses. **Years** keeps every past winter's report. Food and drink prices are the same at every chalet. Click a chalet, parking lot, lift or run to see its numbers and change its prices, speed or care. The game saves by itself.
@@ -81,6 +83,7 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 - `game/village_view.gd`, `game/villagers.gd` and `game/village_art.gd` are the village screen, the people in it and its pictures.
 - `game/park_view.gd`, `game/park_riders.gd` and `game/park_art.gd` are the inside of a terrain park, the people riding it and its pictures. In the rules a park is a run with `kind` "park".
 - `game/snowfall.gd` is the falling snow.
+- `game/avalanche_scene.gd` is an avalanche coming down, patrol's blasts and the buried run. `ui/storm_panel.gd` is the choice after a storm and `ui/patrol_page.gd` the page in the office.
 - `ui/` is the menus.
 
 One tile is 8 by 8 art pixels, about 80 feet. Row 0 is at the summit and row 186 at the valley floor. Columns run left (negative) and right with no limit.

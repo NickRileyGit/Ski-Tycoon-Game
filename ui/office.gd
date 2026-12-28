@@ -3,7 +3,7 @@ extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
 const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "goals": "Winter goal", "games": "Event organizers"}
-const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
+const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "avalanches": "Avalanche control and repairs", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
 	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
@@ -28,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Crews", "Village", "Money", "Goals", "Years", "Events"]:
+	for t: String in ["Overview", "Skiers", "Crews", "Patrol", "Village", "Money", "Goals", "Years", "Events"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -52,6 +52,7 @@ func open(which := tab) -> void:
 		"Overview": _overview()
 		"Skiers": _skiers()
 		"Crews": CrewsPage.fill(self, _body)
+		"Patrol": PatrolPage.fill(self, _body)
 		"Goals": GoalsPage.fill(self, _body)
 		"Village": _village()
 		"Money": _money()
@@ -133,6 +134,7 @@ func advice(k: String) -> String:
 		"crowds": return "Cut another run to spread people out."
 		"food": return "Build another chalet."
 		"staff": return "Your crews are unhappy. Open Crews to see why."
+		"storm": return "A bigger patrol crew or remote blasters clear more runs."
 		"shop_prices": return "Click a shop in the village and lower its price."
 		"price": return "Lower the ticket price."
 		"menu": return "Click the chalet and lower its prices."
@@ -156,6 +158,7 @@ func _skiers() -> void:
 		var s := _season()
 		if s.days_open:
 			var grid := _grid(2)
+			Look.heads(grid, ["Last winter" if s == resort.last_season else "This winter", "Skiers"])
 			_cells(grid, ["Skiers all winter", Resort.coins(s.visitors)])
 			_cells(grid, ["Busiest day", "%d on %s" % [s.best_day, s.best_date]])
 			_cells(grid, ["Turned away, no parking", Resort.coins(s.turned_away)])
@@ -165,21 +168,22 @@ func _skiers() -> void:
 	row.add_theme_constant_override("separation", 30)
 	_body.add_child(row)
 	var left := _grid(2, row)
-	_cells(left, ["What costs you happiness", "points"], Look.SOFT)
+	Look.heads(left, ["What costs you happiness", "Points lost"])
 	var keys: Array = t.losses.keys()
 	keys.sort_custom(func(a: String, b: String) -> bool: return t.losses[a] > t.losses[b])
 	for k: String in keys:
 		if t.losses[k] >= 0.5:
 			_cells(left, [SkiDay.loss_text(k), "-%d" % roundi(t.losses[k])])
 	var right := _grid(2, row)
-	_cells(right, ["Happy with the choice of runs", ""], Look.SOFT)
+	Look.heads(right, ["Skier level", "Happy with your choice of runs"])
 	for l: String in t.fits:
 		_cells(right, [l.capitalize() + "s", "%d%%" % roundi(t.fits[l] * 100.0)])
-	_cells(right, ["Turned away, no parking", str(t.turned_away)])
-	var room := _grid(4)
-	_cells(room, ["Skiers a day you have room for", "", "", ""], Look.SOFT)
-	_cells(room, ["Parking (a firm limit)", Resort.coins(t.limits.parking), "   Lifts, before lines get long", Resort.coins(t.limits.lifts)])
-	_cells(room, ["Chalet seats", Resort.coins(t.limits.food), "   Runs, before they get crowded", Resort.coins(t.limits.runs)])
+	var room := _grid(2)
+	Look.heads(room, ["What you have room for", "Skiers a day"])
+	for limit: Array in [["parking", "Parking (a firm limit)"], ["food", "Chalet seats"], ["lifts", "Lifts, before lines get long"], ["runs", "Runs, before they get crowded"]]:
+		_cells(room, [limit[1], Resort.coins(t.limits[limit[0]])])
+	if t.turned_away:
+		_body.add_child(_label("%s people were turned away today because parking was full." % Resort.coins(t.turned_away), 21, Look.BAD))
 	_body.add_child(_label(headline(), 21, Look.SOFT, true))
 
 ## Every kind of shop: what it takes in, and whether there is enough of it.
@@ -187,7 +191,7 @@ func _village() -> void:
 	var s := _season()
 	var now := _open_today()
 	var grid := _grid(6)
-	_cells(grid, ["", "Built", "Skiers looked after", "Customers today", "Sales today", "Profit this winter" if s == resort.season else "Profit last winter"], Look.SOFT)
+	Look.heads(grid, ["Shop", "Built", "Skiers looked after", "Customers today", "Sales today", "Profit this winter" if s == resort.season else "Profit last winter"])
 	var total := 0
 	for kind: String in Balance.SHOPS:
 		var mine := resort.shops.filter(func(x: Dictionary) -> bool: return x.kind == kind)
@@ -230,7 +234,7 @@ func _money() -> void:
 	var now := _open_today()
 	var t: Dictionary = resort.today if now else {"income": {}, "costs": {}}
 	var grid := _grid(4)
-	_cells(grid, ["", "Today", "Average ski day", "This winter" if s == resort.season else "Last winter"], Look.SOFT)
+	Look.heads(grid, ["Coins in and out", "Today", "Average ski day", "This winter" if s == resort.season else "Last winter"])
 	for part: Array in [["income", "Income", INCOME, 1], ["costs", "Expenses", COSTS, -1]]:
 		_cells(grid, [part[1], "", "", ""], Look.INK)
 		for k: String in part[2]:
@@ -286,6 +290,7 @@ func _years() -> void:
 	halves.add_theme_constant_override("separation", 40)
 	_body.add_child(halves)
 	var left := _grid(2, halves)
+	Look.heads(left, ["Money", "Coins"])
 	_cells(left, ["Profit from skiing", _signed(s.profit)], Look.GOOD if s.profit >= 0 else Look.BAD)
 	for k: String in INCOME:
 		if s.income.get(k, 0):
@@ -295,6 +300,7 @@ func _years() -> void:
 	_cells(left, ["Spent on land", _signed(-s.land)])
 	_cells(left, ["Coins in the bank", Resort.coins(s.cash)])
 	var right := _grid(2, halves)
+	Look.heads(right, ["The resort", "That winter"])
 	_cells(right, ["Reputation", str(roundi(s.reputation)) if s.has("reputation") else "Not recorded"])
 	_cells(right, ["Average happiness", "%d out of 100" % s.happy])
 	_cells(right, ["Skiers", Resort.coins(s.visitors)])

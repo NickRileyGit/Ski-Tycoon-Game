@@ -21,6 +21,7 @@ static func _firsts() -> Array[Dictionary]:
 			["day", "Welcome %s skiers in a day", "%s skiers came in one day", [[1000, 5], [5000, 20], [10_000, 40]], func(r: Resort) -> int: return r.last_day.get("visitors", 0)],
 			["fame", "Reach a reputation of %d", "Your reputation reached %d", [[60, 10], [75, 20], [90, 50]], func(r: Resort) -> int: return floori(r.buzz)],
 			["winter", "Reach %d winter goals", "You reached %d winter goals", [[3, 15], [10, 40]], func(r: Resort) -> int: return r.winter_goals.times_won()],
+			["storms", "Get through %d storms in a row without an avalanche", "You got through %d storms in a row without an avalanche", [[15, 10], [60, 40]], func(r: Resort) -> int: return r.avalanches.clean],
 			["crews", "Have 100 people in your crews, all at a mood of %d", "100 happy people work for you, all at a mood of %d", [[72, 20]], func(r: Resort) -> int: return r.staff.lowest_mood() if r.staff.total(r.staff.hired) >= 100 else 0]]:
 		for step: Array in x[3]:
 			var n: Variant = Resort.coins(step[0]) if x[0] == "day" else step[0]

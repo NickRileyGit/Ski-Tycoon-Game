@@ -6,6 +6,7 @@ const LOSS_TEXT := {
 	"lines": "Long lift lines", "snow": "Poor snow", "terrain": "Not enough runs for their level",
 	"crowds": "Crowded runs", "food": "No room in the chalet", "price": "The ticket price",
 	"staff": "Grumpy staff", "menu": "Food and drink prices", "parking": "Paying to park", "shop_prices": "Prices in the village",
+	"storm": "Steep runs closed after a storm",
 }
 
 ## What a complaint is about, in words. Shops are listed by kind.
@@ -58,6 +59,8 @@ static func play(r: Resort) -> Dictionary:
 	visitors *= 1.0 - clampf(_menu_over(r) * 0.18, 0.0, 0.4)
 	visitors *= 1.0 - clampf(_fee(r) * 0.008, 0.0, 0.5)
 	visitors *= 1.0 - Balance.GLOOM_CROWD * r.staff.gloom()
+	var missed := r.avalanches.missed()
+	visitors *= (1.0 - Balance.POWDER_LOST * missed) * (1.0 - Balance.SCARE_CROWD * r.avalanches.scare)
 	if r.staff.any_strike():
 		visitors *= Balance.STRIKE_CROWD
 	var room := Balance.ROADSIDE_SKIERS
@@ -100,6 +103,7 @@ static func play(r: Resort) -> Dictionary:
 		"crowds": clampf(crowd - 0.6, 0.0, 1.0) * 20.0,
 		"food": (1.0 - fed) * 10.0,
 		"staff": r.staff.gloom() * Balance.GLOOM,
+		"storm": missed * Balance.POWDER_ANGER,
 		"menu": clampf(_menu_over(r) * 16.0, 0.0, 20.0),
 		"parking": minf(15.0, _fee(r) * 0.7),
 		"price": clampf((r.ticket / float(out.fair) - 1.0) * 45.0, 0.0, 25.0),
@@ -195,7 +199,7 @@ static func standing_costs(r: Resort) -> Dictionary:
 
 static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 	var c := standing_costs(r)
-	c.merge({"lifts": 0, "runs": 0, "parks": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0, "hotels": 0, "crews": 0})
+	c.merge({"lifts": 0, "runs": 0, "parks": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0, "hotels": 0, "crews": 0, "avalanches": r.avalanches.daily_cost()})
 	for l in r.net.open_lifts:
 		var cost := lift_cost(l)
 		c.lifts += cost

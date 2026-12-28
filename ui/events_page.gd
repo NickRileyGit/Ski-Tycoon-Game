@@ -122,7 +122,7 @@ static func _ladder(office: Office, into: Container, events: Dictionary, now: Co
 ## Before you apply: what you have against what you need.
 static func _list(office: Office, into: Container, e: Contest, mine: Dictionary) -> void:
 	var grid := office._grid(4, into)
-	office._cells(grid, ["What you need to apply", "You have", "You need", ""], Look.SOFT)
+	Look.heads(grid, ["What you need to apply", "You have", "You need", "Status"])
 	for k: String in e.spec.needs:
 		var ok: bool = mine[k] >= e.least(k)
 		office._cells(grid, [Balance.MEASURES[k].name, amount(k, mine[k]), amount(k, e.least(k)), "Ready" if ok else "Not yet"], Look.GOOD if ok else Look.INK)
@@ -132,7 +132,7 @@ static func _race(office: Office, into: Container, e: Contest, mine: Dictionary)
 	var rivals := e.rivals()
 	var grid := office._grid(2 + rivals.size(), into)
 	grid.add_theme_constant_override("h_separation", 24)
-	office._cells(grid, ["", "You"] + rivals.map(func(x: Dictionary) -> String: return x.name))
+	Look.heads(grid, ["What counts", "You"] + rivals.map(func(x: Dictionary) -> String: return x.name))
 	if rivals.any(func(x: Dictionary) -> bool: return x.country != ""):
 		office._cells(grid, ["", ""] + rivals.map(func(x: Dictionary) -> String: return x.country), Look.SOFT)
 	for k: String in e.spec.needs:
@@ -151,6 +151,8 @@ static func _vote(office: Office, into: Container, e: Contest, r: Dictionary) ->
 	into.add_child(EventsBanner.new(title, note, names.slice(0, 3)))
 	into.add_child(office._label("How the committee voted", 23))
 	var grid := office._grid(3, into)
+	Look.heads(grid, ["Resort", "Share of the votes", "Votes"])
+	grid.get_child(1).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT     # Like the bars.
 	for b: Dictionary in r.bids:
 		var color := Look.GOOD if b.you else Look.INK
 		grid.add_child(office._label("Your resort" if b.you else Contest.place(b), 21, color))
@@ -160,7 +162,9 @@ static func _vote(office: Office, into: Container, e: Contest, r: Dictionary) ->
 		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		grid.add_child(bar)
-		grid.add_child(office._label("%d vote%s" % [b.votes, "" if b.votes == 1 else "s"], 21, color))
+		var votes := office._label(str(b.votes), 21, color)
+		votes.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(votes)
 	if r.bid:
 		into.add_child(office._label("What they said about you", 23))
 		into.add_child(office._label(" ".join(["praise", "doubt"].filter(func(p: String) -> bool: return r[p] != "").map(func(p: String) -> String: return Contest.WORDS[r[p]][p])), 21, Look.SOFT, true))
