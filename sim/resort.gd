@@ -50,6 +50,9 @@ var over := false
 var staff: Staff
 var avalanches: Avalanches
 var winter_goals: WinterGoals
+var lift_care: LiftCare
+var passes: SeasonPasses
+var ahead := {"income": {}, "costs": {}}   ## coins in and out since winter ended, which belong to the next one
 var country := ""                    ## a name from Countries, or empty until the player has picked
 var notice := ""                     ## something to tell the player after loading an older save
 var today := {}                      ## how the current ski day is going to go
@@ -75,6 +78,8 @@ func _init(terrain_: Object, seed_value := 0) -> void:
 	staff = Staff.new(self, seed_value if seed_value else randi())
 	winter_goals = WinterGoals.new(self, seed_value if seed_value else randi())
 	avalanches = Avalanches.new(self, seed_value if seed_value else randi())
+	lift_care = LiftCare.new(self, seed_value if seed_value else randi())
+	passes = SeasonPasses.new(self)
 	season = _blank_season()
 	refresh()
 
@@ -85,6 +90,10 @@ func day_of_year() -> int:
 
 func year() -> int:
 	return day / Balance.YEAR + 1
+
+## From the end of a winter until June 1.
+func is_winter_over() -> bool:
+	return last_season.get("year", 0) == year()
 
 func in_season() -> bool:
 	return winter_on
@@ -815,9 +824,13 @@ func plan_upgrade(item: Dictionary) -> Dictionary:
 		var spec: Dictionary = Balance.LIFTS[kind]
 		var cost: int = spec.base + spec.per_ft * item.length_ft - int((old.base + old.per_ft * item.length_ft) * Balance.TRADE_IN)
 		out = {"to": kind, "spec": spec, "cost": cost, "days": spec.days, "ok": true, "why": ""}
-		if item.length_ft < spec.min_ft:
+		if item.length_ft < spec.min_ft and lift_care.age(item) >= Balance.REBUILD_FROM:
+			out = _plan_rebuild(item)
+		elif item.length_ft < spec.min_ft:
 			out.ok = false
 			out.why = "Too short. A %s needs at least %d ft." % [spec.name.to_lower(), spec.min_ft]
+	elif item.type == "lift" and lift_care.age(item) >= Balance.REBUILD_FROM:
+		out = _plan_rebuild(item)
 	elif item.type == "shop" and item.level + 1 < Balance.SHOP_LEVELS.size():
 		var spec := Balance.shop(item, item.level + 1)
 		out = {"to": item.level + 1, "spec": spec, "cost": spec.cost, "days": spec.days, "ok": true, "why": ""}
@@ -831,6 +844,11 @@ func plan_upgrade(item: Dictionary) -> Dictionary:
 		out.ok = false
 		out.why = "You are %s coins short." % coins(out.cost - cash)
 	return out
+
+## The same kind of lift again, all new.
+func _plan_rebuild(l: Dictionary) -> Dictionary:
+	var spec: Dictionary = Balance.LIFTS[l.kind]
+	return {"to": l.kind, "spec": spec, "cost": roundi(LiftCare.list_price(l) * Balance.REBUILD / 1000.0) * 1000, "days": ceili(spec.days / 2.0), "ok": true, "why": ""}
 
 ## Starts the work. The lift or building is closed until it is done.
 func upgrade(item: Dictionary) -> String:
@@ -851,6 +869,10 @@ func _finish_upgrade(p: Dictionary) -> void:
 	var item: Dictionary = p.item
 	var was: String = item.name
 	if item.type == "lift":
+		lift_care.renew(item)
+		if p.to == item.kind:
+			news.emit("%s is as good as new." % item.name)
+			return
 		item.name = ""
 		item.kind = p.to
 		var n := 1
@@ -996,14 +1018,22 @@ func next_day() -> void:
 		return
 	if avalanches.due:
 		avalanches.let_go()
+	if lift_care.due:
+		lift_care.break_down()
 	var report := _close_out()
 	last_day = report
 	day_ended.emit(report)
 	day += 1
 	if day_of_year() == 0:
 		season = _blank_season()
-	if day_of_year() == 100:
+		for part: String in ahead:
+			season[part].merge(ahead[part], true)
+		ahead = {"income": {}, "costs": {}}
+	if day_of_year() == Balance.OUTLOOK_DAY:
 		weather.roll_winter()
+		weather.look_ahead(year(), last_season.get("winter", "") == "drought")
+		if seasons:
+			news.emit("The outlook for this winter is out: %s." % Balance.OUTLOOKS[weather.outlook].to_lower())
 	weather.advance(day)
 	if day == Balance.SEASON_START - 3:
 		# The first winter always starts with one good storm, so opening day has snow.
@@ -1014,12 +1044,20 @@ func next_day() -> void:
 	_turn_season()
 	staff.new_day()
 	avalanches.new_day()
+	lift_care.new_day()
 	refresh()
 	avalanches.start_day()
+	lift_care.start_day()
+	passes.new_day()
 	for k: String in events:
 		events[k].new_day()
 	winter_goals.new_day()
 	Goals.check(self)
+
+## Adds coins in or out to the winter they belong to. The cash itself is the caller's job.
+func book(part: String, key: String, n: int) -> void:
+	var into: Dictionary = (ahead if is_winter_over() else season)[part]
+	into[key] = into.get(key, 0) + n
 
 ## Winter starts once you can ski, or on Nov 15 whatever the snow. It ends when the snow runs out after Apr 15.
 func _turn_season() -> void:
@@ -1085,6 +1123,8 @@ func _close_out() -> Dictionary:
 		season.visitors += r.visitors
 		season.happy_sum += r.happy * r.visitors
 		season.turned_away += r.turned_away
+		lift_care.close_day(r)
+		passes.close_day(r)
 		for run in net.open_runs:
 			run.skied = day
 		var goal := fame_target(r.care)
@@ -1344,6 +1384,7 @@ func _blank_season() -> Dictionary:
 func _end_season() -> void:
 	winter_on = false
 	idle_days = 0
+	passes.finish()
 	var goal := winter_goals.finish()
 	last_season = season.duplicate(true)
 	last_season.goal = goal
@@ -1360,6 +1401,8 @@ func _end_season() -> void:
 		if worst == "" or season.losses[k] > season.losses[worst]:
 			worst = k
 	last_season.worst = worst
+	last_season.usual = SkiDay.ordinary_day(self) * Balance.PASS_DAYS
+	weather.outlook = ""
 	seasons.append(last_season)
 	season_ended.emit(last_season)
 
@@ -1367,7 +1410,8 @@ func _end_season() -> void:
 
 func save() -> Dictionary:
 	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country, "southern_dates": Countries.is_southern(country),
-		"staff": staff.save(), "winter_goals": winter_goals.save(), "avalanches": avalanches.save()}
+		"staff": staff.save(), "winter_goals": winter_goals.save(), "avalanches": avalanches.save(),
+		"lift_care": lift_care.save(), "passes": passes.save(), "ahead": ahead.duplicate(true)}
 	for k: String in events:
 		d.events[k] = events[k].save()
 	for k: String in _saved():
@@ -1455,6 +1499,13 @@ func restore(d: Dictionary) -> bool:
 		avalanches.restore(d.avalanches)
 	else:
 		avalanches.move_in()
+	if d.has("lift_care"):
+		lift_care.restore(d.lift_care)
+		passes.restore(d.passes)
+		ahead = d.ahead.duplicate(true)
+	else:
+		lift_care.move_in()
+		_see_outlook()
 	refresh()
 	if fixed_market:
 		# The pool used to stay at 250 however big you got. Catch up half way, and word spreads from there.
@@ -1474,7 +1525,15 @@ func restore(d: Dictionary) -> bool:
 		_explain_crews()
 	if not d.has("avalanches") and d.lifts:
 		_explain_avalanches()
+	if not d.has("lift_care") and d.lifts:
+		_explain_lift_care()
 	return true
+
+## For a save from before there were outlooks. The next winter isn't a very dry one yet.
+func _see_outlook() -> void:
+	weather.very_dry_from = year() + (1 if day_of_year() < Balance.OUTLOOK_DAY else 2)
+	if day_of_year() >= Balance.OUTLOOK_DAY and not in_season() and not is_winter_over():
+		weather.look_ahead(year(), true)
 
 ## Each chalet had its own prices, there were no tokens, and past winters didn't record reputation.
 func _from_version_6(old: Dictionary) -> Dictionary:
@@ -1538,6 +1597,11 @@ func _explain_avalanches() -> void:
 	var text := "Black runs can have avalanches now. "
 	text += "Yours %s with safe snow. " % ("starts" if steep == 1 else "all start") if steep else "You have none yet. "
 	text += "After a big storm you choose which ones ski patrol clears first, which stay closed and which open anyway. Skiers can get hurt, but everyone always gets better. Avalanches are half as likely until the winter of year %d. Open the Office and press Patrol to see more." % (avalanches.gentle_until / Balance.YEAR + 1)
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_lift_care() -> void:
+	var text := "Lifts wear out now. Yours %s, and a service each summer keeps them that way. Skip it and they start to break down. Open the Office and press Lifts." % ("has just been serviced" if lifts.size() == 1 else "have all just been serviced")
+	text += "\n\nSome winters can be very dry from year %d on. An outlook comes out each %s, and you can sell season passes from spring on to have money whatever the snow does. Press Passes in the Office." % [weather.very_dry_from, date_in(Balance.OUTLOOK_DAY, Countries.is_southern(country))]
 	notice = text if notice == "" else notice + "\n\n" + text
 
 func _explain_events() -> void:

@@ -57,6 +57,13 @@ func _init() -> void:
 		"avalanches": test_avalanches,
 		"avalanche_days": test_avalanche_days.bind(land),
 		"avalanches_in_old_saves": test_avalanches_in_old_saves.bind(land),
+		"lift_wear": test_lift_wear,
+		"breakdowns": test_breakdowns,
+		"rebuilding": test_rebuilding,
+		"dry_winters": test_dry_winters.bind(land),
+		"season_passes": test_season_passes.bind(land),
+		"pass_refunds": test_pass_refunds.bind(land),
+		"lift_care_in_old_saves": test_lift_care_in_old_saves.bind(land),
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -1523,7 +1530,7 @@ func test_winter_goals(land: Object) -> void:
 	for size: int in [1, 4, 12]:
 		var big := big_resort(size, 6)
 		big.last_season = {"days_open": 160, "visitors": 160 * 400 * size, "best_day": 900 * size, "happy": 71.0, "profit": 900_000 * size, "income": {}}
-		for y in 12:
+		for y in 20:
 			big.day = Balance.YEAR * (y + 2) + Balance.FALL
 			big.winter_on = false
 			big.winter_goals.new_day()
@@ -1785,3 +1792,258 @@ func test_avalanches_in_old_saves(land: Object) -> void:
 	for i in Balance.YEAR:
 		r.next_day()
 	check(not r.over and r.season.days_open + r.last_season.days_open > 100, "and plays on")
+
+func test_lift_wear() -> void:
+	var r := big_resort(3, 6)
+	var care := r.lift_care
+	quiet(r)
+	var l: Dictionary = r.lifts[0]
+	check(r.lifts.all(func(x: Dictionary) -> bool: return care.condition(x) == 100.0 and care.risk(x) == 0.0 and not care.wants_service(x)), "new lifts are sound")
+	r.next_day()
+	check(care.condition(l) < 100.0 and care.condition(l) > 99.0, "a day of running wears them a little")
+	var calm := care.wear(l, 0.5)
+	check(care.wear(l, 1.0) > calm, "busy lifts wear faster")
+	l.speed = "fast"
+	check(care.wear(l, 0.5) > calm, "so do fast ones")
+	l.speed = "normal"
+	care.of(l).built -= Balance.YEAR * 10
+	check(care.wear(l, 0.5) > calm and absf(care.best(l) - 80.0) < 0.1 and care.service_price(l) > care.service_price(r.lifts[1]), "old ones wear faster, cost more to service and never get quite back to new")
+	check(LiftCare.risk_at(Balance.LIFT_SOUND) == 0.0 and LiftCare.risk_at(20.0) > LiftCare.risk_at(50.0), "the worse the condition the likelier a breakdown")
+	r.set_enabled(r.lifts[2], false)
+	var idle := care.condition(r.lifts[2])
+	r.next_day()
+	check(care.condition(r.lifts[2]) == idle, "a closed lift doesn't wear")
+	r.set_enabled(r.lifts[2], true)
+	# A service.
+	care.of(r.lifts[1]).condition = 50.0
+	care.of(l).condition = 30.0
+	check(care.waiting() == [l, r.lifts[1]], "the worst comes first")
+	var dear := care.service_price(l)
+	var cash := r.cash
+	check(care.service(l) == "" and r.cash == cash - dear and r.season.costs.repairs == dear, "it costs coins")
+	check(care.service(l) != "" and not r.net.is_open(l.id) and r.net.problems[l.id].contains("serviced"), "and closes the lift for a moment in winter")
+	r.next_day()
+	r.next_day()
+	check(r.net.is_open(l.id) and care.condition(l) > 79.0, "then it is as good as its age allows")
+	r._end_season()
+	check(care.service_price(l) < dear, "it is cheaper in summer")
+	r.cash = 100
+	check(care.service(r.lifts[1]).contains("short") and care.service_all() == 0, "not without coins")
+	# Money spent after winter counts for the next one.
+	r.cash = 90_000_000
+	var before: int = r.season.costs.repairs
+	check(care.service_all() >= 1 and r.season.costs.repairs == before and r.ahead.costs.repairs > 0, "a service in spring belongs to next winter")
+	var owed: int = r.ahead.costs.repairs
+	while r.day_of_year() != 0:
+		r.next_day()
+	check(r.season.costs.repairs == owed and r.ahead.costs.is_empty(), "and shows up in its books")
+	# Standing orders.
+	care.every_summer = true
+	for x in r.lifts:
+		care.of(x).condition = 40.0
+	Autopilot.run_days(r, Balance.YEAR)
+	check(r.lifts.all(func(x: Dictionary) -> bool: return care.job_on(x.id).get("kind", "") == "service"), "every June 1 they go in by themselves")
+
+func test_breakdowns() -> void:
+	var r := big_resort(4, 6)
+	var care := r.lift_care
+	quiet(r)
+	var l: Dictionary = r.lifts[1]
+	var heard := []
+	care.broke.connect(func(w: Dictionary) -> void: heard.append(w))
+	for x in r.lifts:
+		care.of(x).condition = 0.0
+	var tries := 0
+	while care.due.is_empty() and tries < 200:
+		quiet(r)
+		r.next_day()
+		tries += 1
+	check(care.due.size() == 2, "worn out lifts do break down (after %d days)" % tries)
+	var kept := Resort.new(r.terrain, 1)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.lift_care.due == care.due and kept.lift_care.save().hash() == care.save().hash(), "and that is saved")
+	l = r.find(care.due.lift)
+	var was := [r.cash, r.buzz, r.today.limits.lifts]
+	var what := care.break_down()
+	check(heard == [what] and care.due.is_empty() and what.stuck > 0, "you hear about it once")
+	check(not r.net.is_open(l.id) and r.net.problems[l.id].contains("Broken down") and care.is_broken(l.id), "it stands still")
+	check(r.cash == was[0] - what.cost and r.buzz < was[1] and r.buzz > was[1] - 1.0 and r.today.limits.lifts < was[2], "it costs coins and a little reputation, and leaves less room for skiers")
+	check(r.season.breakdowns == 1 and r.season.costs.repairs == what.cost, "the report counts it")
+	var job := care.job_on(l.id)
+	job.days_left = 5
+	check(care.rush_parts(job) == "" and job.days_left == 3 and care.rush_parts(job) != "", "flying in parts halves the work, once")
+	r.tokens = 0
+	check(care.rush(job) != "" and care.is_broken(l.id), "Snowflakes only work if you have them")
+	r.tokens = 5
+	check(care.rush(job) == "" and r.tokens == 4 and r.net.is_open(l.id), "and finish repairs at once")
+	check(care.condition(l) == Balance.PATCHED and care.risk(l) > 0.0 and care.wants_service(l), "but the lift still needs a service")
+	r.day = care.rest_until - 2
+	r.next_day()
+	check(care.due.is_empty(), "there are a few quiet days before the next one")
+	# Looked after or not, over the years.
+	var counts := {}
+	for good: bool in [true, false]:
+		var b := big_resort(4, 3)
+		b.lift_care.every_summer = good
+		b.lift_care.orders = "fix"
+		Autopilot.run_days(b, Balance.YEAR * 4)
+		counts[good] = b.seasons.reduce(func(n: int, s: Dictionary) -> int: return n + int(s.get("breakdowns", 0)), 0)
+		if good:
+			check(b.lifts.all(func(x: Dictionary) -> bool: return b.lift_care.condition(x) > 45.0), "looked after, they stay in shape")
+	print("breakdowns of 4 lifts in 4 winters: %d with a service each summer, %d without" % [counts[true], counts[false]])
+	check(counts[true] <= 4 and counts[false] >= 10, "a service is what keeps them running")
+	# One that is torn down, and event days.
+	r = big_resort(2, 6)
+	r.lift_care.jobs.append({"id": r.lifts[0].id, "kind": "broken", "days_left": 3, "rush": 100})
+	r.remove(r.lifts[0])
+	r.next_day()
+	check(r.lift_care.jobs.is_empty() and r.lift_care.state.size() == 1, "a lift that is gone needs no repairs")
+	var e: Contest = r.events.regional
+	e.results.assign([{"vote": 1, "won": true, "winner": "You", "held": 1}])
+	e.host_year = 1
+	for seed_value in 40:
+		r.day = e.spec.days[0]
+		r.lift_care._seed = seed_value
+		r.lift_care.of(r.lifts[0]).condition = 0.0
+		r.lift_care.start_day()
+		check(e.big_day() == "opening" and r.lift_care.due.is_empty(), "nothing breaks on the big day of an event")
+
+func test_rebuilding() -> void:
+	var r := big_resort(2, 6)
+	r.cash = 90_000_000
+	var l: Dictionary = r.lifts[0]
+	l.kind = "six"
+	check(r.plan_upgrade(l).is_empty(), "nothing is better than a new fast six")
+	r.lift_care.of(l).built = r.day - Balance.YEAR * 12
+	r.lift_care.of(l).condition = 20.0
+	var up := r.plan_upgrade(l)
+	check(up.ok and up.to == "six" and up.cost < LiftCare.list_price(l), "an old one can be rebuilt for less than a new one")
+	var named: String = l.name
+	check(r.upgrade(l) == "", "it starts")
+	check(not r.lift_care.wants_service(l), "nobody services a lift that is being rebuilt")
+	for i in up.days + 1:
+		r.next_day()
+	check(l.kind == "six" and l.name == named and r.lift_care.age(l) < 0.1 and r.lift_care.condition(l) > 99.0, "and is like new")
+	var q: Dictionary = r.lifts[1]
+	r.lift_care.of(q).condition = 20.0
+	r.upgrade(q)
+	r.rush(r.projects[0]) if r.rush_price(r.projects[0]) <= r.tokens else r._complete(r.projects[0])
+	check(q.kind == "six" and r.lift_care.condition(q) == 100.0, "an upgrade is a new lift too")
+
+func test_dry_winters(land: Object) -> void:
+	var said := {"drought": {}, "dry": {}, "normal": {}, "big": {}}
+	var kinds := {}
+	var years := 0
+	for seed_value in 60:
+		var w := Weather.new()
+		w.start(seed_value + 1, 0)
+		var had := false
+		for y in range(1, 21):
+			w.roll_winter()
+			w.look_ahead(y, had)
+			check(not (w.winter == "drought" and (had or y < Balance.VERY_DRY_FROM)), "never two in a row, and never at the start")
+			had = w.winter == "drought"
+			years += 1
+			kinds[w.winter] = kinds.get(w.winter, 0) + 1
+			said[w.winter][w.outlook] = said[w.winter].get(w.outlook, 0) + 1
+	print("winters of %d: %s, outlooks: %s" % [years, kinds, said])
+	check(kinds.drought > years * 0.07 and kinds.drought < years * 0.17, "about one winter in nine is very dry")
+	check(said.drought.get("dry", 0) > kinds.drought * 0.9, "and you nearly always see it coming")
+	check(said.dry.get("dry", 0) > said.dry.get("snowy", 0) * 3 and said.big.get("snowy", 0) > said.big.get("dry", 0) * 3 and said.normal.size() == 3, "other outlooks are often right, never certain")
+	var results := {}
+	for kind: String in ["normal", "drought"]:
+		var r := opened(land)
+		Autopilot.run_days(r, Balance.OUTLOOK_DAY + 1)
+		check(r.weather.outlook != "", "the outlook is out in fall")
+		r.weather.power = 0.56 if kind == "drought" else 1.0
+		r.weather.winter = kind
+		while r.seasons.is_empty():
+			Autopilot.run_days(r, 1)
+		check(r.weather.outlook == "" and r.last_season.winter == kind and not r.over, "it is gone after winter")
+		results[kind] = r.last_season
+	print("a first hill in a normal and a very dry winter: %d and %d days open, %d and %d profit" % [results.normal.days_open, results.drought.days_open, results.normal.profit, results.drought.profit])
+	check(results.drought.profit < results.normal.profit * 0.85 and results.drought.days_open > 30, "a very dry winter hurts but can be survived")
+
+func test_season_passes(land: Object) -> void:
+	var r := opened(land, 2)
+	check(not r.passes.can_start() and r.passes.start(200) != "", "no passes before the first winter")
+	while r.seasons.is_empty():
+		Autopilot.run_days(r, 1)
+	var p := r.passes
+	var fair := p.fair_price()
+	check(p.can_start() and p.next_winter() == 2 and fair > 150 and fair < 500, "they go on sale in spring, at about %d" % fair)
+	check(p.expected(fair) > p.expected(roundi(fair * 1.15)) and p.expected(roundi(fair * 0.8)) > p.expected(fair) and p.expected(fair * 2) == 0, "cheaper ones sell better")
+	var books := Resort.profit(r.season)
+	check(p.start(fair) == "" and p.start(fair) != "" and p.on_sale(), "the price is set once")
+	var cash := r.cash
+	r.next_day()
+	r.next_day()
+	check(p.plan.sold > 0 and r.cash > cash and Resort.profit(r.season) <= books and r.ahead.income.passes == p.plan.money, "the money comes in at once, and belongs to next winter")
+	while r.day_of_year() != 5:
+		r.next_day()
+	check(r.season.income.passes == p.plan.money and r.last_season.income.get("passes", 0) == 0, "in its books too")
+	p.set_on(false)
+	var n: int = p.plan.sold
+	r.next_day()
+	check(p.plan.sold == n, "you can stop")
+	p.set_on(true)
+	r.next_day()
+	check(p.plan.sold > n, "and carry on")
+	var kept := Resort.new(land, 9)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.passes.save().hash() == p.save().hash(), "it is saved")
+	while not r.today.get("open", false) or not r.in_season():
+		r.next_day()
+	check(p.is_valid() and not p.on_sale() and p.share() > 0.1 and p.share() <= Balance.PASS_MOST, "in winter some skiers have one (%d%%)" % (p.share() * 100))
+	check(r.today.holders > 0 and r.today.income.tickets == (r.today.visitors - r.today.holders) * r.ticket, "and they don't pay at the window")
+	Autopilot.run_days(r, 200)
+	var done: Dictionary = p.past[0]
+	print("passes: %d sold for %d, paid %d, day tickets would have been %d" % [done.sold, done.price, done.money, done.worth])
+	check(p.past.size() == 1 and done.refund == 0 and r.seasons[1].income.passes == done.money, "the report has them")
+	check(done.worth > done.money * 0.8 and done.worth < done.money * 1.5, "a fair pass is worth about what it replaces")
+	# Next spring by itself.
+	p.every_spring = true
+	while not p.can_start() and not p.on_sale():
+		r.next_day()
+	r.next_day()
+	check(p.on_sale() and p.plan.year == r.year() + int(r.is_winter_over()) and p.plan.price > 100, "you can have them sold every spring")
+
+func test_pass_refunds(land: Object) -> void:
+	# The same dry winter with and without passes, and a resort that hardly opens.
+	var profits := {}
+	for sell: bool in [false, true]:
+		var r := opened(land, 2)
+		while r.seasons.size() < 2:
+			if sell and r.passes.can_start():
+				r.passes.start(r.passes.fair_price())
+			if r.seasons.size() == 1:
+				r.weather.power = 0.56
+			Autopilot.run_days(r, 1)
+		profits[sell] = r.last_season.profit
+	print("second winter very dry: profit %d without passes, %d with" % [profits[false], profits[true]])
+	check(profits[true] > profits[false] * 1.05, "passes soften a dry winter")
+	var r := opened(land, 2)
+	while r.seasons.is_empty():
+		Autopilot.run_days(r, 1)
+	r.passes.start(r.passes.fair_price())
+	while not r.in_season():
+		r.next_day()
+	for l in r.lifts:
+		r.set_enabled(l, false)
+	var cash := 0
+	while r.seasons.size() < 2:
+		cash = r.cash
+		r.next_day()
+	check(r.passes.past[0].refund > r.passes.past[0].money * 0.9 and r.cash < cash and r.last_season.costs.refunds == r.passes.past[0].refund, "selling passes and staying shut earns nothing")
+
+func test_lift_care_in_old_saves(land: Object) -> void:
+	for v in range(1, 11):
+		var old: Dictionary = FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()
+		var r := Resort.new(land, 1)
+		check(r.restore(old) and r.cash == old.cash, "version %d loads" % v)
+		check(r.lifts.all(func(l: Dictionary) -> bool: return r.lift_care.condition(l) == 100.0), "with lifts in good shape")
+		check(not r.lifts or r.notice.contains("Lifts wear out"), "and says so")
+		check(r.weather.very_dry_from > r.year() and r.weather.winter != "drought", "the next winter isn't a very dry one")
+		var again := Resort.new(land, 2)
+		again.restore(bytes_to_var(var_to_bytes(r.save())))
+		check(not again.notice.contains("Lifts wear out") and again.weather.very_dry_from == r.weather.very_dry_from, "once")
+		Autopilot.run_days(r, Balance.YEAR)
+		check(not r.over, "and a year goes by")

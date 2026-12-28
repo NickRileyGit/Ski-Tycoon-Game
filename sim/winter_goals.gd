@@ -18,6 +18,7 @@ const KINDS := {
 	"runs": {"steps": [0.04, 0.08, 0.15], "at_once": true},
 	"days": {"steps": [3, 8, 15], "add": true, "at_once": true},
 	"crews": {"steps": [56, 65, 75]},
+	"unbroken": {"steps": [1, 1, 1]},
 }
 const HARD := ["Within reach", "A real push", "Hard"]
 
@@ -94,6 +95,7 @@ func text(g: Dictionary) -> String:
 		"fame": return "End winter with a reputation of %s" % n
 		"runs": return "Own %s runs" % n
 		"days": return "Be open for %s days" % n
+		"unbroken": return "Get through winter without a lift breaking down"
 		"crews": return "End winter with every crew's mood at %s or more" % n
 	return ""
 
@@ -103,6 +105,9 @@ func progress(g: Dictionary) -> String:
 		return "Reached"
 	if g.kind == "early":
 		return "Waiting for opening day" if resort.season.days_open == 0 else "Opened %s" % resort.season.first_day
+	if g.kind == "unbroken":
+		var n: int = resort.season.get("breakdowns", 0)
+		return "No breakdowns so far" if n == 0 else "%d breakdown%s" % [n, "" if n == 1 else "s"]
 	return "%s of %s so far" % [Resort.coins(int(_now(g))), Resort.coins(g.target)]
 
 ## 0 to 1.
@@ -125,6 +130,7 @@ func _now(g: Dictionary) -> float:
 		"runs": return resort.runs.filter(func(r: Dictionary) -> bool: return not Resort.is_park(r)).size()
 		"days": return s.days_open
 		"crews": return resort.staff.lowest_mood()
+		"unbroken": return float(not resort.season.has("breakdowns"))
 	return 0.0
 
 ## What last winter managed, which is where each goal starts from. Below 0 means it makes no sense now.
@@ -140,6 +146,7 @@ func _start(kind: String) -> float:
 		"fame": return resort.buzz if any and resort.buzz < 90.0 else -1.0
 		"runs": return resort.all_of("run").filter(func(r: Dictionary) -> bool: return not Resort.is_park(r)).size()
 		"days": return (l.days_open if l.days_open < 185 else -1) if any else 140.0
+		"unbroken": return 0.0 if resort.lifts.size() >= 3 else -1.0
 		"crews": return 0.0 if resort.staff.total(resort.staff.needed) >= 15 else -1.0
 	return -1.0
 
@@ -147,7 +154,7 @@ func _target(kind: String, level: int) -> int:
 	var from := _start(kind)
 	var step: float = KINDS[kind].steps[level]
 	match kind:
-		"early", "crews": return int(step)
+		"early", "crews", "unbroken": return int(step)
 		"runs": return int(from) + maxi(level + 1, roundi(from * step))
 	var n := from + step if KINDS[kind].get("add", false) else from * step
 	if kind == "profit":
@@ -167,7 +174,7 @@ func _offer() -> void:
 	var last := resort.last_season
 	var coins: float = maxf(Balance.GOAL_COINS, last.get("profit", 0) * Balance.GOAL_SHARE)
 	for level in 3:
-		var fits := kinds.filter(func(k: String) -> bool: return k != "early" or level == 0 or not resort.snowmakers.is_empty())
+		var fits := kinds.filter(func(k: String) -> bool: return level == 0 or k != "unbroken" and (k != "early" or not resort.snowmakers.is_empty()))
 		var kind: String = fits[luck.randi() % fits.size()]
 		kinds.erase(kind)
 		offers.append({"kind": kind, "target": _target(kind, level), "coins": int(coins * Balance.GOAL_PAYS[level] / 5000.0) * 5000 if level < 2 else 0, "tokens": Balance.GOAL_TOKENS if level == 2 else 0})

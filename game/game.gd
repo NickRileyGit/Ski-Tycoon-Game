@@ -114,6 +114,7 @@ func start(saved := {}) -> void:
 	resort.staff.walked_out.connect(_strike_card.bind(false))
 	resort.avalanches.storm.connect(_storm_morning)
 	resort.avalanches.slid.connect(_avalanche)
+	resort.lift_care.broke.connect(_lift_broke)
 	_clear(resort.cleared.keys())
 	_show_snow(true)
 	world.setup(resort, crowd)
@@ -180,6 +181,8 @@ func _process(dt: float) -> void:
 		var steps := 0
 		if resort.avalanches.due and part >= resort.avalanches.due.part and not skipping:
 			resort.avalanches.let_go()
+		if resort.lift_care.due and part >= resort.lift_care.due.part and not skipping:
+			resort.lift_care.break_down()
 		while part >= 1.0 and steps < 6:
 			part -= 1.0
 			steps += 1
@@ -366,6 +369,14 @@ func next_step() -> String:
 		return resort.today.get("why", "")
 	if resort.winter_goals.can_pick():
 		return "Open the Office and press Goals to pick a goal for this winter."
+	var passes := resort.passes
+	if passes.can_start() and not passes.every_spring and (resort.day_of_year() > Balance.SEASON_END or resort.day_of_year() < 45):
+		return "Open the Office and press Passes to sell season passes for next winter."
+	var worn := resort.lift_care.waiting().filter(func(l: Dictionary) -> bool: return resort.lift_care.condition(l) < Balance.LIFT_SOUND)
+	if worn:
+		return "%s a service before winter. Open the Office and press Lifts." % ("%s needs" % worn[0].name if worn.size() == 1 else "%d lifts need" % worn.size())
+	if resort.weather.outlook:
+		return "Ready for winter. The snow outlook: %s." % Balance.OUTLOOKS[resort.weather.outlook].to_lower()
 	return "Ready for winter. Build more, or skip ahead."
 
 ## What patrol is busy with, in one line.
@@ -375,7 +386,18 @@ func _patrol_news() -> String:
 	if waiting and resort.net.is_early(part):
 		return "Patrol is clearing %d run%s. %s late this morning." % [waiting, "" if waiting == 1 else "s", "It opens" if waiting == 1 else "They open"]
 	var shut := a.count("closed")
-	return "%d run%s closed because of avalanche danger." % [shut, " is" if shut == 1 else "s are"] if shut else ""
+	return "%d run%s closed because of avalanche danger." % [shut, " is" if shut == 1 else "s are"] if shut else _lift_news()
+
+## Lifts that have broken down, or are close to it.
+func _lift_news() -> String:
+	var care := resort.lift_care
+	var down := resort.lifts.filter(func(l: Dictionary) -> bool: return care.is_broken(l.id))
+	if down:
+		return "%s broken down. Click %s to speed up the repairs." % [("%s has" % down[0].name) if down.size() == 1 else "%d lifts have" % down.size(), "it" if down.size() == 1 else "one"]
+	var shaky := care.waiting().filter(func(l: Dictionary) -> bool: return care.condition(l) < Balance.LIFT_WARNS)
+	if shaky:
+		return "%s could break down. Open the Office and press Lifts." % (shaky[0].name if shaky.size() == 1 else "%d worn lifts" % shaky.size())
+	return ""
 
 # ---------------------------------------------------------------- input
 
@@ -939,6 +961,9 @@ func show_item(item: Dictionary) -> void:
 			if why:
 				hud.say(why)
 			show_item(item)])
+	var care := resort.lift_care.job_on(item.id) if item.type == "lift" else {}
+	if care:
+		_repair_rows(item, care, rows, buttons)
 	var set_to := func(key: String, value: Variant) -> void:
 		resort.adjust(item, key, value)
 		show_item(item)
@@ -989,9 +1014,18 @@ func show_item(item: Dictionary) -> void:
 			rows.append(_choice("Speed", Balance.LIFT_SPEEDS, item.speed, func(v: String) -> void: set_to.call("speed", v)))
 			rows.append(["Carries", "%s riders an hour" % Resort.coins(most)])
 			rows.append(["Costs", "%s a day" % Resort.coins(SkiDay.lift_cost(item))])
+			var shape := resort.lift_care.condition(item)
+			rows.append(["Condition", "%d, %s" % [int(shape), LiftCare.condition_name(shape).to_lower()], LiftsPage.tone(shape)])
+			if resort.lift_care.wants_service(item):
+				var price := resort.lift_care.service_price(item)
+				buttons.append(["Service it, %s" % Resort.coins(price), func() -> void:
+					var why := resort.lift_care.service(item)
+					if why:
+						hud.say(why)
+					show_item(item), price > resort.cash])
 			var spec: Dictionary = Balance.LIFTS[item.kind]
 			details = [["Length", "%s ft" % Resort.coins(item.length_ft)], ["Climbs", "%s ft" % Resort.coins(item.drop_ft)],
-				["Closes in wind over", "%d mph" % spec.wind if spec.wind < 900 else "Never"], ["Rides this winter", Resort.coins(s.get("rides", 0))],
+				["Age", "%d years" % int(resort.lift_care.age(item)) if resort.lift_care.age(item) >= 1.0 else "New"], ["Closes in wind over", "%d mph" % spec.wind if spec.wind < 900 else "Never"], ["Rides this winter", Resort.coins(s.get("rides", 0))],
 				["Cost this winter", Resort.coins(-s.get("cost", 0))]]
 		"chalet":
 			for k: String in Balance.MENU:
@@ -1036,7 +1070,7 @@ func show_item(item: Dictionary) -> void:
 		rows.append(["Resort today", "%d skiers, %d / 100 happy" % [resort.today.visitors, resort.today.happy]])
 	var up := resort.plan_upgrade(item)
 	if up:
-		buttons.append(["Upgrade", show_upgrade.bind(item)])
+		buttons.append(["Rebuild" if _is_rebuild(item, up) else "Upgrade", show_upgrade.bind(item)])
 	if item.get("kind", "") == "chalet" and not village.is_open:
 		buttons.append(["Show Village", village.enter.bind(item)])
 	if item.type in ["run", "lift"]:
@@ -1071,7 +1105,10 @@ func show_upgrade(item: Dictionary) -> void:
 	var up := resort.plan_upgrade(item)
 	var spec: Dictionary = up.spec
 	var rows := []
-	if item.type == "lift":
+	if _is_rebuild(item, up):
+		rows.append("The same lift again with everything new, so it wears slowly and is cheap to service.")
+		rows.append(["Age now", "%d years" % int(resort.lift_care.age(item))])
+	elif item.type == "lift":
 		var old: Dictionary = Balance.LIFTS[item.kind]
 		rows.append(["Riders an hour", "%s, now %s" % [Resort.coins(spec.per_hour), Resort.coins(old.per_hour)]])
 		rows.append(["Running cost", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(old.daily)]])
@@ -1102,10 +1139,26 @@ func show_upgrade(item: Dictionary) -> void:
 		rows.append("This is your only chalet, so the resort can't open during the work. Summer is the best time.")
 	if not up.ok:
 		rows.append(up.why)
-	hud.show_card("Upgrade to %s" % spec.name.to_lower(), rows, [["Upgrade", func() -> void:
+	hud.show_card("Rebuild %s" % item.name if _is_rebuild(item, up) else "Upgrade to %s" % spec.name.to_lower(), rows, [["Rebuild" if _is_rebuild(item, up) else "Upgrade", func() -> void:
 		var why := resort.upgrade(item)
 		hud.say(why if why else "Work on %s starts tomorrow." % item.name)
 		show_item(item), not up.ok], ["Back", show_item.bind(item)]])
+
+func _is_rebuild(item: Dictionary, up: Dictionary) -> bool:
+	return item.type == "lift" and up.to == item.kind
+
+## What you can do about a lift that is being repaired or serviced.
+func _repair_rows(item: Dictionary, job: Dictionary, rows: Array, buttons: Array) -> void:
+	var price := resort.lift_care.rush_price(job)
+	rows.append(["Finish it now", Balance.tokens(price), Look.INK if price <= resort.tokens else Look.BAD])
+	var act := func(why: String) -> void:
+		if why:
+			hud.say(why)
+		show_item(item)
+	buttons.append(["Finish now", func() -> void: act.call(resort.lift_care.rush(job)), price > resort.tokens])
+	if job.rush and job.days_left > 1:
+		rows.append(["Parts by helicopter", "%s coins, half the days" % Resort.coins(job.rush)])
+		buttons.append(["Fly in parts", func() -> void: act.call(resort.lift_care.rush_parts(job)), job.rush > resort.cash])
 
 func _stepper(label: String, value: int, change: Callable) -> Dictionary:
 	return {"step": label, "value": value, "down": change.bind(-1), "up": change.bind(1)}
@@ -1132,7 +1185,7 @@ func _show_project(p: Dictionary) -> void:
 			show_item(p.item)]
 	if price > resort.tokens:
 		now = ["Get " + Balance.TOKEN.many, show_shop]
-	hud.show_card(("Upgrading %s" if p.has("to") else "%s") % p.item.name, rows, [now, ["Cancel work, get %s back" % Resort.coins(resort.cancel_refund(p)), func() -> void:
+	hud.show_card(("%s" if not p.has("to") else "Rebuilding %s" if _is_rebuild(p.item, p) else "Upgrading %s") % p.item.name, rows, [now, ["Cancel work, get %s back" % Resort.coins(resort.cancel_refund(p)), func() -> void:
 		if resort.projects.has(p):
 			resort.cancel(p)
 		hud.close_card()]])
@@ -1169,6 +1222,8 @@ func show_forecast() -> void:
 			lines.append(["   Avalanche danger", "On %d black run%s" % [risky, "" if risky == 1 else "s"] if risky else "Low", Look.BAD if risky else Look.GOOD])
 		i += 1
 	var rows := [{"heads": ["Day", "Weather"], "lines": lines}, "The third day is the least certain. The bigger number is at your highest lift."]
+	if resort.weather.outlook:
+		rows.append(["Outlook for this winter", Balance.OUTLOOKS[resort.weather.outlook]])
 	hud.show_card("Next three days", rows)
 
 ## Snow on every run, the ones furthest from opening first.
@@ -1229,6 +1284,8 @@ func show_ticket() -> void:
 		rows.append("Skiers say it's %s." % _verdict(resort.ticket / float(fair)))
 		rows.append(["Skiers today", resort.today.visitors])
 		rows.append(["Ticket sales today", _signed(resort.today.income.tickets)])
+		if resort.today.holders:
+			rows.append(["Came with a season pass", Resort.coins(resort.today.holders)])
 	else:
 		rows.append("You'll hear what skiers think once you open.")
 	var change := func(by: int) -> void:
@@ -1236,12 +1293,12 @@ func show_ticket() -> void:
 		if resort.in_season():
 			resort.refresh()
 		show_ticket()
-	hud.show_card("Ticket price", rows, [["-5", change.bind(-5)], ["-1", change.bind(-1)], ["+1", change.bind(1)], ["+5", change.bind(5)]])
+	hud.show_card("Ticket price", rows, [["-5", change.bind(-5)], ["-1", change.bind(-1)], ["+1", change.bind(1)], ["+5", change.bind(5)], ["Season passes", open_office.bind("Passes")]])
 
 func show_season(s: Dictionary) -> void:
 	speed = 0
 	pick_tool("")
-	var words := {"dry": "A dry winter", "normal": "A normal winter", "big": "A huge snow year"}
+	var words := {"drought": "A very dry winter", "dry": "A dry winter", "normal": "A normal winter", "big": "A huge snow year"}
 	var rows := [["Profit from skiing", _signed(s.profit), Look.GOOD if s.profit >= 0 else Look.BAD], ["Coins in the bank", Resort.coins(s.cash)],
 		["Skiers", Resort.coins(s.visitors)], ["Days open", "%d, %s to %s" % [s.days_open, s.get("first_day", ""), s.get("final_day", "")] if s.get("first_day", "") else str(s.days_open)], ["Average happiness", "%d out of 100" % s.happy], ["Reputation", str(roundi(s.reputation))]]
 	if s.worst:
@@ -1250,16 +1307,23 @@ func show_season(s: Dictionary) -> void:
 		rows.insert(2, ["Goal: " + resort.winter_goals.text(s.goal), "Reached" if s.goal.won else "Missed", Look.GOOD if s.goal.won else Look.BAD])
 	if s.turned_away > 50:
 		rows.append("%s people were turned away because parking was full." % Resort.coins(s.turned_away))
+	if s.winter == "drought":
+		rows.append("It was a very dry winter. The next one won't be as bad.")
+	var sold := resort.passes.past.filter(func(p: Dictionary) -> bool: return p.year == s.year)
+	if sold and sold[0].refund:
+		rows.append("You were only open for %d days, so pass holders got %s coins back." % [s.days_open, Resort.coins(sold[0].refund)])
 	_refresh_card = Callable()
-	hud.show_card("Season %d report" % s.year, rows, [["See the office", func() -> void:
+	hud.show_card("Season %d report" % s.year, rows, [["Sell season passes", func() -> void:
+		speed = 1
+		open_office("Passes")], ["See the office", func() -> void:
 		speed = 1
 		open_office("Money")], ["Past years", func() -> void:
 		speed = 1
 		open_office("Years")], ["On to summer", func() -> void:
 		speed = 1
-		hud.close_card()]], [words[s.winter], {"heads": ["Coins in and out", "This winter"], "lines": [["Tickets", _signed(s.income.tickets)], ["Food and drinks", _signed(s.income.food + s.income.drink)],
+		hud.close_card()]], [words[s.winter], {"heads": ["Coins in and out", "This winter"], "lines": [["Tickets", _signed(s.income.tickets)], ["Season passes", _signed(s.income.get("passes", 0))], ["Food and drinks", _signed(s.income.food + s.income.drink)],
 		["Parking", _signed(s.income.parking)], ["Village shops", _signed(s.income.get("shops", 0))], ["Hotel rooms", _signed(s.income.get("hotels", 0))], ["Snowmaking", _signed(-s.costs.get("snowmaking", 0))], ["Running costs", _signed(-Resort.sum(s.costs) + s.costs.get("snowmaking", 0))], ["Spent on building", _signed(-s.building)], ["Spent on land", _signed(-s.land)]]},
-		["Avalanches", str(s.get("avalanches", {}).get("slides", 0))], ["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
+		["Avalanches", str(s.get("avalanches", {}).get("slides", 0))], ["Lift breakdowns", str(s.get("breakdowns", 0))], ["Busiest day", "%s, %d skiers" % [s.best_date, s.best_day]]])
 
 ## The committee has voted. Everything stops for it if you were in the race.
 func show_vote(result: Dictionary, event: String) -> void:
@@ -1388,6 +1452,55 @@ func _after_avalanche() -> void:
 		fly_to(run.path[(what.from + what.to) / 2], 2.0)
 		show_item(run)]])
 	_refresh_bar()
+
+## A lift has broken down. Repairs start by themselves, and the clock waits while you choose whether to hurry them.
+func _lift_broke(what: Dictionary) -> void:
+	var l := resort.find(what.lift)
+	if skipping or resort.lift_care.orders == "fix":
+		hud.say("%s broke down. Repairs take %d day%s and cost %s coins." % [l.name, what.days, "" if what.days == 1 else "s", Resort.coins(what.cost)])
+		return
+	(func() -> void:
+		var before := speed if speed else 1
+		pick_tool("")
+		hud.office.close()
+		speed = 0
+		if not is_inside() and not back.turning and not world._out_of_sight("station", l.bottom):
+			fly_to(l.bottom.lerp(l.top, 0.25), 2.2)
+		_show_breakdown(what, before)
+		_refresh_bar()).call_deferred()
+
+func _show_breakdown(what: Dictionary, before: int) -> void:
+	_refresh_card = Callable()
+	var care := resort.lift_care
+	var l := resort.find(what.lift)
+	var job := care.job_on(what.lift)
+	var go_on := func() -> void:
+		speed = before
+		hud.close_card()
+	var rows := [{"picture": BreakdownPicture.new(l.kind)},
+		"It stopped with %d %s on it. Patrol got everyone down, cold but safe." % [what.stuck, "person" if what.stuck == 1 else "people"],
+		["Repairs take", "%d day%s" % [job.days_left, "" if job.days_left == 1 else "s"]],
+		["Repairs and free tickets", _signed(-what.cost), Look.BAD], ["Reputation", "-%s" % String.num(what.fame, 1), Look.BAD]]
+	if resort.net.open_lifts.is_empty():
+		rows.append("No other lift can open, so the resort is closed until it runs again.")
+	var buttons := [["Carry on", go_on]]
+	if job.rush and job.days_left > 1:
+		rows.append(["Fly in parts, half the days", "%s coins" % Resort.coins(job.rush)])
+		buttons.append(["Fly in parts", func() -> void:
+			var why := care.rush_parts(job)
+			if why:
+				hud.say(why)
+				return
+			_show_breakdown(what, before), job.rush > resort.cash])
+	var price := care.rush_price(job)
+	buttons.append(["Finish now, %s" % Balance.tokens(price), func() -> void:
+		var why := care.rush(job)
+		if why:
+			hud.say(why)
+			return
+		go_on.call(), price > resort.tokens])
+	rows.append("Repairs only get it running. A service is what stops it from happening again.")
+	hud.show_card("%s broke down" % l.name, rows, buttons)
 
 func show_broke() -> void:
 	_refresh_card = Callable()

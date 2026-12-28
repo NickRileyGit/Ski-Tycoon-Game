@@ -16,7 +16,9 @@ const YEAR_SPREAD := 0.17
 var rng := RandomNumberGenerator.new()
 var drift := 0.0
 var power := 1.0          ## this winter's snow, against an average one
-var winter := "normal"
+var winter := "normal"    ## or a key of Balance.WINTERS
+var outlook := ""         ## a key of Balance.OUTLOOKS from Sept 9 until winter is over
+var very_dry_from := Balance.VERY_DRY_FROM   ## the first year that can have a very dry winter
 var days: Array[Dictionary] = []   ## today, then the next three
 
 func start(seed_value: int, day: int) -> void:
@@ -28,6 +30,17 @@ func start(seed_value: int, day: int) -> void:
 func roll_winter() -> void:
 	power = exp(rng.randfn(0.0, YEAR_SPREAD))
 	winter = "dry" if power < 0.87 else "normal" if power < 1.14 else "big"
+
+## In fall the outlook comes out, which is often right. Some winters turn out very dry.
+## Has its own luck, so the days themselves are rolled as before.
+func look_ahead(year: int, had_one: bool) -> void:
+	var luck := RandomNumberGenerator.new()
+	luck.seed = hash([rng.seed, year, "outlook"])
+	if luck.randf() < Balance.VERY_DRY and year >= very_dry_from and not had_one:
+		power = luck.randf_range(Balance.VERY_DRY_SNOW[0], Balance.VERY_DRY_SNOW[1])
+		winter = "drought"
+	var guess := log(power) / YEAR_SPREAD + luck.randfn(0.0, Balance.OUTLOOK_MISSES)
+	outlook = "dry" if guess < -0.9 else "snowy" if guess > 0.9 else "unsure"
 
 func advance(day: int) -> void:
 	days.pop_front()
@@ -90,7 +103,8 @@ static func wet_bulb(temp: float, humid: float) -> float:
 	return w * 1.8 + 32.0
 
 func save() -> Dictionary:
-	return {"seed": rng.seed, "state": rng.state, "drift": drift, "power": power, "winter": winter, "days": days.duplicate(true)}
+	return {"seed": rng.seed, "state": rng.state, "drift": drift, "power": power, "winter": winter, "days": days.duplicate(true),
+		"outlook": outlook, "very_dry_from": very_dry_from}
 
 func restore(d: Dictionary) -> void:
 	rng.seed = d.seed
@@ -99,6 +113,8 @@ func restore(d: Dictionary) -> void:
 	winter = d.winter
 	power = d.get("power", {"dry": 0.78, "normal": 1.0, "big": 1.3}[winter])
 	days.assign(d.days)
+	outlook = d.get("outlook", "")
+	very_dry_from = d.get("very_dry_from", Balance.VERY_DRY_FROM)
 	for x in days:
 		# Saves from before snowmaking have no humidity.
 		x.get_or_add("humid", 90 if x.snow + x.rain > 0.0 else 50)

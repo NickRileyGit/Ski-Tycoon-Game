@@ -187,6 +187,8 @@ func _open(r: Resort, roped := {}, before_late := false) -> void:
 			problems[l.id] = "You closed it"
 		elif r.avalanches and r.avalanches.holds(l):
 			problems[l.id] = r.avalanches.holds(l)
+		elif r.lift_care and r.lift_care.holds(l):
+			problems[l.id] = r.lift_care.holds(l)
 		elif wind > Balance.LIFTS[l.kind].wind:
 			problems[l.id] = "Too windy today"
 		else:

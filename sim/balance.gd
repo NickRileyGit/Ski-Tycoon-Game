@@ -58,16 +58,18 @@ const GRADE_COST := 250      ## per tile
 
 const LIFTS := {
 	"tow": {"name": "Rope tow", "base": 40_000, "per_ft": 25, "per_hour": 500, "ft_per_min": 450.0,
-		"min_ft": 300, "max_ft": 1500, "max_slope": 0.27, "days": 10, "daily": 560, "comfort": 0.0, "wind": 999.0},
+		"min_ft": 300, "max_ft": 1500, "max_slope": 0.27, "days": 10, "daily": 560, "fix": [1, 3], "comfort": 0.0, "wind": 999.0},
 	"double": {"name": "Double chair", "base": 240_000, "per_ft": 85, "per_hour": 1000, "ft_per_min": 450.0,
-		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 35, "daily": 1150, "comfort": 0.12, "wind": 38.0},
+		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 35, "daily": 1150, "fix": [2, 5], "comfort": 0.12, "wind": 38.0},
 	"quad": {"name": "Quad chair", "base": 420_000, "per_ft": 130, "per_hour": 2000, "ft_per_min": 450.0,
-		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 30, "daily": 1700, "comfort": 0.17, "wind": 40.0},
+		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 30, "daily": 1700, "fix": [3, 6], "comfort": 0.17, "wind": 40.0},
 	"six": {"name": "Fast six chair", "base": 900_000, "per_ft": 240, "per_hour": 3400, "ft_per_min": 900.0,
-		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 40, "daily": 3200, "comfort": 0.22, "wind": 40.0},
+		"min_ft": 600, "max_ft": 6000, "max_slope": 9.0, "days": 40, "daily": 3200, "fix": [3, 8], "comfort": 0.22, "wind": 40.0},
 }
 const LIFT_UPGRADES := {"tow": "double", "double": "quad", "quad": "six"}
 const TRADE_IN := 0.5        ## of the old lift's list price, off the new one
+const REBUILD := 0.5         ## of the list price, to make an old lift new when there is no better kind
+const REBUILD_FROM := 8.0    ## years old
 const BUILDINGS := {
 	"chalet": {"name": "Chalet", "cost": 90_000, "size": Vector2i(5, 3), "days": 20, "daily": 420, "seats": 60, "charm": 0.0},
 	"parking": {"name": "Parking lot", "cost": 20_000, "size": Vector2i(9, 3), "days": 5, "daily": 60, "skiers": 150},
@@ -250,6 +252,46 @@ const HURT_FAME := 0.7       ## and for each person hurt
 const SCARE_DAYS := 12.0     ## until people stop thinking about it
 const SCARE_CROWD := 0.15    ## fewer skiers right after
 
+# --- Lift care. sim/lift_care.gd explains how it works ---
+const CONDITIONS := [[0, "Failing"], [20, "Rattling"], [40, "Worn"], [60, "Good"], [80, "Like new"]]
+const LIFT_WEAR := 0.22      ## condition points on an ordinary day, about 35 in a winter
+const LIFT_OLD_WEAR := 0.07  ## more for each year of age
+const LIFT_AGES := 2.0       ## points a service can't bring back, for each year of age
+const LIFT_AGED := 70.0      ## the best condition of a very old lift
+const LIFT_SOUND := 65.0     ## no breakdowns above this
+const LIFT_BREAKS := 0.045   ## chance of a breakdown each day at a condition of 0
+const SERVICE_COST := 0.035   ## of the list price
+const LIFT_OLD_COST := 0.08  ## more for each year of age. Repairs too
+const SERVICE_IN_WINTER := 1.5   ## times the price
+const SERVICE_DAYS := 2
+const SERVICE_FROM := 8.0    ## points below its best before a service is worth it
+const BREAK_COST := 0.08     ## of the list price
+const BREAK_FAME := 0.4      ## reputation lost
+const BREAK_REST := 4        ## days between two breakdowns, at least
+const PATCHED := 45.0        ## condition after a repair
+const LIFT_WARNS := 40.0     ## a wrench shows over lifts below this
+
+# --- Dry winters and season passes. sim/season_passes.gd explains how passes work ---
+const OUTLOOK_DAY := 100     ## Sept 9, when the outlook for the winter comes out
+const VERY_DRY := 0.15       ## chance of one, never two in a row
+const VERY_DRY_SNOW := [0.5, 0.62]   ## of an ordinary winter's
+const VERY_DRY_FROM := 3     ## the first winter of a new game that can be one
+const OUTLOOK_MISSES := 0.9  ## how far off the outlook can be. 0 is always right
+const OUTLOOKS := {"dry": "Likely dry", "unsure": "Could go either way", "snowy": "Likely snowy"}
+const WINTERS := {"drought": "Very dry", "dry": "Dry", "normal": "Normal", "big": "Very snowy"}
+const DRY_CROWD := {"drought": 0.85, "dry": 0.95}   ## of the usual skiers come. Vail Resorts lost nearly 15% in 2025-26
+const OUTLOOK_BUYERS := {"dry": 0.65, "snowy": 1.15}   ## times as many pass buyers, once people know
+const PASS_WORTH := 8.0      ## a fair pass costs this many day tickets
+const PASS_VISITS := 9.0     ## and the holder comes this often
+const PASS_DAYS := 165.0     ## days open in an ordinary winter
+const AVERAGE_DAY := 0.82    ## skiers on an average day, against the most a fine midwinter one would bring
+const PASS_BUYERS := 0.3     ## share of all visits made with a pass, at a fair price
+const PASS_PRICE_PULL := 1.3 ## how much that moves with the price
+const PASS_MOST := 0.6
+const PASS_PACE := 40.0      ## days until about two thirds of the buyers have bought
+const PASS_EXTRA := 0.05     ## more visits from people who already paid
+const PASS_PROMISE := 80     ## days open. Below this holders get part of their money back
+
 # --- Winter goals. sim/winter_goals.gd has the list ---
 const GOAL_COINS := 60_000.0 ## the least a goal is worth
 const GOAL_SHARE := 0.05     ## of last winter's profit, when that is more
@@ -277,9 +319,9 @@ const MENU := {
 const SEATINGS := 2.2          ## how many times a seat fills in a day
 const PER_CAR := 2.5
 const LIFT_SPEEDS := {
-	"slow": {"name": "Slow", "riders": 0.8, "cost": 0.8},
-	"normal": {"name": "Normal", "riders": 1.0, "cost": 1.0},
-	"fast": {"name": "Fast", "riders": 1.25, "cost": 1.5},
+	"slow": {"name": "Slow", "riders": 0.8, "cost": 0.8, "wear": 0.75},
+	"normal": {"name": "Normal", "riders": 1.0, "cost": 1.0, "wear": 1.0},
+	"fast": {"name": "Fast", "riders": 1.25, "cost": 1.5, "wear": 1.45},
 }
 ## Raking and shovelling by hand. rest is the surface a run settles to.
 const RUN_CARE := {

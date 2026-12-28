@@ -300,10 +300,11 @@ func show_tip(text: String, at: Vector2, tone := Color.WHITE) -> void:
 
 ## r is a sentence, [label, value, colour], or one of the controls:
 ## {step, value, down, up} for a price, {pick, options, now, set} for a choice.
+## {picture} is any control, such as a drawing.
 ## A table is {heads, lines}. Each line has a text for every column, and can end with a colour.
 func _row(r: Variant, small := false) -> Control:
 	if r is Dictionary:
-		return _table(r) if r.has("heads") else _control_row(r)
+		return r.picture if r.has("picture") else _table(r) if r.has("heads") else _control_row(r)
 	if r is String:
 		var l := Label.new()
 		l.text = r
