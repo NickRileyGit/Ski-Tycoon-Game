@@ -328,7 +328,8 @@ func _pay(out: Dictionary, k: String, line: String, cost: int, id: int, share :=
 func save() -> Dictionary:
 	return {"crews": crews.duplicate(true), "rates": rates.duplicate(), "wobble": wobble, "housing_from": housing_from, "calm_until": calm_until}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	for k: String in crews:
 		if d.crews.has(k):
 			crews[k].merge(d.crews[k], true)
@@ -336,6 +337,7 @@ func restore(d: Dictionary) -> void:
 	wobble = d.wobble
 	housing_from = d.housing_from
 	calm_until = d.calm_until
+	return true
 
 ## For a save from before there were crews: everyone is hired at a fair rate and has worked here before.
 ## Nobody minds about housing or strikes until the winter after this one.

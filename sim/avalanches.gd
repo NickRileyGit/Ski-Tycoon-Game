@@ -412,7 +412,8 @@ func save() -> Dictionary:
 	return {"seed": _seed, "loose": loose.duplicate(), "plans": plans.duplicate(), "jobs": jobs.duplicate(true), "gear": gear.duplicate(), "orders": orders, "due": due.duplicate(),
 		"scare": scare, "gentle_until": gentle_until, "clean": clean, "why": why, "was_temp": _was_temp}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	forget()
 	_seed = d.seed
 	loose = d.loose.duplicate()
@@ -426,6 +427,7 @@ func restore(d: Dictionary) -> void:
 	clean = d.clean
 	why = d.why
 	_was_temp = d.was_temp
+	return true
 
 ## For a save from before there were avalanches. The snow already there is safe, and the first winter is gentle.
 ## A save from late winter gets the next one too.

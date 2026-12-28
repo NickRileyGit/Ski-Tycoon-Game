@@ -36,6 +36,7 @@ var _refresh_card := Callable()       ## redraws the open card when the day chan
 var _press := Vector2.INF
 var _drag := 0.0
 var _save_soon := false
+var cant_open := false   ## this slot has a save that didn't load. Nothing is saved over it
 
 func _ready() -> void:
 	add_child(world)
@@ -107,7 +108,9 @@ func _ready() -> void:
 	hud.resorts.picked.connect(open_resort)
 	hud.resorts.deleted.connect(delete_resort)
 	hud.resorts.closed.connect(func() -> void:
-		if resort.over:
+		if cant_open:
+			show_resorts.call_deferred()
+		elif resort.over:
 			show_broke())
 	hud.speeds[1].button_pressed = true
 	# What the resort played before this one had cut down is still standing here.
@@ -115,14 +118,12 @@ func _ready() -> void:
 	start(SaveSlots.read(slot))
 
 func start(saved := {}) -> void:
+	cant_open = true
 	# The land has to be there before a save is read, because runs are measured on it.
 	Terrain.use(saved.get("mountain", 0))
 	resort = Resort.new(LandSource.new())
-	var is_new := saved.is_empty()
-	if saved and not resort.restore(saved):
-		is_new = true
-		hud.say("That save is from an older version, so this is a new game.")
-	if is_new:
+	cant_open = not resort.restore(saved) if saved else SaveSlots.is_used(slot)
+	if saved.is_empty() or cant_open:
 		Terrain.use(Terrain.new_mountain())
 		resort = Resort.new(LandSource.new())
 		resort.mountain = Terrain.mountain
@@ -153,11 +154,13 @@ func start(saved := {}) -> void:
 	_get_shows_ready()
 	skipping = false
 	pick_tool("land" if resort.plots.is_empty() else "")
-	if resort.over:
+	if cant_open:
+		show_resorts()
+	elif resort.over:
 		show_broke()
 	elif resort.notice:
 		hud.show_card("What changed", [resort.notice])
-	if resort.country == "" and not resort.over:
+	if resort.country == "" and not resort.over and not cant_open:
 		hud.country_picker.ask(not resort.plots.is_empty(), _has_other_resorts())
 	_changed()
 
@@ -1626,7 +1629,9 @@ func show_resorts() -> void:
 	var resorts := {}
 	for s in range(1, SaveSlots.COUNT + 1):
 		if s == slot:
-			if not _is_untouched():
+			if cant_open:
+				resorts[s] = {}
+			elif not _is_untouched():
 				resorts[s] = SaveSlots.sum_up(resort.save())
 		elif SaveSlots.is_used(s):
 			var saved := SaveSlots.read(s)
@@ -1667,7 +1672,7 @@ func _surface(q: float) -> String:
 # ---------------------------------------------------------------- saving
 
 func save() -> void:
-	if not _is_untouched():
+	if not cant_open and not _is_untouched():
 		SaveSlots.write(slot, resort.save())
 
 func _notification(what: int) -> void:

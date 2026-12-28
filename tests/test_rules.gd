@@ -18,6 +18,7 @@ func _init() -> void:
 		"build": test_build.bind(land),
 		"construction": test_construction.bind(land),
 		"save": test_save.bind(land),
+		"every_winter_loads": test_every_winter_loads.bind(land),
 		"slots": test_slots.bind(land),
 		"weather": test_weather.bind(land),
 		"debt": test_debt.bind(land),
@@ -195,9 +196,32 @@ func test_save(land: Object) -> void:
 	var b := Resort.new(land, 99)
 	check(b.restore(bytes_to_var(bytes)), "a save loads")
 	check(b.save().hash() == a.save().hash(), "a loaded game is the same game")
+	for part: String in ["weather", "staff", "winter_goals", "avalanches", "lift_care", "passes", "bank"]:
+		var broken: Dictionary = bytes_to_var(bytes)
+		broken[part] = {}
+		print("(an error about a missing key is meant to follow)")
+		check(not Resort.new(land, 99).restore(broken), "a save with a broken %s says it did not load" % part)
 	Autopilot.run_days(a, 60)
 	Autopilot.run_days(b, 60)
 	check(a.cash == b.cash and a.day == b.day, "and plays on the same way")
+
+## A save made in any kind of winter, with any outlook, at any time of the year.
+func test_every_winter_loads(land: Object) -> void:
+	var a := opened(land)
+	for days: int in [Balance.OUTLOOK_DAY + 1, 100, 100]:
+		Autopilot.run_days(a, days)
+		for kind: String in Balance.WINTERS:
+			for outlook: String in [""] + Balance.OUTLOOKS.keys():
+				a.weather.winter = kind
+				a.weather.power = 0.56 if kind == "drought" else 1.0
+				a.weather.outlook = outlook
+				var b := Resort.new(land, 99)
+				check(b.restore(bytes_to_var(var_to_bytes(a.save()))) and b.save().hash() == a.save().hash(), "a %s winter with outlook '%s' loads on day %d" % [kind, outlook, a.day])
+	for kind: String in ["dry", "normal", "big"]:
+		var old := a.save()
+		old.weather.winter = kind
+		old.weather.erase("power")
+		check(Resort.new(land, 99).restore(old), "a save from before winters had a strength loads in a %s one" % kind)
 
 func test_weather(land: Object) -> void:
 	var snow := {"dry": [], "normal": [], "big": []}
@@ -430,6 +454,7 @@ func test_slots(land: Object) -> void:
 	check(SaveSlots.read(1).hash() == a.save().hash() and SaveSlots.read(3).hash() == b.save().hash() and not SaveSlots.is_used(2), "resorts don't mix")
 	var about := SaveSlots.sum_up(SaveSlots.read(1))
 	check(about.country == "France" and about.lifts == a.lifts.size() and about.runs == a.runs.size() and about.coins == a.cash, "the list says what is in a save")
+	check(not FileAccess.file_exists(SaveSlots.path(1) + ".new"), "nothing is left lying around")
 	SaveSlots.erase(3)
 	check(not SaveSlots.is_used(3) and SaveSlots.is_used(1), "deleting one leaves the others")
 	for v in range(1, Resort.SAVE_VERSION + 1):
