@@ -38,7 +38,6 @@ func setup(g: Game) -> void:
 	_up = game.hud.button("View from above", rise)
 	var row := _row
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(game.slopes.button)
 	row.add_child(_up)
 	row.add_child(_back)
 	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
