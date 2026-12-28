@@ -214,7 +214,7 @@ func measure() -> Dictionary:
 		if run.rating == "black":
 			black += int(run.length_ft >= Balance.FULL_RUN)
 			drop = maxi(drop, run.drop_ft)
-	out.acres = int(feet * Balance.RUN_HALF_WIDTH * 2.0 * Balance.FT_PER_PX / 43_560.0)
+	out.acres = int(resort.acres())
 	out.black = black
 	out.drop = drop
 	out.room = SkiDay.capacity(resort).total

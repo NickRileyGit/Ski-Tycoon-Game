@@ -371,6 +371,9 @@ func _buildings() -> void:
 	frame = Vector2(0, 260)
 	for kind: String in ["chalet", "parking"]:
 		await _tap_on(hud.build_button, 0.5, 0.25)
+		if kind == "parking":
+			await _go(hud.build.tiles.hut.get_global_rect().get_center(), 0.4)
+			await _wait(0.6)
 		await _tap_on(hud.build.tiles[kind], 0.45, 0.1)
 		_pan(Vector2(320, 200))
 		var spot := chalet if kind == "chalet" else _room_for(game.resort, "parking", ends[0])

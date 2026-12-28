@@ -99,9 +99,11 @@ const TRADE_IN := 0.5        ## of the old lift's list price, off the new one
 const REBUILD := 0.5         ## of the list price, to make an old lift new when there is no better kind
 const REBUILD_FROM := 8.0    ## years old
 const BUILDINGS := {
-	"chalet": {"name": "Chalet", "cost": 90_000, "size": Vector2i(5, 3), "days": 20, "daily": 420, "seats": 60, "charm": 0.0},
+	"chalet": {"name": "Chalet", "cost": 90_000, "size": Vector2i(5, 3), "days": 20, "daily": 420, "seats": 60, "charm": 0.0, "warms": 40},
 	"parking": {"name": "Parking lot", "cost": 20_000, "size": Vector2i(9, 3), "days": 5, "daily": 60, "skiers": 150},
+	"hut": {"name": "Warming hut", "cost": 45_000, "size": Vector2i(2, 2), "days": 8, "daily": 160, "warms": 30, "steepest": 0.45},
 }
+const BUILD_STEEPEST := 0.3   ## slope a building can stand on, when it has none of its own
 ## A fan gun. Wet bulb is the temperature that counts: air that is dry can be warmer and still work.
 ## Real machines start at about 28 F wet bulb and make the most at about 15 F and below.
 const SNOWMAKER := {"name": "Snowmaker", "cost": 18_000, "days": 3, "nightly": 170,
@@ -115,14 +117,26 @@ const SECTION := 5             ## points of a run that share one snow depth, 200
 ## What each building can be made into, in order. Changes only what is listed. Charm is happiness points.
 const BUILDING_UPGRADES := {
 	"chalet": [
-		{"name": "Lodge", "cost": 140_000, "days": 25, "daily": 900, "seats": 150, "charm": 2.0},
-		{"name": "Grand lodge", "cost": 320_000, "days": 40, "daily": 1900, "seats": 340, "charm": 4.0},
-		{"name": "Alpine village", "cost": 850_000, "days": 60, "daily": 4600, "seats": 900, "charm": 6.0}],
+		{"name": "Lodge", "cost": 140_000, "days": 25, "daily": 900, "seats": 150, "charm": 2.0, "warms": 70},
+		{"name": "Grand lodge", "cost": 320_000, "days": 40, "daily": 1900, "seats": 340, "charm": 4.0, "warms": 120},
+		{"name": "Alpine village", "cost": 850_000, "days": 60, "daily": 4600, "seats": 900, "charm": 6.0, "warms": 220}],
+	"hut": [
+		{"name": "Big warming hut", "cost": 70_000, "days": 12, "daily": 320, "warms": 70},
+		{"name": "Fireside lodge", "cost": 180_000, "days": 20, "daily": 700, "warms": 160}],
 	"parking": [
 		{"name": "Parking deck", "cost": 60_000, "days": 15, "daily": 140, "skiers": 350},
 		{"name": "Parking garage", "cost": 220_000, "days": 30, "daily": 360, "skiers": 900},
 		{"name": "Bus terminal", "cost": 650_000, "days": 45, "daily": 1500, "skiers": 2500}],
 }
+
+# --- Keeping warm ---
+## Skiers get cold when there are too few warming huts and chalets up on the mountain for its size.
+## warms, above, is the skiable acres each one looks after. Only those high enough and close to a run count.
+const HUT_HEIGHT := 250.0    ## feet above the valley floor, at least. By the road doesn't count
+const HUT_REACH := 40.0      ## px from a run
+const COLD := 12.0           ## happiness points lost on the coldest days with nowhere to warm up
+const COLD_TEMPS := [45.0, 5.0]    ## degrees F where nobody is cold, and where everyone is. Midwinter days are mostly near 20
+const COLD_EXPECTED := [30.0, 100.0]   ## acres. Nobody minds at a smaller hill, and everybody at a bigger one
 
 # --- The village ---
 ## What you can build in the village, in the order of the buttons. One price for each kind, whatever you own.

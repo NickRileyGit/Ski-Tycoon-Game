@@ -6,7 +6,7 @@ const LOSS_TEXT := {
 	"lines": "Long lift lines", "snow": "Poor snow", "terrain": "Not enough runs for their level",
 	"crowds": "Crowded runs", "food": "No room in the chalet", "price": "The ticket price",
 	"staff": "Grumpy staff", "menu": "Food and drink prices", "parking": "Paying to park", "shop_prices": "Prices in the village",
-	"storm": "Steep runs closed after a storm",
+	"storm": "Steep runs closed after a storm", "cold": "Cold, with nowhere to warm up",
 }
 
 ## What a complaint is about, in words. Shops are listed by kind.
@@ -97,6 +97,7 @@ static func play(r: Resort) -> Dictionary:
 		"food": (1.0 - fed) * 10.0,
 		"staff": r.staff.gloom() * Balance.GLOOM,
 		"storm": missed * Balance.POWDER_ANGER,
+		"cold": r.nowhere_warm() * chill(w.temp) * Balance.COLD,
 		"menu": clampf(_menu_over(r) * 16.0, 0.0, 20.0),
 		"parking": minf(15.0, _fee(r) * 0.7),
 		"price": clampf((r.ticket / float(out.fair) - 1.0) * 45.0, 0.0, 25.0) * (1.0 - held),
@@ -220,7 +221,7 @@ static func standing_costs(r: Resort) -> Dictionary:
 
 static func _costs(r: Resort, out: Dictionary) -> Dictionary:
 	var c := standing_costs(r)
-	c.merge({"lifts": 0, "runs": 0, "parks": 0, "chalet": 0, "supplies": 0, "parking": 0, "shops": 0, "hotels": 0, "crews": 0, "avalanches": r.avalanches.daily_cost()})
+	c.merge({"lifts": 0, "runs": 0, "parks": 0, "chalet": 0, "hut": 0, "supplies": 0, "parking": 0, "shops": 0, "hotels": 0, "crews": 0, "avalanches": r.avalanches.daily_cost()})
 	for l in r.net.open_lifts:
 		var cost := lift_cost(l)
 		c.lifts += cost
@@ -439,6 +440,10 @@ static func weather_pull(w: Dictionary) -> float:
 	if w.wind > 30:
 		f *= 0.75
 	return f
+
+## How cold skiers get, 0 on a mild day to 1 on a bitter one.
+static func chill(temp: float) -> float:
+	return clampf(inverse_lerp(Balance.COLD_TEMPS[0], Balance.COLD_TEMPS[1], temp), 0.0, 1.0)
 
 ## A fair price is the best earner: going over loses people faster than going under gains them.
 static func price_pull(ticket: int, fair: int) -> float:

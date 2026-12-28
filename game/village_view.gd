@@ -75,13 +75,8 @@ static func lot_at(p: Vector2) -> int:
 			return i
 	return -1
 
-## The biggest finished chalet, which is the one the village belongs to.
 func main_chalet() -> Dictionary:
-	var out := {}
-	for b in game.resort.buildings:
-		if b.kind == "chalet" and (out.is_empty() or b.level > out.level):
-			out = b
-	return out
+	return game.resort.main_chalet()
 
 # ---------------------------------------------------------------- going in and out
 

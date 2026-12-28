@@ -21,6 +21,7 @@ static var chalets: Array[Texture2D] = []  ## by level
 static var cars: Array[Texture2D] = []
 static var hut: Texture2D
 static var tow_shed: Texture2D
+static var warming_huts: Array[Texture2D] = []  ## by level
 static var parkings: Array[Texture2D] = []  ## by level
 static var big_hut: Texture2D
 static var works: Texture2D
@@ -58,6 +59,8 @@ static func load_all() -> void:
 		cars.append(_tex(im))
 	for level in 4:
 		chalets.append(_chalet(level))
+	for level in 3:
+		warming_huts.append(_warming_hut(level))
 	hut = _hut(16, 11, Color("c8322a"))
 	big_hut = _hut(20, 12, Color("2b6fdb"))
 	fast_hut = _hut(26, 14, Color("7a4fd0"))
@@ -66,7 +69,7 @@ static func load_all() -> void:
 	works = _works()
 	snowmaker = _snowmaker()
 	const GRASS := {"8fabd4": "5d8c43"}
-	for t in chalets:
+	for t in chalets + warming_huts:
 		_thaw(t, GRASS.merged({"ffffff": "8a4f2d"}))
 	for t: Texture2D in [hut, big_hut, fast_hut, tow_shed]:
 		_thaw(t, GRASS.merged({"ffffff": "a9afc8"}))
@@ -171,6 +174,36 @@ static func _chalet(level: int) -> Texture2D:
 			_r(im, INK, x, base - wall - 13, 1, 9)
 			_r(im, Color("e8413a"), x + 1, base - wall - 13, 4, 3)
 	_r(im, Color("c8322a"), mid - 2, base - 6, 4, 6)
+	return _tex(im)
+
+## A log cabin with a fire going. Each level is wider, with more windows.
+static func _warming_hut(level: int) -> Texture2D:
+	var w := 16 + level * 6
+	var wall := 7 + level
+	var roof := 6 + level
+	var im := _new(w + 6, wall + roof + 8)
+	var ox := 3
+	var base := wall + roof + 5
+	var mid := ox + w / 2
+	_r(im, Color("8fabd4"), ox - 1, base, w + 4, 1)
+	# The chimney, with smoke.
+	_r(im, INK, ox + w - 6, base - wall - roof + 1, 4, roof)
+	_r(im, Color("8a8399"), ox + w - 5, base - wall - roof + 2, 2, roof)
+	_r(im, Color("c3c8da"), ox + w - 5, base - wall - roof - 2, 2, 2)
+	_r(im, Color("c3c8da"), ox + w - 3, base - wall - roof - 4, 3, 2)
+	_r(im, INK, ox, base - wall, w, wall)
+	for i in range(1, wall):
+		_r(im, Color("a4633a") if i % 3 else Color("7c4527"), ox + 1, base - wall + i, w - 2, 1)
+	for i in roof:
+		var half := roundi((roof - i) / float(roof) * (w / 2.0 + 2))
+		_r(im, Color("b87343") if i % 3 else Color("8a4f2d"), mid - half, base - wall - i, half * 2, 1)
+		_r(im, Color.WHITE, mid - half, base - wall - i - 1, 3, 2)
+		_r(im, Color.WHITE, mid + half - 3, base - wall - i - 1, 3, 2)
+	# Firelight in the windows, and the door.
+	for k in level + 1:
+		_r(im, Color("ffb02e"), ox + 2 + k * 5, base - wall + 2, 3, 3)
+		_r(im, Color("ffb02e"), ox + w - 5 - k * 5, base - wall + 2, 3, 3)
+	_r(im, Color("c8322a"), mid - 1, base - 5, 3, 5)
 	return _tex(im)
 
 static func _hut(w: int, h: int, c: Color) -> Texture2D:
