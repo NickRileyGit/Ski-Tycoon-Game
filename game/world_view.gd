@@ -63,7 +63,7 @@ func _process(dt: float) -> void:
 		if off > 1.03 and _rested > 0.1 or off > 2.0 or (cam.zoom.x < DETAIL_ZOOM) != (zoom < DETAIL_ZOOM):
 			zoom = cam.zoom.x
 			redraw()
-		# Plots for sale and the names of areas are only drawn around the middle of the screen.
+		# Plots for sale are only drawn around the middle of the screen.
 		var land := roundi(cam.position.x / LAND_STEP)
 		if land != _land_drawn and (show_land or resort and resort.plots.is_empty()):
 			_land_drawn = land
@@ -486,18 +486,7 @@ func _draw_land(c: Node2D) -> void:
 			_plot_label(c, p, mine)
 		elif resort.plots.is_empty():
 			_outline(c, p, Color(col, 0.8), 1.7 / minf(zoom, 1.5), 0.4)
-	if show_land and resort.mountain:
-		_name_areas(c)
 	_draw_border(c)
-
-## What kind of skiing each part of the mountain has, for choosing where to buy.
-func _name_areas(c: Node2D) -> void:
-	var here := Regions.at(centre().x)
-	for area in range(here - 2, here + 3):
-		var middle := Regions.left_of(area) + Regions.WIDTH / 2.0
-		var spot := Vector2(middle, 330.0)
-		if not (Terrain.from_behind and Terrain.is_hidden(spot)):
-			_note(c, Terrain.to_picture(spot), Regions.name_at(resort.mountain, middle))
 
 ## One line around everything you own.
 func _draw_border(c: Node2D) -> void:
