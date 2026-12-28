@@ -3,6 +3,7 @@ extends RefCounted
 ## Splits the mountain into plots and prices them. Plot (0, 3) is a column and a band;
 ## columns run forever left and right, bands stop at the summit and the valley road.
 
+const HARDER := {"blue": 0.25, "black": 0.4}   ## the slope each rating starts at
 const COLS := 40
 const ROWS := 42
 const TOP_ROW := 0
@@ -73,4 +74,4 @@ static func survey(terrain: Object, plot: Vector2i) -> Dictionary:
 	}
 
 static func rating(s: float) -> String:
-	return "green" if s < 0.25 else "blue" if s < 0.4 else "black"
+	return "green" if s < HARDER.blue else "blue" if s < HARDER.black else "black"

@@ -63,6 +63,46 @@ static func read(terrain: Object, path: PackedVector2Array) -> Dictionary:
 			climb += maxf(0.0, hs[i] - hs[i - 1])
 	return {"steepest": steepest, "rocky": rockiest, "needs": depth_needed(steepest, rockiest), "climb": climb, "marks": marks, "drop": hs[0] - hs[-1]}
 
+## The slope that sets a run's rating, and what the next one up takes.
+static func rating_rows(run: Dictionary) -> Array:
+	var rows := [["Steepest %d ft" % _rated_ft(), "%d%%" % (run.steepest * 100)]]
+	var next: String = {"green": "blue", "blue": "black"}.get(run.rating, "")
+	if next:
+		rows.append(["%s starts at" % next.capitalize(), "%d%%" % roundi(Land.HARDER[next] * 100)])
+	return rows
+
+## The same on one line, for beside the pointer.
+static func rating_note(run: Dictionary) -> String:
+	var rows := rating_rows(run)
+	return "%s: %s" % rows[0] + (". %s %s" % rows[1] if rows.size() > 1 else "")
+
+## Why a run is easier than ground it crosses, or empty when it isn't.
+static func why_easier(terrain: Object, run: Dictionary) -> String:
+	var order := ["green", "blue", "black"]
+	var path: PackedVector2Array = run.path
+	var ground := PackedFloat32Array()
+	var patch := 0.0     # the steepest single spot
+	for p in path:
+		var dx: float = terrain.height_at(p + Vector2(4, 0)) - terrain.height_at(p - Vector2(4, 0))
+		var dy: float = terrain.height_at(p + Vector2(0, 4)) - terrain.height_at(p - Vector2(0, 4))
+		ground.append(Balance.SLOPE_SCALE * Vector2(dx, dy).length() / 8.0)
+		patch = maxf(patch, ground[-1])
+	var stretch := 0.0   # the steepest ground that lasts long enough to count
+	for i in path.size() - RATE_OVER:
+		var sum := 0.0
+		for k in range(i, i + RATE_OVER):
+			sum += ground[k] / RATE_OVER
+		stretch = maxf(stretch, sum)
+	var own := order.find(run.rating)
+	if order.find(Land.rating(stretch)) > own and run.steepest < stretch * 0.9:
+		return "It crosses %s ground at an angle, which is gentler. Aim straight downhill to make it harder." % Land.rating(stretch)
+	if order.find(Land.rating(patch)) > own:
+		return "It crosses some %s ground, but for less than %d ft, so gentler parts even it out." % [Land.rating(patch), _rated_ft()]
+	return ""
+
+static func _rated_ft() -> int:
+	return roundi(RATE_OVER * STEP * Balance.FT_PER_PX)
+
 ## Inches of snow that cover a run well enough to open it, to the nearest half foot.
 static func depth_needed(steepest: float, rocky: float) -> float:
 	var table := Balance.NEEDS

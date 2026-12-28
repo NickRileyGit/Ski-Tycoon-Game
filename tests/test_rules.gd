@@ -23,6 +23,7 @@ func _init() -> void:
 		"debt": test_debt.bind(land),
 		"drawn_runs": test_drawn_runs.bind(land),
 		"prices": test_prices.bind(land),
+		"why_rated": test_why_rated,
 		"old_save": test_old_save.bind(land),
 		"wet_bulb": test_wet_bulb,
 		"snowmaking": test_snowmaking.bind(land),
@@ -236,6 +237,37 @@ func test_drawn_runs(land: Object) -> void:
 	check(not r.plan_run(hop).ok, "a run that climbs back up is refused")
 	check(r.plan_run(hop).why.contains("uphill"), "and says it is too much uphill")
 	check(not r.plan_run(PackedVector2Array([b, b + Vector2(-900, 0)])).ok, "a run can't leave your land")
+
+## A plain slope, steep in a band, to see how a run on it is explained.
+class Ramp:
+	var steep: float
+	var band := INF     ## how far down the steep part goes
+	func _init(s: float, b := INF) -> void:
+		steep = s
+		band = b
+	func height_at(p: Vector2) -> float:
+		return 900.0 - (minf(p.y, band) * steep + maxf(0.0, p.y - band) * 0.1) / Balance.SLOPE_SCALE
+	func rock_at(_p: Vector2) -> float:
+		return 0.0
+
+func test_why_rated() -> void:
+	var look := func(land: Object, to: Vector2) -> Dictionary:
+		var path := RunShape.even(PackedVector2Array([Vector2.ZERO, to]), RunShape.STEP)
+		var run := RunShape.read(land, path)
+		run.path = path
+		run.rating = Land.rating(run.steepest)
+		run.why = RunShape.why_easier(land, run)
+		return run
+	var straight: Dictionary = look.call(Ramp.new(0.3), Vector2(0, 200))
+	check(straight.rating == "blue" and straight.why == "", "straight down blue ground is blue, with nothing to explain")
+	check(RunShape.rating_note(straight).ends_with("Black starts at 40%"), "a blue run says what black takes")
+	var across: Dictionary = look.call(Ramp.new(0.3), Vector2(200, 200))
+	check(across.rating == "green" and across.why.contains("blue ground at an angle"), "cutting across blue ground is green, and says why")
+	check(RunShape.rating_note(across) == "Steepest 440 ft: 21%. Blue starts at 25%", "and how far off blue it is")
+	var short: Dictionary = look.call(Ramp.new(0.3, 24.0), Vector2(0, 200))
+	check(short.rating == "green" and short.why.contains("even it out"), "a short blue patch is evened out, and says so")
+	var black: Dictionary = look.call(Ramp.new(0.5), Vector2(0, 200))
+	check(RunShape.rating_note(black) == "Steepest 440 ft: 50%", "nothing is harder than black")
 
 func test_prices(land: Object) -> void:
 	var r := opened(land)
