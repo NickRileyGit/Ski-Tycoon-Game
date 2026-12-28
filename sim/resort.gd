@@ -53,6 +53,7 @@ var winter_goals: WinterGoals
 var lift_care: LiftCare
 var passes: SeasonPasses
 var ahead := {"income": {}, "costs": {}}   ## coins in and out since winter ended, which belong to the next one
+var mountain := 0                    ## which land it is on, see Terrain.use. 0 is the first mountain
 var country := ""                    ## a name from Countries, or empty until the player has picked
 var notice := ""                     ## something to tell the player after loading an older save
 var today := {}                      ## how the current ski day is going to go
@@ -1409,7 +1410,7 @@ func _end_season() -> void:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "country": country, "southern_dates": Countries.is_southern(country),
+	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "mountain": mountain, "country": country, "southern_dates": Countries.is_southern(country),
 		"staff": staff.save(), "winter_goals": winter_goals.save(), "avalanches": avalanches.save(),
 		"lift_care": lift_care.save(), "passes": passes.save(), "ahead": ahead.duplicate(true)}
 	for k: String in events:
@@ -1462,6 +1463,8 @@ func restore(d: Dictionary) -> bool:
 	weather.restore(d.weather)
 	# Saves from before you could pick a country have none, and the game asks.
 	country = d.get("country", "")
+	# And saves from before every resort had its own are on the first mountain.
+	mountain = d.get("mountain", 0)
 	# The first version only had the Olympics.
 	var held: Dictionary = d.get("events", {"olympics": d.olympics} if d.has("olympics") else {})
 	for k: String in held:
