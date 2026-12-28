@@ -16,8 +16,8 @@ var _here := Label.new()
 
 func setup(g: Game) -> void:
 	game = g
-	button = game.hud.button("Slope difficulty", func() -> void: show_slopes(not on))
-	button.toggle_mode = true
+	button = game.hud.slopes
+	button.pressed.connect(func() -> void: show_slopes(not on))
 	_build_legend()
 	game.hud.root.add_child(_legend)
 	game.hud.root.move_child(_legend, 0)     # Menus and cards stay on top.

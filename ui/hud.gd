@@ -1,6 +1,6 @@
 class_name GameHud
 extends CanvasLayer
-## Money bar on top, six buttons along the bottom, and one card at the side for details.
+## Money bar on top, seven buttons along the bottom, and one card at the side for details.
 
 signal tool_picked(tool: String)
 signal build_pressed
@@ -25,6 +25,7 @@ var finish := Button.new()              ## ends a spring season early
 var done := Button.new()                ## puts away the tool in use
 var menu := Button.new()
 var ratings := Button.new()
+var slopes := Button.new()              ## see SlopeView
 var land := Button.new()
 var build_button := Button.new()
 var build := BuildPanel.new()
@@ -128,7 +129,9 @@ func _build_bottom() -> void:
 	ratings.toggle_mode = true
 	ratings.toggled.connect(func(on: bool) -> void: ratings_toggled.emit(on))
 	menu.text = "Menu"
-	for c: Control in [land, build_button, village, gap, office_button, ratings, menu]:
+	slopes.text = "Slope difficulty"
+	slopes.toggle_mode = true
+	for c: Control in [land, build_button, village, gap, office_button, ratings, slopes, menu]:
 		row.add_child(c)
 		if c is Button:
 			c.focus_mode = Control.FOCUS_NONE
@@ -137,10 +140,11 @@ func _build_bottom() -> void:
 	build.picked.connect(func(t: String) -> void: tool_picked.emit(t))
 	build.hovered.connect(func(t: String) -> void: tool_hovered.emit(t))
 
-## Land and run difficulty are only for the mountain, not inside the village or a terrain park.
+## Land and the two difficulty buttons are only for the mountain, not inside the village or a terrain park.
 func inside(on: bool) -> void:
 	land.visible = not on
 	ratings.visible = not on
+	slopes.visible = not on
 	village.text = "Back to mountain" if on else "Village"
 	if on:
 		village.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
