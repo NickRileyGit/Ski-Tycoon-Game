@@ -355,7 +355,7 @@ func _sky(w: Dictionary) -> String:
 		return "Rain"
 	return "Windy" if w.wind > 30 else "Clear"
 
-## One line that tells a new player what to do next.
+## One line on how the tool in hand works, or on what is going on. It never says what to build.
 func next_step() -> String:
 	if resort.over:
 		return "The resort has closed."
@@ -384,16 +384,6 @@ func next_step() -> String:
 		return park.next_step()
 	if tool == "land":
 		return "Tap a plot to buy it or sell it."
-	var lifts := resort.all_of("lift")
-	if lifts.is_empty():
-		return "Next: press Build, pick Rope tow and put it on a gentle slope."
-	if resort.all_of("run").is_empty():
-		return "Next: press Build, pick Run and draw from the top of your lift back to the bottom."
-	var kinds := resort.all_of("building").map(func(b: Dictionary) -> String: return b.kind)
-	if not kinds.has("chalet"):
-		return "Next: press Build and put a chalet near the bottom of your lift."
-	if not kinds.has("parking"):
-		return "Next: add parking. Only %d skiers can park on the road." % Balance.ROADSIDE_SKIERS
 	if resort.bank.is_refusing():
 		return "The bank won't lend you more. " + ("Get above 0 coins within %d ski days, or it closes the resort." % (Balance.BROKE_DAYS - resort.broke_days))
 	for k: String in resort.staff.crews:
@@ -405,15 +395,17 @@ func next_step() -> String:
 		return resort.today.get("why", "")
 	if resort.winter_goals.can_pick():
 		return "Open the Office and press Goals to pick a goal for this winter."
+	# What to build is up to the player, so a resort with parts missing gets no advice, only the outlook.
+	var is_ready := resort.all_of("lift") and resort.all_of("run") and resort.all_of("building").any(func(b: Dictionary) -> bool: return b.kind == "chalet")
 	var passes := resort.passes
-	if passes.can_start() and not passes.every_spring and (resort.day_of_year() > Balance.SEASON_END or resort.day_of_year() < 45):
+	if is_ready and passes.can_start() and not passes.every_spring and (resort.day_of_year() > Balance.SEASON_END or resort.day_of_year() < 45):
 		return "Open the Office and press Tickets to sell season passes for next winter."
 	var worn := resort.lift_care.waiting().filter(func(l: Dictionary) -> bool: return resort.lift_care.condition(l) < Balance.LIFT_SOUND)
 	if worn:
 		return "%s a service before winter. Open the Office and press Lifts." % ("%s needs" % worn[0].name if worn.size() == 1 else "%d lifts need" % worn.size())
 	if resort.weather.outlook:
-		return "Ready for winter. The snow outlook: %s." % Balance.OUTLOOKS[resort.weather.outlook].to_lower()
-	return "Ready for winter. Build more, or skip ahead."
+		return ("Ready for winter. " if is_ready else "") + "The snow outlook: %s." % Balance.OUTLOOKS[resort.weather.outlook].to_lower()
+	return "Ready for winter." if is_ready else ""
 
 ## What patrol is busy with, in one line.
 func _patrol_news() -> String:
