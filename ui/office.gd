@@ -4,7 +4,7 @@ extends PanelContainer
 
 const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "passes": "Season passes", "goals": "Winter goal", "games": "Event organizers"}
 const COSTS := {"lifts": "Lifts", "repairs": "Lift service and repairs", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "avalanches": "Avalanche control and repairs", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
-	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "refunds": "Season pass refunds", "closed": "Closed days (land tax, office)"}
+	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "refunds": "Season pass refunds", "interest": "Loan interest", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
 signal closed
@@ -44,9 +44,9 @@ func open(which := tab) -> void:
 	_close_in = 0.0     # Still in use, so it stays.
 	custom_minimum_size.x = 940
 	visible = true
-	_body.add_theme_constant_override("separation", 6 if tab in ["Crews", "Tickets", "Goals"] else 10)     # The tallest ones.
+	_body.add_theme_constant_override("separation", 6 if tab in ["Crews", "Tickets", "Goals", "Money"] else 10)     # The tallest ones.
 	for t: String in _tabs:
-		_tabs[t].set_pressed_no_signal(t == tab)
+		_tabs[t].set_pressed_no_signal(t == tab or t == "Money" and tab == "Bank")
 	for c in _body.get_children():
 		_body.remove_child(c)
 		c.queue_free()
@@ -60,6 +60,7 @@ func open(which := tab) -> void:
 		"Goals": GoalsPage.fill(self, _body)
 		"Village": _village()
 		"Money": _money()
+		"Bank": BankPage.fill(self, _body)
 		"Years": _years()
 		"Events": EventsPage.fill(self, _body)
 	for i in 2:
@@ -111,7 +112,7 @@ func _overview() -> void:
 		tiles.add_child(_tile("Skiers a day", str(s.visitors / n) if any else "-", "last winter" if any else "not open yet"))
 		tiles.add_child(_tile("Happiness", "%d / 100" % happy if any else "-", _mood(happy) if any else "not open yet", _mood_color(happy) if any else Look.INK))
 		tiles.add_child(_tile("Winter profit", _signed(Resort.profit(s)) if any else "-", "before building and land"))
-	tiles.add_child(_tile("In the bank", Resort.coins(resort.cash), "coins", Look.BAD if resort.cash < 0 else Look.INK))
+	tiles.add_child(_tile("In the bank", Resort.coins(resort.cash), "coins, and you owe %s" % Resort.coins(resort.bank.debt()) if resort.bank.loans else "coins", Look.BAD if resort.cash < 0 else Look.INK))
 	_body.add_child(_label(headline(), 23, Look.INK, true))
 	var charts := HBoxContainer.new()
 	charts.add_theme_constant_override("separation", 30)
@@ -248,11 +249,20 @@ func village_mood() -> String:
 	return "Missing or crowded shops cost you about %d points of happiness, which holds back your reputation." % roundi(lost) if lost >= 0.5 else "Your village has everything skiers want."
 
 func _money() -> void:
+	var bank := HBoxContainer.new()
+	_body.add_child(bank)
+	var owe := _label("You owe the bank %s coins. Your credit score is %d." % [Resort.coins(resort.bank.debt()), roundi(resort.bank.score)] if resort.bank.loans else "You have no loans. Your credit score is %d." % roundi(resort.bank.score), 23)
+	owe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bank.add_child(owe)
+	bank.add_child(_button("The bank", open.bind("Bank")))
 	var s := _season()
 	var n := maxi(1, s.days_open)
 	var now := _open_today()
 	var t: Dictionary = resort.today if now else {"income": {}, "costs": {}}
-	var grid := _grid(4)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body.add_child(scroll)
+	var grid := _grid(4, scroll)
 	Look.heads(grid, ["Coins in and out", "Today", "Average ski day", "This winter" if s == resort.season else "Last winter"])
 	for part: Array in [["income", "Income", INCOME, 1], ["costs", "Expenses", COSTS, -1]]:
 		_cells(grid, [part[1], "", "", ""], Look.INK)
@@ -267,6 +277,8 @@ func _money() -> void:
 	var net := Resort.sum(t.income) - Resort.sum(t.costs)
 	var all := Resort.profit(s)
 	_cells(grid, ["Profit", _signed(net) if now else "-", _signed((all + int(s.costs.get("closed", 0))) / n) if s.days_open else "-", _signed(all)], Look.GOOD if all >= 0 else Look.BAD)
+	# A big resort has more kinds of income and costs than fit on a small screen.
+	scroll.custom_minimum_size.y = minf(grid.get_combined_minimum_size().y, get_viewport_rect().size.y - 210.0)
 	_body.add_child(_label("Not counted above: %s coins on building and %s on land." % [Resort.coins(s.building), Resort.coins(s.land)], 21, Look.SOFT))
 
 ## Every past winter: money and reputation over time, and the report for one of them.

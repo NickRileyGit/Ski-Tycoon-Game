@@ -92,6 +92,8 @@ static func run_days(r: Resort, n: int) -> void:
 			return
 		if r.today.get("open", false):
 			r.ticket = r.today.fair
+		if r.bank.is_asking():
+			r.bank.borrow(r.bank.offers()[0])
 		r.next_day()
 
 static func draw_run(r: Resort, from: Vector2, to: Vector2, style: String) -> Dictionary:

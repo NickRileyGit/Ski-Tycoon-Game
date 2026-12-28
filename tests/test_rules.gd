@@ -21,6 +21,9 @@ func _init() -> void:
 		"slots": test_slots.bind(land),
 		"weather": test_weather.bind(land),
 		"debt": test_debt.bind(land),
+		"loans": test_loans.bind(land),
+		"credit": test_credit.bind(land),
+		"bank_in_old_saves": test_bank_in_old_saves.bind(land),
 		"drawn_runs": test_drawn_runs.bind(land),
 		"prices": test_prices.bind(land),
 		"why_rated": test_why_rated,
@@ -211,6 +214,111 @@ func test_debt(land: Object) -> void:
 	check(not r.over, "the bank waits through summer")
 	Autopilot.run_days(r, Balance.BROKE_DAYS)
 	check(r.over, "a winter in debt ends the game")
+
+func test_loans(land: Object) -> void:
+	var r := opened(land)
+	var bank := r.bank
+	check(not bank.is_asking() and bank.loans.is_empty(), "nobody needs a loan while there are coins")
+	r.cash = 0
+	check(bank.is_asking() and bank.offers().size() == 3, "at 0 coins you have to take one, in three sizes")
+	r.cash = -7_300
+	var o: Dictionary = bank.offers()[0]
+	check(o.amount >= 7_300 + Balance.LOAN_SPARE and is_equal_approx(o.rate, 0.12), "the smallest covers the hole and some more")
+	check(bank.offers()[2].amount > o.amount and bank.offers()[2].rate > o.rate, "bigger ones cost a bit more")
+	var cost := bank.total_cost(o)
+	var l := bank.borrow(o)
+	check(r.cash == o.amount - 7_300 and bank.debt() == o.amount and not bank.is_asking(), "the coins come at once")
+	check(roundi(bank.score) == 620, "the credit score drops")
+	# From here on, watch every payment.
+	r.cash = 500_000
+	var paid := 0
+	var summer := 0
+	var months := 0
+	while bank.loans and months < 40:
+		var owed := bank.debt()
+		var due := bank.next_payment(l)
+		var at := bank.next_payment_day()
+		while r.day < at - 1:
+			Autopilot.run_days(r, 1)
+		check(bank.debt() == owed, "nothing is paid between the firsts")
+		var books: int = r.season.costs.get("interest", 0) + r.ahead.costs.get("interest", 0)
+		Autopilot.run_days(r, 1)
+		if not r.in_season():
+			summer += owed - bank.debt()
+		if r.day_of_year() > 30 or months < 2:
+			check(r.season.costs.get("interest", 0) + r.ahead.costs.get("interest", 0) == books + due - (owed - bank.debt()), "interest is in the books")
+		paid += due
+		months += 1
+	check(bank.loans.is_empty() and paid == cost, "the total is what the bank said: %d and %d" % [paid, cost])
+	check(paid > o.amount * 1.08 and paid < o.amount * 1.3, "interest is noticeable but fair with a decent score")
+	check(summer == 0, "in summer only interest is due")
+	check(bank.score > 650.0, "paying it all on time makes up for the loan")
+	# Paying early.
+	r.cash = -1
+	l = bank.borrow(bank.offers()[0])
+	r.cash = 100
+	check(bank.pay_back(l, l.owed) != "" and r.cash == 100, "you can't pay back what you don't have")
+	r.cash = 900_000
+	var score := bank.score
+	Autopilot.run_days(r, 1)
+	var before := r.cash
+	var price := bank.pay_all_price(l)
+	check(bank.pay_back(l, l.owed) == "" and bank.loans.is_empty() and r.cash == before - price, "a loan can be paid off early")
+	check(bank.score <= score + Balance.CREDIT_ON_TIME, "straight away, that earns no points")
+
+func test_credit(land: Object) -> void:
+	for i in range(1, Balance.CREDIT_RATES.size()):
+		check(Balance.CREDIT_RATES[i][1] < Balance.CREDIT_RATES[i - 1][1], "a better score is always cheaper")
+	check(Bank.rate_at(300.0) == 0.6 and is_equal_approx(Bank.rate_at(850.0), 0.04), "from awful to excellent")
+	var r := opened(land)
+	var bank := r.bank
+	var rates := []
+	var limits := []
+	while not bank.is_refusing() and rates.size() < 20:
+		r.cash = -500
+		if bank.is_refusing():
+			break
+		limits.append(bank.limit())
+		rates.append(bank.offers()[0].rate)
+		bank.borrow(bank.offers()[0])
+	print("one loan after another costs ", rates.map(func(x: float) -> String: return "%d%%" % roundi(x * 100.0)), ", limits ", limits)
+	check(rates.size() >= 3 and rates.size() < 10 and rates[-1] > rates[0] * 2.0, "each loan is dearer than the last, until the bank says no")
+	check(limits[-1] < limits[0], "and it lends less")
+	var heard := []
+	bank.refused.connect(func() -> void: heard.append(true))
+	Autopilot.run_days(r, 3)
+	check(heard.size() == 1, "it says no once, not every day")
+	# Missing payments.
+	r = opened(land)
+	r.cash = -1
+	var l: Dictionary = r.bank.borrow(r.bank.offers()[0])
+	r.cash = 5
+	var score := r.bank.score
+	while l.missed == 0:
+		r.cash = 5
+		r.next_day()
+	check(l.owed > l.borrowed and r.bank.score == score - Balance.CREDIT_MISSED, "a missed payment adds to the loan and costs points")
+	check(r.cash >= -5_000, "and takes no coins")
+	var again := Resort.new(land, 2)
+	again.restore(bytes_to_var(var_to_bytes(r.save())))
+	check(again.bank.save().hash() == r.bank.save().hash() and again.notice == "", "loans are saved")
+	r = opened(land)
+	r.cash = 900_000
+	Autopilot.run_days(r, Balance.YEAR * 2)
+	check(r.bank.score > 700.0, "staying out of debt builds a good score")
+
+func test_bank_in_old_saves(land: Object) -> void:
+	for v in range(1, 11):
+		var old: Dictionary = FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()
+		var r := Resort.new(land, 1)
+		check(r.restore(old) and r.cash == old.cash and r.bank.loans.is_empty(), "version %d loads without debt" % v)
+		check(r.bank.score >= Balance.CREDIT_START and r.bank.score <= Balance.CREDIT_MOVE_IN, "with a fair credit score")
+		check(not r.lifts or r.notice.contains("There is a bank now"), "and says so")
+		Autopilot.run_days(r, Balance.YEAR)
+		check(not r.over, "and a year goes by")
+		var again := Resort.new(land, 2)
+		again.restore(bytes_to_var(var_to_bytes(r.save())))
+		check(not again.notice.contains("There is a bank now"), "once")
 
 func test_drawn_runs(land: Object) -> void:
 	var r := Resort.new(land, 3)
