@@ -52,6 +52,7 @@ var avalanches: Avalanches
 var winter_goals: WinterGoals
 var lift_care: LiftCare
 var passes: SeasonPasses
+var bank: Bank
 var ahead := {"income": {}, "costs": {}}   ## coins in and out since winter ended, which belong to the next one
 var mountain := 0                    ## which land it is on, see Terrain.use. 0 is the first mountain
 var country := ""                    ## a name from Countries, or empty until the player has picked
@@ -81,6 +82,7 @@ func _init(terrain_: Object, seed_value := 0) -> void:
 	avalanches = Avalanches.new(self, seed_value if seed_value else randi())
 	lift_care = LiftCare.new(self, seed_value if seed_value else randi())
 	passes = SeasonPasses.new(self)
+	bank = Bank.new(self)
 	season = _blank_season()
 	refresh()
 
@@ -1050,6 +1052,7 @@ func next_day() -> void:
 	avalanches.start_day()
 	lift_care.start_day()
 	passes.new_day()
+	bank.new_day()
 	for k: String in events:
 		events[k].new_day()
 	winter_goals.new_day()
@@ -1140,7 +1143,7 @@ func _close_out() -> Dictionary:
 		history.append({"day": day, "visitors": r.visitors, "happy": roundi(r.happy), "net": r.net})
 		if history.size() > HISTORY_DAYS:
 			history.pop_front()
-	# The bank only counts winter days, when you have a way to earn.
+	# The bank lends until you owe too much, see Bank. After that it counts winter days, when you have a way to earn.
 	if cash >= 0:
 		broke_days = 0
 	elif in_season():
@@ -1412,7 +1415,7 @@ func _end_season() -> void:
 func save() -> Dictionary:
 	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "mountain": mountain, "country": country, "southern_dates": Countries.is_southern(country),
 		"staff": staff.save(), "winter_goals": winter_goals.save(), "avalanches": avalanches.save(),
-		"lift_care": lift_care.save(), "passes": passes.save(), "ahead": ahead.duplicate(true)}
+		"lift_care": lift_care.save(), "passes": passes.save(), "bank": bank.save(), "ahead": ahead.duplicate(true)}
 	for k: String in events:
 		d.events[k] = events[k].save()
 	for k: String in _saved():
@@ -1509,6 +1512,10 @@ func restore(d: Dictionary) -> bool:
 	else:
 		lift_care.move_in()
 		_see_outlook()
+	if d.has("bank"):
+		bank.restore(d.bank)
+	else:
+		bank.move_in()
 	refresh()
 	if fixed_market:
 		# The pool used to stay at 250 however big you got. Catch up half way, and word spreads from there.
@@ -1530,6 +1537,8 @@ func restore(d: Dictionary) -> bool:
 		_explain_avalanches()
 	if not d.has("lift_care") and d.lifts:
 		_explain_lift_care()
+	if not d.has("bank") and d.lifts:
+		_explain_bank()
 	return true
 
 ## For a save from before there were outlooks. The next winter isn't a very dry one yet.
@@ -1605,6 +1614,10 @@ func _explain_avalanches() -> void:
 func _explain_lift_care() -> void:
 	var text := "Lifts wear out now. Yours %s, and a service each summer keeps them that way. Skip it and they start to break down. Open the Office and press Lifts." % ("has just been serviced" if lifts.size() == 1 else "have all just been serviced")
 	text += "\n\nSome winters can be very dry from year %d on. An outlook comes out each %s, and you can sell season passes from spring on to have money whatever the snow does. Press Passes in the Office." % [weather.very_dry_from, date_in(Balance.OUTLOOK_DAY, Countries.is_southern(country))]
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_bank() -> void:
+	var text := "There is a bank now. If you run out of coins you have to take out a loan, with interest every month. How much depends on your credit score. Yours starts at %d, which is %s. Open the Office, press Money and then The bank to see it." % [roundi(bank.score), Bank.score_name(bank.score).to_lower()]
 	notice = text if notice == "" else notice + "\n\n" + text
 
 func _explain_events() -> void:

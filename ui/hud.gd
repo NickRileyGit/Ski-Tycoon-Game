@@ -45,6 +45,7 @@ var office := Office.new()
 var country_picker := CountryPicker.new()
 var resorts := ResortsPanel.new()
 var storm := StormPanel.new()
+var loan := LoanPanel.new()
 var _details_open := false
 var _toast_left := 0.0
 
@@ -270,6 +271,7 @@ func _build_extras() -> void:
 	root.add_child(country_picker)
 	root.add_child(resorts)
 	root.add_child(storm)
+	root.add_child(loan)
 
 func show_facts(tool: String, title: String, rows: Array) -> void:
 	for c in facts_body.get_children():

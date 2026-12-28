@@ -44,7 +44,35 @@ const DEFAULT_TICKET := 32
 const SELL_BACK := 0.9       ## land
 const SALVAGE := 0.2         ## lifts and buildings
 const CANCEL_REFUND := 0.5   ## once work has started
-const BROKE_DAYS := 60       ## ski days in debt before the bank closes the resort
+const BROKE_DAYS := 60       ## ski days below 0 coins, with no loan to be had, before the bank closes the resort
+
+# --- The bank ---
+const CREDIT_LEAST := 300.0
+const CREDIT_MOST := 850.0
+const CREDIT_START := 650.0
+const CREDIT_MOVE_IN := 750.0         ## the most for a resort from before there was a bank
+const CREDIT_NAMES := [[300.0, "Bad"], [500.0, "Poor"], [600.0, "Fair"], [700.0, "Good"], [780.0, "Excellent"]]
+const CREDIT_RATES := [[300.0, 0.60], [450.0, 0.38], [550.0, 0.24], [650.0, 0.12], [750.0, 0.07], [850.0, 0.04]]   ## interest a year at each score
+const CREDIT_LOAN := 30               ## points lost for a loan
+const CREDIT_LOAN_AGAIN := 20         ## and for each other one taken lately
+const CREDIT_LOAN_MOST := 110
+const CREDIT_MEMORY := YEAR * 3       ## how long a loan counts as lately
+const CREDIT_MISSED := 40             ## for each payment missed
+const CREDIT_ON_TIME := 4             ## points a month
+const CREDIT_NO_DEBT := 3             ## points a month
+const CREDIT_PAID_OFF := 20
+const CREDIT_PROVEN := 90             ## days you need to have had a loan for paying it off to count
+const LOAN_SIZES := [["Small", 1.0, 0.0], ["Medium", 2.5, 0.02], ["Large", 5.0, 0.04]]   ## spare coins against the smallest, and extra interest
+const LOAN_SPARE := 20_000.0          ## what the smallest loan leaves you with, at least
+const LOAN_SPARE_SHARE := 0.03        ## of what the resort is worth, for bigger ones
+const LOAN_SLICES := 10               ## payments that clear a loan. There are 5 each winter
+const LOAN_DEAR := 0.2                ## interest shown in red
+## The most you can owe: a base and a share of what the resort is worth, times how far the bank trusts you
+## at the lowest and the highest score.
+const LOAN_BASE := 75_000
+const LOAN_SHARE := 0.35
+const LOAN_BUILT := 0.5               ## what buildings, lifts and runs count for, against their price
+const LOAN_TRUST := [0.4, 1.3]
 
 const LAND_BASE := 215_000
 const LAND_HEIGHT := [2.3, 1.8, 1.4, 1.0]   ## price by band, from the summit down to the valley road

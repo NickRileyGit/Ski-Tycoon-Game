@@ -99,6 +99,9 @@ func _ready() -> void:
 	hud.menu.pressed.connect(show_menu)
 	hud.country_picker.picked.connect(_settle)
 	hud.country_picker.resorts_pressed.connect(show_resorts)
+	hud.loan.signed.connect(func(l: Dictionary) -> void:
+		hud.say("The bank lent you %s coins at %s interest a year." % [Resort.coins(l.borrowed), LoanPanel.percent(l.rate)])
+		_refresh_bar())
 	hud.resorts.picked.connect(open_resort)
 	hud.resorts.deleted.connect(delete_resort)
 	hud.resorts.closed.connect(func() -> void:
@@ -138,6 +141,7 @@ func start(saved := {}) -> void:
 	resort.avalanches.storm.connect(_storm_morning)
 	resort.avalanches.slid.connect(_avalanche)
 	resort.lift_care.broke.connect(_lift_broke)
+	resort.bank.refused.connect(_bank_refused)
 	_clear(resort.cleared.keys())
 	_show_snow(true)
 	world.setup(resort, crowd)
@@ -192,6 +196,8 @@ func _changed() -> void:
 # ---------------------------------------------------------------- clock
 
 func _process(dt: float) -> void:
+	if speed > 0 and not is_busy() and resort.bank.is_asking():
+		_ask_for_loan()
 	var busy := is_busy()
 	if _drawing:
 		_scroll_at_edge(dt)
@@ -225,7 +231,7 @@ func _process(dt: float) -> void:
 					break
 				hud.say(("Opening early, on %s!" % resort.date_text() if resort.day_of_year() < Balance.SEASON_START else "Opening day!") if resort.today.get("open", false) else "The season has started. %s." % resort.today.get("why", ""))
 				break
-			if speed == 0 or resort.over or hud.office.visible or hud.storm.visible or slide.is_on:
+			if speed == 0 or resort.over or hud.office.visible or hud.storm.visible or slide.is_on or resort.bank.is_asking():
 				break
 		if _day_turned and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			_day_turned = false
@@ -243,7 +249,7 @@ func _process(dt: float) -> void:
 
 ## Time stands still while you build, read the office, or pick a country or a resort.
 func is_busy() -> bool:
-	return shows.is_on or slide.is_on or hud.storm.visible or hud.country_picker.visible or hud.resorts.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
+	return shows.is_on or slide.is_on or hud.storm.visible or hud.loan.visible or hud.country_picker.visible or hud.resorts.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
 
 ## The event whose first or last day is today, or null. Those days always pass at normal speed.
 func big_day() -> Contest:
@@ -381,6 +387,8 @@ func next_step() -> String:
 		return "Next: press Build and put a chalet near the bottom of your lift."
 	if not kinds.has("parking"):
 		return "Next: add parking. Only %d skiers can park on the road." % Balance.ROADSIDE_SKIERS
+	if resort.bank.is_refusing():
+		return "The bank won't lend you more. " + ("Get above 0 coins within %d ski days, or it closes the resort." % (Balance.BROKE_DAYS - resort.broke_days))
 	for k: String in resort.staff.crews:
 		if resort.staff.crews[k].notice or resort.staff.on_strike(k):
 			return "%s %s %s. Open the Office and press Crews." % [Balance.CREWS[k].name, "will strike from" if resort.staff.crews[k].notice else "is on strike until", resort.date_text(resort.staff.crews[k].notice + resort.staff.crews[k].strike)]
@@ -428,7 +436,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
-	if shows.is_on or hud.country_picker.visible or hud.resorts.visible or hud.storm.visible:
+	if shows.is_on or hud.country_picker.visible or hud.resorts.visible or hud.storm.visible or hud.loan.visible:
 		return
 	if tool in ["run", "tow", "double"] and _draw_input(e):
 		# Otherwise the camera would scroll as well.
@@ -1325,6 +1333,8 @@ func show_season(s: Dictionary) -> void:
 	var words := {"drought": "A very dry winter", "dry": "A dry winter", "normal": "A normal winter", "big": "A huge snow year"}
 	var rows := [["Profit from skiing", _signed(s.profit), Look.GOOD if s.profit >= 0 else Look.BAD], ["Coins in the bank", Resort.coins(s.cash)],
 		["Skiers", Resort.coins(s.visitors)], ["Days open", "%d, %s to %s" % [s.days_open, s.get("first_day", ""), s.get("final_day", "")] if s.get("first_day", "") else str(s.days_open)], ["Average happiness", "%d out of 100" % s.happy], ["Reputation", str(roundi(s.reputation))]]
+	if resort.bank.loans:
+		rows.insert(2, ["You owe the bank", Resort.coins(resort.bank.debt()), Look.BAD])
 	if s.worst:
 		rows.append("What held you back: %s." % SkiDay.loss_text(s.worst).to_lower())
 	if s.get("goal", {}):
@@ -1526,9 +1536,39 @@ func _show_breakdown(what: Dictionary, before: int) -> void:
 	rows.append("Repairs only get it running. A service is what stops it from happening again.")
 	hud.show_card("%s broke down" % l.name, rows, buttons)
 
+## No coins left. The clock waits until you have picked a loan.
+func _ask_for_loan() -> void:
+	skipping = false
+	pick_tool("")
+	hud.close_card()
+	hud.loan.ask(resort)
+	_refresh_bar()
+
+## No coins left, and the bank has had enough.
+func _bank_refused() -> void:
+	skipping = false
+	part = 0.0
+	(func() -> void:
+		var before := speed if speed else 1
+		pick_tool("")
+		hud.office.close()
+		speed = 0
+		_refresh_card = Callable()
+		var bank := resort.bank
+		var go_on := func() -> void:
+			speed = before
+			hud.close_card()
+		hud.show_card("The bank says no", ["You are out of coins, and the bank won't lend you what you need.",
+			["You have", Resort.coins(resort.cash), Look.BAD], ["You owe the bank", Resort.coins(bank.debt())], ["Credit score", "%d, %s" % [roundi(bank.score), Bank.score_name(bank.score).to_lower()], CreditGauge.color_of(bank.score)],
+			"Get above 0 coins again. After %d ski days below it, the bank closes the resort. You can sell land, lifts and buildings, or earn your way out." % (Balance.BROKE_DAYS - resort.broke_days)],
+			[["Carry on", go_on], ["See the bank", func() -> void:
+			go_on.call()
+			open_office("Bank")]])
+		_refresh_bar()).call_deferred()
+
 func show_broke() -> void:
 	_refresh_card = Callable()
-	hud.show_card("Out of money", ["The resort was in debt for %d days, so the bank closed it." % Balance.BROKE_DAYS, "Starting again puts a new resort in its place."], [["Start again", delete_resort.bind(slot)], ["My resorts", show_resorts]])
+	hud.show_card("Out of money", ["The resort was out of coins for %d ski days and no bank would lend it more, so it had to close." % Balance.BROKE_DAYS, "Starting again puts a new resort in its place."], [["Start again", delete_resort.bind(slot)], ["My resorts", show_resorts]])
 
 func show_menu() -> void:
 	_refresh_card = Callable()
