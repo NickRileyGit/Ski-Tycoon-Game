@@ -104,7 +104,10 @@ static func play(r: Resort) -> Dictionary:
 	}
 	charm += _sell_in_village(r, out) + Balance.PARK_CHARM * parks
 	# Cheap food makes people a little happier than fair food.
-	var happy := 97.0 + comfort * 30.0 + charm + clampf(-_menu_over(r) * 6.0, 0.0, 3.0)
+	for k: String in out.losses:
+		if k not in ["terrain", "cold"]:
+			out.losses[k] *= Balance.PICKY
+	var happy := Balance.CHEER + comfort * 30.0 + charm + clampf(-_menu_over(r) * 6.0, 0.0, 3.0)
 	for k: String in out.losses:
 		happy -= out.losses[k]
 	out.happy = clampf(happy, 0.0, 100.0)
@@ -206,9 +209,13 @@ static func choice(fits: Dictionary) -> float:
 		sum += fits[level] * Balance.MIX[level]
 	return sum
 
-## How many more people come for a good name. 1.2 for an unknown resort, 1.6 for a legend.
+## How many people come for a good name, against the pool. About 1 for an unknown resort, 1.4 for a legend.
 static func fame_pull(fame: float) -> float:
-	return 0.5 + 0.7 * sqrt(fame / Balance.UNKNOWN)
+	return Balance.CROWD * (0.5 + 0.7 * sqrt(fame / Balance.UNKNOWN))
+
+## The share of the pool that stays after days run this well. See Balance.COME_BACK.
+static func come_back(care: float) -> float:
+	return lerpf(Balance.COME_BACK.least, 1.0, clampf(inverse_lerp(Balance.COME_BACK.none, Balance.COME_BACK.all, care), 0.0, 1.0))
 
 static func no_income() -> Dictionary:
 	return {"tickets": 0, "food": 0, "drink": 0, "parking": 0, "shops": 0, "hotels": 0}

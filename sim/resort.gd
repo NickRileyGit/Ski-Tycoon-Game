@@ -1167,6 +1167,14 @@ func lifts_near(at: Vector2) -> Array:
 func market_target() -> float:
 	return Balance.MARKET_BASE + Balance.MARKET_SHARE * SkiDay.capacity(self).total
 
+## The same, once people who went home unhappy have stopped coming.
+func _pool_heading(care: float) -> float:
+	return market_target() * SkiDay.come_back(care)
+
+## Where the pool is heading with days run like today.
+func pool_heading() -> float:
+	return _pool_heading(today.care) if today.get("open", false) else market_target()
+
 func size_name() -> String:
 	var total: int = SkiDay.capacity(self).total
 	var out := ""
@@ -1212,7 +1220,7 @@ func _close_out() -> Dictionary:
 			run.skied = day
 		var goal := fame_target(r.care)
 		buzz = lerpf(buzz, goal, Balance.FAME_UP if goal > buzz else Balance.FAME_DOWN)
-		market = lerpf(market, market_target(), Balance.WORD_SPREADS * buzz / Balance.UNKNOWN)
+		market = lerpf(market, _pool_heading(r.care), Balance.WORD_SPREADS * buzz / Balance.UNKNOWN)
 		if r.visitors > season.best_day:
 			season.best_day = r.visitors
 			season.best_date = date_text()
@@ -1478,6 +1486,7 @@ func _end_season() -> void:
 	last_season.reputation = buzz
 	last_season.happy = season.happy_sum / maxi(1, season.visitors)
 	last_season.profit = profit(season)
+	last_season.harder = true
 	last_season.cash = cash
 	var worst := ""
 	for k: String in season.losses:
@@ -1494,7 +1503,7 @@ func _end_season() -> void:
 func save() -> Dictionary:
 	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "mountain": mountain, "country": country, "southern_dates": Countries.is_southern(country),
 		"staff": staff.save(), "winter_goals": winter_goals.save(), "avalanches": avalanches.save(),
-		"lift_care": lift_care.save(), "passes": passes.save(), "bank": bank.save(), "ahead": ahead.duplicate(true), "huts_from": huts_from}
+		"lift_care": lift_care.save(), "passes": passes.save(), "bank": bank.save(), "ahead": ahead.duplicate(true), "huts_from": huts_from, "harder": true}
 	for k: String in events:
 		d.events[k] = events[k].save()
 	for k: String in _saved():
@@ -1623,6 +1632,12 @@ func restore(d: Dictionary) -> bool:
 		_explain_bank()
 	if not d.has("huts_from") and d.lifts:
 		_explain_huts()
+	if not d.has("harder"):
+		winter_goals.ease()
+		# Nobody goes on strike over the new rules before there was a summer to do something about it.
+		staff.calm_until = maxi(staff.calm_until, (day / Balance.YEAR + 1) * Balance.YEAR)
+		if d.lifts:
+			_explain_harder()
 	return true
 
 ## For a save from before there were outlooks. The next winter isn't a very dry one yet.
@@ -1702,6 +1717,10 @@ func _explain_lift_care() -> void:
 
 func _explain_bank() -> void:
 	var text := "There is a bank now. If you run out of coins you have to take out a loan, with interest every month. How much depends on your credit score. Yours starts at %d, which is %s. Open the Office, press Money and then The bank to see it." % [roundi(bank.score), Bank.score_name(bank.score).to_lower()]
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_harder() -> void:
+	var text := "The game is harder now. About 15%% fewer skiers come, and they mind lines, poor snow and high prices more. If they go home unhappy they stop coming back. Crews want more than the going rate to be really content, and big crews want beds. Nobody will strike before the winter of year %d." % [staff.calm_until / Balance.YEAR + 1]
 	notice = text if notice == "" else notice + "\n\n" + text
 
 func _explain_huts() -> void:
