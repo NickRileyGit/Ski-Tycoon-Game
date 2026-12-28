@@ -643,7 +643,7 @@ func _read_drawn() -> void:
 		var note: String = "\nCan't be built. " + _brief(look.why) if look.why else ""
 		if look.uphill and not look.why:
 			note = "\nRed is uphill. Still fine to build:\nskiers can coast up %d ft in all, and this is %d." % [look.uphill_limit, look.uphill]
-		hud.show_tip("%s ft   %s\n%s coins\nOpens with %s of snow%s" % [Resort.coins(item.length_ft), _rating(item.rating), Resort.coins(look.cost), Balance.feet(item.needs), note], at, tone)
+		hud.show_tip("%s ft   %s\n%s\n%s coins\nOpens with %s of snow%s" % [Resort.coins(item.length_ft), _rating(item.rating), RunShape.rating_note(item), Resort.coins(look.cost), Balance.feet(item.needs), note], at, tone)
 
 func _pen_up(at: Vector2) -> void:
 	_drawing = false
@@ -797,7 +797,11 @@ func _show_plan() -> void:
 			rows.append(_link_text(plan.joins))
 		"run":
 			_show_drawn(plan)
-			rows.append(["Rating", "%s, %d%% at its steepest" % [_rating(item.rating), item.steepest * 100]])
+			rows.append(["Rating", _rating(item.rating)])
+			rows.append_array(RunShape.rating_rows(item))
+			var easier := RunShape.why_easier(resort.terrain, item)
+			if easier:
+				rows.append(easier)
 			rows.append(["Length", "%s ft" % Resort.coins(item.length_ft)])
 			rows.append(["Opens with", "%s of snow%s" % [Balance.feet(item.needs), ", rocky ground" if item.rocky >= Balance.PART_ROCKY else ""]])
 			if plan.uphill and plan.ok:
