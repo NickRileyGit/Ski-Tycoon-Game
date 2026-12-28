@@ -71,6 +71,8 @@ func _init() -> void:
 		"season_passes": test_season_passes.bind(land),
 		"pass_refunds": test_pass_refunds.bind(land),
 		"lift_care_in_old_saves": test_lift_care_in_old_saves.bind(land),
+		"warming_huts": test_warming_huts.bind(land),
+		"huts_in_old_saves": test_huts_in_old_saves.bind(land),
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -2267,3 +2269,103 @@ func test_lift_care_in_old_saves(land: Object) -> void:
 		check(not again.notice.contains("Lifts wear out") and again.weather.very_dry_from == r.weather.very_dry_from, "once")
 		Autopilot.run_days(r, Balance.YEAR)
 		check(not r.over, "and a year goes by")
+
+## The made-up mountain with a flat valley floor, so the lodges at the lifts stand low.
+class ValleyTerrain extends FakeTerrain:
+	func height_at(p: Vector2) -> float:
+		return maxf(0.0, super(p) - 165.0) * 2.2
+
+func valley_resort() -> Resort:
+	var r := big_resort(8, 6)
+	r.terrain = ValleyTerrain.new()
+	r.next_id = 5000
+	r._by_runs = {}
+	r.refresh()
+	return r
+
+## A big resort needs somewhere warm up on the mountain. By the road doesn't count.
+func test_warming_huts(land: Object) -> void:
+	var small := opened(land)
+	Autopilot.run_days(small, 230)
+	check(small.acres() < Balance.COLD_EXPECTED[0] and small.today.losses.cold == 0.0, "nobody gets cold at a first hill")
+
+	var r := valley_resort()
+	r.cash = 10_000_000
+	r.weather.days[0].temp = 20
+	r.refresh()
+	var without: Dictionary = r.today
+	print("%d acres without huts at 20 F: %.1f points lost" % [r.acres(), without.losses.cold])
+	check(r.acres() > Balance.COLD_EXPECTED[1] and r.warm_acres() == 0, "the lodges by the lifts are too low to count")
+	check(without.losses.cold > 5.0 and without.losses.cold < 10.0, "so on a usual winter day skiers are cold")
+	r.weather.days[0].temp = 0
+	r.refresh()
+	check(is_equal_approx(r.today.losses.cold, Balance.COLD), "more so on a bitter one")
+	r.weather.days[0].temp = 50
+	r.refresh()
+	check(r.today.losses.cold == 0.0, "and not in spring")
+	r.weather.days[0].temp = 20
+
+	var run: Dictionary = r.runs[0]
+	check(not r.plan_building("hut", run.path[-1] + Vector2(0, 20)).ok, "a hut can't go by the road")
+	var spot := Vector2.ZERO
+	for x in r.runs:
+		for t in range(2, 40):
+			var at: Vector2 = x.path[t] - Vector2(20, 0)
+			for near: Vector2 in [Vector2.ZERO, Vector2(16, 16), Vector2(-16, -16)]:
+				r.plots[Land.at_world(at + near)] = 1
+			if spot == Vector2.ZERO and r.plan_building("hut", at).ok:
+				spot = at
+	check(spot != Vector2.ZERO, "but beside a run higher up it can")
+	var far := spot - Vector2(300, 0)
+	r.plots[Land.at_world(far)] = 1
+	check(r.plan_building("hut", far).why.contains("run"), "and not far from every run: " + r.plan_building("hut", far).why)
+	r.tokens = 1000
+	r.build(r.plan_building("hut", spot))
+	check(r.warm_acres() == 0, "it helps once it is finished")
+	r.rush(r.projects[0])
+	var hut: Dictionary = r.buildings[-1]
+	check(r.warm_acres() == Balance.BUILDINGS.hut.warms and r.today.losses.cold < without.losses.cold, "then fewer are cold")
+	check(r.today.items[hut.id].cost > 0 and r.today.costs.hut > 0, "for a daily cost")
+	check(r.upgrade(hut) == "", "it can be upgraded")
+	r.rush(r.projects[0])
+	check(hut.name == "Big warming hut" and r.warm_acres() == 70, "to look after more")
+	hut.kind = "chalet"
+	hut.level = 1
+	r.refresh()
+	check(r.warm_acres() == 70, "a lodge up here does the same")
+	hut.level = 3
+	r.refresh()
+	check(r.main_chalet().id != hut.id, "but the village stays in the valley")
+	for id: int in [99_998, 99_999]:
+		r.buildings.append(hut.duplicate(true))
+		r.buildings[-1].id = id
+	r.refresh()
+	check(r.warm_acres() >= r.acres() and r.today.losses.cold == 0.0, "with enough of them nobody is cold")
+	check(r.today.happy > without.happy + 4.0, "and everyone is happier")
+	hut.kind = "hut"
+	hut.level = 0
+	r.runs.clear()
+	r.refresh()
+	check(r.warm_acres() == 0, "a hut with no run beside it warms nobody")
+
+## A resort from before warming huts gets a whole summer to build them.
+func test_huts_in_old_saves(land: Object) -> void:
+	var old := valley_resort()
+	old.day = Balance.YEAR * 3 + 225
+	old.refresh()
+	var d: Dictionary = bytes_to_var(var_to_bytes(old.save()))
+	d.erase("huts_from")
+	var r := Resort.new(ValleyTerrain.new(), 1)
+	check(r.restore(d) and r.notice.contains("warming huts"), "an older save loads and says what changed")
+	check(r.huts_from == Balance.YEAR * 4 and r.today.losses.cold == 0.0, "nobody is cold this winter")
+	var told := [false]
+	r.news.connect(func(t: String) -> void: told[0] = told[0] or t.contains("mind the cold"))
+	while r.day < r.huts_from:
+		r.next_day()
+	check(told[0], "on June 1 it says how many acres still need huts")
+	check(r.nowhere_warm() == 1.0, "and the winter after that they are")
+	var again := Resort.new(ValleyTerrain.new(), 1)
+	check(again.restore(bytes_to_var(var_to_bytes(r.save()))) and again.huts_from == r.huts_from and not again.notice.contains("warming"), "it only says so once")
+	for v in range(1, 11):
+		var s := Resort.new(land, 1)
+		check(s.restore(FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()) and s.huts_from > s.day, "a version %d save gets the same warning" % v)

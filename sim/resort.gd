@@ -35,6 +35,7 @@ var snowmakers: Array[Dictionary] = []
 var shops: Array[Dictionary] = []    ## the village. lot is the place each one stands
 var shop_prices := _fair_prices()    ## kind -> price
 var village_from := 0                ## the first day skiers mind a village without shops
+var huts_from := 0                   ## the first day skiers mind having nowhere to warm up
 var projects: Array[Dictionary] = []
 var next_id := 1
 var buzz := Balance.UNKNOWN          ## reputation, which follows fame_target()
@@ -70,6 +71,8 @@ var _surveys := {}
 var _heights := {}                   ## run id -> height of each section
 var _cover := {}                     ## snowmaker id -> covered_by, until runs change
 var _cover_for := []
+var _by_runs := {}                   ## building id -> whether a run is close, until runs change
+var _by_runs_for := []
 
 func _init(terrain_: Object, seed_value := 0) -> void:
 	terrain = terrain_
@@ -365,11 +368,13 @@ func plan_building(kind: String, at: Vector2) -> Dictionary:
 				return _no("That has to go on your land.")
 			if _taken(t):
 				return _no("Something is already there.")
-	if steep > 0.3:
+	if steep > spec.get("steepest", Balance.BUILD_STEEPEST):
 		return _no("Too steep to build on. Find flatter ground.")
 	var item := {"type": "building", "kind": kind, "tiles": tiles, "corner": corner, "level": 0,
 		"at": (Vector2(corner) + Vector2(size) * 0.5) * Balance.TILE, "name": spec.name}
-	if kind != "chalet":
+	if kind == "hut" and cold_spot(item.at):
+		return _no(cold_spot(item.at))
+	if kind == "parking":
 		item.fee = 0
 	var lines := _clearing_lines(tiles)
 	lines.append([spec.name, spec.cost])
@@ -801,6 +806,65 @@ func village_expected() -> float:
 		return 0.0
 	return clampf(inverse_lerp(Balance.VILLAGE_EXPECTED[0], Balance.VILLAGE_EXPECTED[1], market), 0.0, 1.0)
 
+# ---------------------------------------------------------------- keeping warm
+
+## Skiable acres: the ground covered by every run you keep open.
+func acres() -> float:
+	var feet := 0.0
+	for run in runs:
+		if run.enabled:
+			feet += run.length_ft
+	return feet * Balance.RUN_HALF_WIDTH * 2.0 * Balance.FT_PER_PX / 43_560.0
+
+func is_up_high(at: Vector2) -> bool:
+	return terrain.height_at(at) * Balance.SLOPE_SCALE * Balance.FT_PER_PX >= Balance.HUT_HEIGHT
+
+## Why a hut or chalet here wouldn't keep skiers warm. Empty when it would.
+func cold_spot(at: Vector2) -> String:
+	if not is_up_high(at):
+		return "Too low to warm skiers up. That takes a spot at least %d ft above the valley floor." % Balance.HUT_HEIGHT
+	if not _is_by_run(at, all_of("run")):
+		return "Too far from your runs to warm skiers up. That takes a run within %d ft." % (Balance.HUT_REACH * Balance.FT_PER_PX)
+	return ""
+
+static func _is_by_run(at: Vector2, some: Array) -> bool:
+	for r: Dictionary in some:
+		for p: Vector2 in r.path:
+			if p.distance_to(at) <= Balance.HUT_REACH:
+				return true
+	return false
+
+## Acres a finished building keeps warm. Remembered, so big resorts stay quick.
+func warms(b: Dictionary) -> int:
+	var ids := runs.map(func(r: Dictionary) -> int: return r.id)
+	if ids != _by_runs_for:
+		_by_runs = {}
+		_by_runs_for = ids
+	if not _by_runs.has(b.id):
+		_by_runs[b.id] = is_up_high(b.at) and _is_by_run(b.at, runs)
+	return Balance.building(b).get("warms", 0) if _by_runs[b.id] else 0
+
+## Acres looked after by every hut and mountain chalet that is open.
+func warm_acres() -> int:
+	return open_buildings().reduce(func(n: int, b: Dictionary) -> int: return n + warms(b), 0)
+
+## How much skiers suffer from having nowhere to warm up, 0 to 1.
+func nowhere_warm() -> float:
+	if day < huts_from:
+		return 0.0
+	var size := acres()
+	var minds := clampf(inverse_lerp(Balance.COLD_EXPECTED[0], Balance.COLD_EXPECTED[1], size), 0.0, 1.0)
+	return minds * (1.0 - minf(1.0, warm_acres() / size)) if minds > 0.0 else 0.0
+
+## The same in words.
+func warm_text() -> String:
+	var text := "Your warming huts and mountain chalets look after %s of your %s acres." % [coins(mini(warm_acres(), int(acres()))), coins(int(acres()))]
+	if day < huts_from:
+		text += " Skiers won't mind until the winter of year %d." % (huts_from / Balance.YEAR + 1)
+	elif acres() < Balance.COLD_EXPECTED[0]:
+		text += " Skiers don't mind at a hill under %d acres." % Balance.COLD_EXPECTED[0]
+	return text
+
 # ---------------------------------------------------------------- building
 
 func build(plan: Dictionary) -> String:
@@ -1037,6 +1101,8 @@ func next_day() -> void:
 		weather.look_ahead(year(), last_season.get("winter", "") == "drought")
 		if seasons:
 			news.emit("The outlook for this winter is out: %s." % Balance.OUTLOOKS[weather.outlook].to_lower())
+	if huts_from and day == huts_from and nowhere_warm() > 0.0:
+		news.emit("Skiers will mind the cold this winter. " + warm_text())
 	weather.advance(day)
 	if day == Balance.SEASON_START - 3:
 		# The first winter always starts with one good storm, so opening day has snow.
@@ -1076,6 +1142,19 @@ func _turn_season() -> void:
 	elif t >= Balance.EARLIEST_OPEN and t <= Balance.SEASON_END and (ski or t >= Balance.SEASON_START):
 		winter_on = true
 		idle_days = 0
+
+## The chalet the village belongs to: the biggest finished one, and one down in the valley if there is any.
+func main_chalet() -> Dictionary:
+	var out := {}
+	for b in buildings:
+		if b.kind != "chalet":
+			continue
+		var better: bool = out.is_empty() or b.level > out.level
+		if out and is_up_high(b.at) != is_up_high(out.at):
+			better = is_up_high(out.at)
+		if better:
+			out = b
+	return out
 
 ## Can people walk from any chalet to a lift starting here?
 func buildings_near(bottom: Vector2) -> bool:
@@ -1415,7 +1494,7 @@ func _end_season() -> void:
 func save() -> Dictionary:
 	var d := {"version": SAVE_VERSION, "weather": weather.save(), "events": {}, "mountain": mountain, "country": country, "southern_dates": Countries.is_southern(country),
 		"staff": staff.save(), "winter_goals": winter_goals.save(), "avalanches": avalanches.save(),
-		"lift_care": lift_care.save(), "passes": passes.save(), "bank": bank.save(), "ahead": ahead.duplicate(true)}
+		"lift_care": lift_care.save(), "passes": passes.save(), "bank": bank.save(), "ahead": ahead.duplicate(true), "huts_from": huts_from}
 	for k: String in events:
 		d.events[k] = events[k].save()
 	for k: String in _saved():
@@ -1487,7 +1566,10 @@ func restore(d: Dictionary) -> bool:
 		var shape := RunShape.read(terrain, r.path)
 		r.rocky = shape.rocky
 		r.needs = shape.needs + (Balance.PARK.extra_snow if is_park(r) else 0.0)
+	# A whole summer to build in before anyone gets cold in a resort from before warming huts.
+	huts_from = d.get("huts_from", (d.day / Balance.YEAR + 1) * Balance.YEAR)
 	_by_id = {}
+	_by_runs = {}
 	_cover = {}
 	_heights = {}
 	# Loading makes copies, so point each upgrade back at the thing it is for.
@@ -1539,6 +1621,8 @@ func restore(d: Dictionary) -> bool:
 		_explain_lift_care()
 	if not d.has("bank") and d.lifts:
 		_explain_bank()
+	if not d.has("huts_from") and d.lifts:
+		_explain_huts()
 	return true
 
 ## For a save from before there were outlooks. The next winter isn't a very dry one yet.
@@ -1618,6 +1702,11 @@ func _explain_lift_care() -> void:
 
 func _explain_bank() -> void:
 	var text := "There is a bank now. If you run out of coins you have to take out a loan, with interest every month. How much depends on your credit score. Yours starts at %d, which is %s. Open the Office, press Money and then The bank to see it." % [roundi(bank.score), Bank.score_name(bank.score).to_lower()]
+	notice = text if notice == "" else notice + "\n\n" + text
+
+func _explain_huts() -> void:
+	var text := "Skiers get cold now, so a mountain needs warming huts, or chalets up on the slopes. The bigger it is, the more it needs. " + warm_text()
+	text += " After that, a big resort with too few loses happiness and reputation. Press Build to add a warming hut."
 	notice = text if notice == "" else notice + "\n\n" + text
 
 func _explain_events() -> void:

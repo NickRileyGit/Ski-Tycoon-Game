@@ -7,7 +7,7 @@ signal picked(tool: String)
 signal hovered(tool: String)   ## empty when the pointer leaves
 signal toggled(on: bool)
 
-const MOUNTAIN := {"run": "Run", "tow": "Rope tow", "double": "Chairlift", "chalet": "Chalet", "parking": "Parking", "snowmaker": "Snowmaker", "park": "Terrain park"}
+const MOUNTAIN := {"run": "Run", "tow": "Rope tow", "double": "Chairlift", "chalet": "Chalet", "parking": "Parking", "hut": "Warming hut", "snowmaker": "Snowmaker", "park": "Terrain park"}
 const COLUMNS := 4
 
 var tiles := {}

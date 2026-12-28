@@ -43,7 +43,7 @@ func count() -> void:
 		if run.enabled:
 			cost.grooming += SkiDay.run_cost(run)
 	for b in r.buildings:
-		if b.kind == "chalet":
+		if b.kind in ["chalet", "hut"]:
 			cost.village += Balance.building(b).daily
 	for s in r.shops:
 		cost.village += Balance.shop(s).daily
@@ -303,8 +303,8 @@ func charge(out: Dictionary) -> void:
 	for run in r.net.open_runs:
 		_pay(out, "grooming", "parks" if Resort.is_park(run) else "runs", SkiDay.run_cost(run), run.id)
 	for b in r.open_buildings():
-		if b.kind == "chalet":
-			_pay(out, "village", "chalet", Balance.building(b).daily, b.id)
+		if b.kind in ["chalet", "hut"]:
+			_pay(out, "village", b.kind, Balance.building(b).daily, b.id)
 	for s in r.open_shops():
 		_pay(out, "village", "hotels" if s.kind == "hotel" else "shops", Balance.shop(s).daily, s.id)
 	var services: int = out.costs.services

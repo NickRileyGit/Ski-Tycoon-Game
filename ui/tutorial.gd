@@ -16,7 +16,7 @@ const PAGES := [
 	{"clip": "land", "title": "Buy land", "text": "Click a plot to see what it's like, then press *Buy*. Boulders make land cheaper, but clearing them costs coins."},
 	{"clip": "lift", "title": "Build a lift", "text": "Press *Build*, pick a lift and drag from its bottom to its top. A *Rope tow* is cheap but short. Chairlifts go further and cost more."},
 	{"clip": "run", "title": "Draw a run", "text": "Press *Build*, then *Run*. Hold the button down and draw from the top of the lift to its bottom. Steeper ground makes a harder run."},
-	{"clip": "buildings", "title": "Place buildings", "text": "A lift only opens if skiers can reach it from a *Chalet*. *Parking* limits how many can come. *Snowmakers* add snow to runs on cold nights."},
+	{"clip": "buildings", "title": "Place buildings", "text": "A lift only opens if skiers can reach it from a *Chalet*. *Parking* limits how many can come. *Snowmakers* add snow on cold nights, and *Warming huts* up high keep skiers warm."},
 	{"clip": "time", "title": "Control time", "text": "Skiers come in winter, and *Skip to opening day* takes you there. Pick a speed at the top right, or press Space to pause."},
 	{"clip": "difficulty", "title": "See how steep it is", "text": "*Run difficulty* colors your runs. *Slope difficulty* colors the ground, to help you plan. Green is easy, blue is harder and black is for experts."},
 	{"clip": "behind", "title": "Look behind the ridges", "text": "*View from above* shows both sides of a ridge. Or point at a ridge and press *Show back runs* to build behind it."},

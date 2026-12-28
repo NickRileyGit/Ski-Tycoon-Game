@@ -3,7 +3,7 @@ extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
 const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "passes": "Season passes", "goals": "Winter goal", "games": "Event organizers"}
-const COSTS := {"lifts": "Lifts", "repairs": "Lift service and repairs", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "avalanches": "Avalanche control and repairs", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
+const COSTS := {"lifts": "Lifts", "repairs": "Lift service and repairs", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "avalanches": "Avalanche control and repairs", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "hut": "Warming huts", "supplies": "Food and drink supplies",
 	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "refunds": "Season pass refunds", "interest": "Loan interest", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
@@ -153,6 +153,7 @@ func advice(k: String) -> String:
 		"snow": return "Click a run and raise its care."
 		"crowds": return "Cut another run to spread people out."
 		"food": return "Build another chalet."
+		"cold": return "Build warming huts up on the mountain, or a chalet up there."
 		"staff": return "Your crews are unhappy. Open Crews to see why."
 		"storm": return "A bigger patrol crew or remote blasters clear more runs."
 		"shop_prices": return "Click a shop in the village and lower its price."
@@ -166,6 +167,11 @@ func advice(k: String) -> String:
 					level = l
 			return "%ss want more %s runs." % [level.capitalize(), Balance.WANTS[level][0]]
 	return ""
+
+## Who keeps skiers warm. Left out at a small hill without huts, where it doesn't matter yet.
+func _warmth() -> void:
+	if resort.acres() >= Balance.COLD_EXPECTED[0] or resort.warm_acres() > 0:
+		_body.add_child(_label(resort.warm_text(), 21, Look.BAD if resort.nowhere_warm() > 0.0 else Look.SOFT, true))
 
 func _skiers() -> void:
 	var charts := HBoxContainer.new()
@@ -182,6 +188,7 @@ func _skiers() -> void:
 			_cells(grid, ["Skiers all winter", Resort.coins(s.visitors)])
 			_cells(grid, ["Busiest day", "%d on %s" % [s.best_day, s.best_date]])
 			_cells(grid, ["Turned away, no parking", Resort.coins(s.turned_away)])
+		_warmth()
 		return
 	var t := resort.today
 	var row := HBoxContainer.new()
@@ -204,6 +211,7 @@ func _skiers() -> void:
 		_cells(room, [limit[1], Resort.coins(t.limits[limit[0]])])
 	if t.turned_away:
 		_body.add_child(_label("%s people were turned away today because parking was full." % Resort.coins(t.turned_away), 21, Look.BAD))
+	_warmth()
 	_body.add_child(_label(headline(), 21, Look.SOFT, true))
 
 ## Every kind of shop: what it takes in, and whether there is enough of it.

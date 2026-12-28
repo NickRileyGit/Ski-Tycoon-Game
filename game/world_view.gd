@@ -345,9 +345,9 @@ func _draw_thing(c: Node2D, what: String, item: Dictionary, at: Vector2) -> void
 				var s := _side(item) * 6.0
 				c.draw_line(q - Vector2(0, CABLE) - s, q - Vector2(0, CABLE) + s, Sprites.INK, 2.0)
 		"building":
-			var t: Texture2D = (Sprites.chalets if item.kind == "chalet" else Sprites.parkings)[item.level]
+			var t: Texture2D = {"chalet": Sprites.chalets, "hut": Sprites.warming_huts, "parking": Sprites.parkings}[item.kind][item.level]
 			t = Sprites.dressed(t, white)
-			var drop := t.get_height() - 8 if item.kind == "chalet" else 11
+			var drop: int = {"chalet": t.get_height() - 8, "hut": t.get_height() - 5, "parking": 11}[item.kind]
 			c.draw_texture(t, q - Vector2(t.get_width() / 2, drop), col)
 		"snowmaker":
 			var t := Sprites.dressed(Sprites.snowmaker, white)
@@ -576,10 +576,7 @@ func _draw_event(c: Node2D) -> void:
 	if not event:
 		return
 	var clock := Time.get_ticks_msec() / 1000.0
-	var chalet := {}
-	for b in resort.buildings:
-		if b.kind == "chalet" and (chalet.is_empty() or b.level > chalet.level):
-			chalet = b
+	var chalet := resort.main_chalet()
 	for i in resort.lifts.size():
 		var at: Vector2 = resort.lifts[i].bottom
 		if not _out_of_sight("station", at):
@@ -822,8 +819,8 @@ func pick(at: Vector2) -> Dictionary:
 		if _out_of_sight("building", b.at):
 			continue
 		var q := Terrain.to_picture(b.at) - Vector2(0, 8 if b.kind == "chalet" else 0)
-		var up: float = 14.0 + (b.level * 9.0 if b.kind == "chalet" else 0.0)
-		if absf(at.x - q.x) < (22.0 if b.kind == "chalet" else 36.0) and at.y < q.y + 14.0 and at.y > q.y - up:
+		var up: float = 14.0 + b.level * {"chalet": 9.0, "hut": 3.0, "parking": 0.0}[b.kind]
+		if absf(at.x - q.x) < {"chalet": 22.0, "hut": 11.0 + b.level * 3.0, "parking": 36.0}[b.kind] and at.y < q.y + 14.0 and at.y > q.y - up:
 			return b
 	for m in resort.all_of("snowmaker"):
 		if _out_of_sight("snowmaker", m.at):

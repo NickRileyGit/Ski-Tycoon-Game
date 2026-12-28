@@ -372,6 +372,8 @@ func next_step() -> String:
 		return "Drag from the bottom of the lift to the top. %s coins a foot, up to %s ft." % [spec.per_ft, Resort.coins(spec.max_ft)]
 	if tool == "snowmaker":
 		return "Tap beside a run. The yellow circle is the part it covers, so long runs need several."
+	if tool == "hut":
+		return "Tap a spot beside a run, at least %d ft above the valley floor." % Balance.HUT_HEIGHT
 	if tool in ["chalet", "parking"]:
 		return "Tap flat ground near your lift."
 	if tool == "park":
@@ -535,9 +537,13 @@ func hover(at: Vector2) -> void:
 		if plot != world.hover_plot:
 			world.hover_plot = plot
 			world.redraw()
-	elif tool in ["chalet", "parking", "snowmaker"]:
+	elif tool in ["chalet", "parking", "hut", "snowmaker"]:
 		var b := resort.plan_snowmaker(p) if tool == "snowmaker" else resort.plan_building(tool, p)
 		world.draft = {"item": b.item, "ok": b.ok} if b.has("item") else {"pts": [p], "ok": false}
+		if tool == "hut" and not b.ok:
+			hud.show_tip(_brief(b.why), get_viewport().get_mouse_position(), Look.BAD)
+		elif tool == "hut":
+			hud.tip.visible = false
 	elif tool == "park":
 		var b := resort.plan_park(p, true)
 		world.draft = {"item": b.item, "ok": b.ok, "joins": b.joins}
@@ -797,7 +803,7 @@ func _show_plan() -> void:
 		hud.say(plan.why)
 		plan = {}
 		_forget_drawing()
-		if tool in ["chalet", "parking", "snowmaker"]:
+		if tool in ["chalet", "parking", "hut", "snowmaker"]:
 			world.draft = {}
 		return
 	var item: Dictionary = plan.item
@@ -839,6 +845,9 @@ func _show_plan() -> void:
 			if item.kind == "chalet":
 				var near := resort.lifts_near(item.at)
 				rows.append("Skiers can walk to %s." % ", ".join(near) if near else "No lift starts within %s ft, so skiers here have nothing to walk to." % Resort.coins(int(Balance.WALK * Balance.FT_PER_PX)))
+			if item.kind == "hut" or item.kind == "chalet" and resort.is_up_high(item.at):
+				rows.append(["Keeps warm", _warmth(item)])
+				rows.append(resort.warm_text())
 		"snowmaker":
 			rows.append(["Covers part of", ", ".join(plan.runs)])
 			rows.append(["Running cost", "%d a night it runs" % Balance.SNOWMAKER.nightly])
@@ -980,9 +989,16 @@ func _show_facts(t: String) -> void:
 		_:
 			var spec: Dictionary = Balance.BUILDINGS[t]
 			hud.show_facts(t, spec.name, [["Price", "%s plus clearing" % Resort.coins(spec.cost)],
-				["Seats", "%d, filled about twice a day" % spec.seats] if t == "chalet" else ["Room for", "%d skiers a day" % spec.skiers],
-				["Size", "%d by %d ft" % [spec.size.x * 80, spec.size.y * 80]], ["Steepest ground", "30%"],
-				["Running cost", "%d a day" % spec.daily], ["Takes", "%d days to build" % spec.days]])
+				["Seats", "%d, filled about twice a day" % spec.seats] if t == "chalet" else ["Keeps warm", "%d acres of runs" % spec.warms] if t == "hut" else ["Room for", "%d skiers a day" % spec.skiers],
+				["Size", "%d by %d ft" % [spec.size.x * 80, spec.size.y * 80]], ["Steepest ground", "%d%%" % roundi(spec.get("steepest", Balance.BUILD_STEEPEST) * 100)],
+				["Running cost", "%d a day" % spec.daily], ["Takes", "%d days to build" % spec.days]] + _hut_facts(t))
+
+func _hut_facts(t: String) -> Array:
+	if t == "hut":
+		return ["Skiers on a big mountain get cold and upset without enough of these. Goes beside a run, at least %d ft above the valley floor. Chalets up there count too." % Balance.HUT_HEIGHT]
+	if t == "chalet":
+		return ["Beside a run and at least %d ft above the valley floor, it also keeps %d acres of skiers warm." % [Balance.HUT_HEIGHT, Balance.BUILDINGS.chalet.warms]]
+	return []
 
 func open_office(tab: String) -> void:
 	var again: bool = hud.office.visible and hud.office.tab == tab
@@ -1108,6 +1124,13 @@ func show_item(item: Dictionary) -> void:
 				["Costs this winter", _signed(-s.get("cost", 0))]]
 			if not t:
 				rows.append("Sales show here once the resort is open.")
+			if resort.is_up_high(item.at):
+				rows.append(["Keeps warm", _warmth(item)])
+		"hut":
+			rows.append(["Keeps warm", _warmth(item)])
+			rows.append(resort.warm_text())
+			rows.append(["Costs", "%d a day" % Balance.building(item).daily])
+			details = [["Cost this winter", Resort.coins(-s.get("cost", 0))]]
 		"parking":
 			rows.append(_stepper("Price per car", item.fee, func(by: int) -> void: set_to.call("fee", item.fee + by)))
 			rows.append("Skiers don't mind free parking. A fee earns money, but some stay home and others grumble.")
@@ -1146,6 +1169,12 @@ func show_item(item: Dictionary) -> void:
 	buttons.append(["Remove", ask_remove.bind(item)])
 	hud.show_card(item.name, rows, buttons, details)
 	_refresh_card = show_item.bind(item)
+
+## The acres a hut or chalet looks after, or why it doesn't.
+func _warmth(item: Dictionary) -> String:
+	if resort.cold_spot(item.at):
+		return "Nobody. " + resort.cold_spot(item.at)
+	return "%d acres of runs" % Balance.building(item).warms
 
 func _link_text(joins: Dictionary) -> String:
 	if joins.top and joins.bottom:
@@ -1192,8 +1221,10 @@ func show_upgrade(item: Dictionary) -> void:
 		rows.append(["Running cost", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(old.daily)]])
 	else:
 		var old := Balance.building(item)
-		var key := "seats" if item.kind == "chalet" else "skiers"
-		rows.append(["Seats" if key == "seats" else "Room for skiers", "%d, now %d" % [spec[key], old[key]]])
+		var key: String = {"chalet": "seats", "hut": "warms", "parking": "skiers"}[item.kind]
+		rows.append([{"seats": "Seats", "warms": "Acres kept warm", "skiers": "Room for skiers"}[key], "%d, now %d" % [spec[key], old[key]]])
+		if item.kind == "chalet" and resort.is_up_high(item.at):
+			rows.append(["Acres kept warm", "%d, now %d" % [spec.warms, old.warms]])
 		rows.append(["Running cost", "%s a day, now %s" % [Resort.coins(spec.daily), Resort.coins(old.daily)]])
 		if spec.get("charm", 0.0) > old.get("charm", 0.0):
 			rows.append("A nicer building makes every skier a little happier.")
