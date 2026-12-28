@@ -270,6 +270,10 @@ func _test_camera() -> void:
 	picker._choose("Canada")
 	picker._go.pressed.emit()
 	_check(not picker.visible, "and starts once you have picked")
+	var tutorial: Tutorial = main.get_node("Game").hud.tutorial
+	_check(tutorial.visible, "with the tutorial")
+	tutorial._skip.pressed.emit()
+	_check(not tutorial.visible, "which can be skipped")
 	var camera: MapCamera = main.get_node("Camera")
 	var mountain: MountainView = main.get_node("Mountain")
 	var middle := camera.get_viewport_rect().size / 2

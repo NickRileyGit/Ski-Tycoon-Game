@@ -102,6 +102,8 @@ func _ready() -> void:
 	hud.loan.signed.connect(func(l: Dictionary) -> void:
 		hud.say("The bank lent you %s coins at %s interest a year." % [Resort.coins(l.borrowed), LoanPanel.percent(l.rate)])
 		_refresh_bar())
+	# The arrow keys turn its pages, so they shouldn't scroll the mountain as well.
+	hud.tutorial.visibility_changed.connect(func() -> void: get_viewport().get_camera_2d().set_process(not hud.tutorial.visible))
 	hud.resorts.picked.connect(open_resort)
 	hud.resorts.deleted.connect(delete_resort)
 	hud.resorts.closed.connect(func() -> void:
@@ -161,7 +163,12 @@ func start(saved := {}) -> void:
 
 func _settle(country: String) -> void:
 	resort.settle(country)
-	hud.say("Welcome to %s!" % Countries.in_sentence(country))
+	var welcome := hud.say.bind("Welcome to %s!" % Countries.in_sentence(country))
+	if resort.plots.is_empty():
+		hud.tutorial.closed.connect(welcome, CONNECT_ONE_SHOT)
+		hud.tutorial.open(true)
+	else:
+		welcome.call()
 	_changed()
 
 ## Lets the camera scroll far enough down to see the road above the bottom bar.
@@ -247,9 +254,9 @@ func _process(dt: float) -> void:
 		save()
 	_refresh_clock()
 
-## Time stands still while you build, read the office, or pick a country or a resort.
+## Time stands still while you build, read the office or the tutorial, or pick a country or a resort.
 func is_busy() -> bool:
-	return shows.is_on or slide.is_on or hud.storm.visible or hud.loan.visible or hud.country_picker.visible or hud.resorts.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
+	return shows.is_on or slide.is_on or hud.storm.visible or hud.loan.visible or hud.country_picker.visible or hud.resorts.visible or hud.tutorial.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
 
 ## The event whose first or last day is today, or null. Those days always pass at normal speed.
 func big_day() -> Contest:
@@ -436,7 +443,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
-	if shows.is_on or hud.country_picker.visible or hud.resorts.visible or hud.storm.visible or hud.loan.visible:
+	if shows.is_on or hud.country_picker.visible or hud.resorts.visible or hud.tutorial.visible or hud.storm.visible or hud.loan.visible:
 		return
 	if tool in ["run", "tow", "double"] and _draw_input(e):
 		# Otherwise the camera would scroll as well.
@@ -1578,7 +1585,9 @@ func show_menu() -> void:
 	_refresh_card = Callable()
 	hud.office.close()
 	world.picked = {}
-	hud.show_card("Menu", ([["Country", resort.country]] if resort.country else []) + [["You have", Balance.tokens(resort.tokens)], "The game saves by itself. To start a new game or switch, press My resorts."], [["%s shop" % Balance.TOKEN.one, show_shop], ["My resorts", show_resorts],
+	hud.show_card("Menu", ([["Country", resort.country]] if resort.country else []) + [["You have", Balance.tokens(resort.tokens)], "The game saves by itself. To start a new game or switch, press My resorts."], [["How to play", func() -> void:
+			hud.close_card()
+			hud.tutorial.open(false)], ["%s shop" % Balance.TOKEN.one, show_shop], ["My resorts", show_resorts],
 		["Save and quit", func() -> void:
 			save()
 			get_tree().quit()]])
