@@ -1,15 +1,14 @@
 class_name GameHud
 extends CanvasLayer
-## Money bar on top, build tools along the bottom, and one card at the side for details.
+## Money bar on top, six buttons along the bottom, and one card at the side for details.
 
 signal tool_picked(tool: String)
+signal build_pressed
 signal speed_picked(speed: int)
 signal ratings_toggled(on: bool)
 signal card_closed
 signal village_pressed
 signal tool_hovered(tool: String)   ## empty when the pointer leaves
-
-const TOOLS := [["land", "Land"], ["run", "Run"], ["tow", "Rope tow"], ["double", "Chairlift"], ["chalet", "Chalet"], ["parking", "Parking"], ["snowmaker", "Snowmaker"], ["park", "Terrain park"]]
 
 var root := Control.new()
 var money := Button.new()
@@ -23,11 +22,12 @@ var hint := Label.new()
 var hint_box := PanelContainer.new()
 var skip := Button.new()
 var finish := Button.new()              ## ends a spring season early
-var ticket := Button.new()
+var done := Button.new()                ## puts away the tool in use
 var menu := Button.new()
-var shop := Button.new()
 var ratings := Button.new()
-var tools := {}
+var land := Button.new()
+var build_button := Button.new()
+var build := BuildPanel.new()
 var speeds := {}
 var card := PanelContainer.new()
 var card_title := Label.new()
@@ -35,7 +35,7 @@ var card_body := VBoxContainer.new()
 var card_buttons := HFlowContainer.new()
 var toast := Label.new()
 var toast_box := PanelContainer.new()
-var facts := PanelContainer.new()       ## price and limits, above a build button
+var facts := PanelContainer.new()       ## price and limits, beside what you point at
 var facts_body := VBoxContainer.new()
 var tip := PanelContainer.new()         ## follows the pointer while you draw
 var tip_text := Label.new()
@@ -92,6 +92,9 @@ func _build_top() -> void:
 	hint_row.add_child(hint)
 	hint_row.add_child(skip)
 	hint_row.add_child(finish)
+	hint_row.add_child(done)
+	done.focus_mode = Control.FOCUS_NONE
+	done.text = "Done"
 	finish.focus_mode = Control.FOCUS_NONE
 	finish.text = "Close for summer"
 	skip.focus_mode = Control.FOCUS_NONE
@@ -104,55 +107,48 @@ func _build_bottom() -> void:
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(bar)
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", 8)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
 	bar.add_child(row)
-	var shops := Balance.SHOPS.keys().map(func(k: String) -> Array: return [k, Balance.SHOPS[k].name])
-	var features := Balance.FEATURES.keys().map(func(k: String) -> Array: return [k, Balance.FEATURES[k].name])
-	for t: Array in TOOLS + shops + features:
-		var b := button(t[1], func() -> void: tool_picked.emit(t[0]))
-		b.toggle_mode = true
-		tools[t[0]] = b
-		b.mouse_entered.connect(func() -> void: tool_hovered.emit(t[0]))
-		b.mouse_exited.connect(func() -> void: tool_hovered.emit(""))
-		row.add_child(b)
-	village.pressed.connect(func() -> void: village_pressed.emit())
-	village.focus_mode = Control.FOCUS_NONE
-	village.custom_minimum_size.y = 42
-	row.add_child(village)
-	in_village(false)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(gap)
+	land.text = "Buy land"
+	land.toggle_mode = true
+	land.pressed.connect(func() -> void: tool_picked.emit("land"))
+	land.mouse_entered.connect(func() -> void: tool_hovered.emit("land"))
+	land.mouse_exited.connect(func() -> void: tool_hovered.emit(""))
+	build_button.text = "Build"
+	build_button.toggle_mode = true
+	build_button.pressed.connect(func() -> void: build_pressed.emit())
+	village.pressed.connect(func() -> void: village_pressed.emit())
+	office_button.text = "Office"
 	ratings.text = "Run difficulty"
 	ratings.toggle_mode = true
 	ratings.toggled.connect(func(on: bool) -> void: ratings_toggled.emit(on))
 	menu.text = "Menu"
-	office_button.text = "Office"
-	for b: Button in [office_button, ratings, ticket, shop, menu]:
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size.y = 42
-		row.add_child(b)
+	for c: Control in [land, build_button, village, gap, office_button, ratings, menu]:
+		row.add_child(c)
+		if c is Button:
+			c.focus_mode = Control.FOCUS_NONE
+			c.custom_minimum_size = Vector2(84, 42)
+	inside(false)
+	build.picked.connect(func(t: String) -> void: tool_picked.emit(t))
+	build.hovered.connect(func(t: String) -> void: tool_hovered.emit(t))
 
-## Swaps the build buttons between the mountain's and the village's.
-func in_village(on: bool) -> void:
-	for t: String in tools:
-		tools[t].visible = Balance.SHOPS.has(t) == on and not Balance.FEATURES.has(t)
+## Land and run difficulty are only for the mountain, not inside the village or a terrain park.
+func inside(on: bool) -> void:
+	land.visible = not on
 	ratings.visible = not on
-	ticket.visible = not on     # Makes room for the shops.
 	village.text = "Back to mountain" if on else "Village"
 	if on:
 		village.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
 	else:
 		village.remove_theme_stylebox_override("normal")
 
-## The build buttons inside a terrain park. What it can't have yet is greyed out. No park brings the mountain's back.
-func in_park(park: Dictionary) -> void:
-	in_village(not park.is_empty())
-	for t: String in tools:
-		if park:
-			tools[t].visible = Balance.FEATURES.has(t)
-			tools[t].disabled = Balance.FEATURES.has(t) and park.level < Balance.FEATURES[t].level
+## Opens the list of what can be built, right above its button.
+func open_build(where: String, cash: int, has_village: bool, park := {}) -> void:
+	build.open(where, cash, has_village, park)
+	build.position = Vector2(maxf(8.0, build_button.global_position.x), bottom_bar.global_position.y - build.size.y - 8.0)
 
 func _build_card() -> void:
 	card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
@@ -239,6 +235,7 @@ func show_card(title: String, rows: Array, buttons: Array = [], details: Array =
 			made.toggle_mode = true
 			made.button_pressed = true
 		card_buttons.add_child(made)
+	build.close()
 	facts.visible = false
 	card.visible = true
 	_fit()
@@ -250,6 +247,7 @@ func _fit() -> void:
 		card.reset_size()
 
 func close_card() -> void:
+	build.close()
 	if card.visible:
 		card.visible = false
 		card_closed.emit()
@@ -258,6 +256,7 @@ func _build_extras() -> void:
 	office.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	office.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	office.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_child(build)
 	root.add_child(office)
 	for p: PanelContainer in [facts, tip]:
 		p.visible = false
@@ -281,10 +280,13 @@ func show_facts(tool: String, title: String, rows: Array) -> void:
 	for r: Variant in rows:
 		facts_body.add_child(_row(r, true))
 	facts.visible = true
-	var b: Button = tools[tool]
 	for i in 2:
 		facts.reset_size()
-		facts.position = Vector2(maxf(8.0, b.global_position.x), b.global_position.y - facts.size.y - 12)
+		if build.visible and tool != "land":
+			var x := build.position.x + build.size.x + 10
+			facts.position = Vector2(minf(x, root.size.x - facts.size.x - 8), build.position.y + build.size.y - facts.size.y)
+		else:
+			facts.position = Vector2(maxf(8.0, land.global_position.x), land.global_position.y - facts.size.y - 12)
 		await get_tree().process_frame
 
 ## A short note beside the pointer. tone colours the box: plain, close to a limit, or not allowed.

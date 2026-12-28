@@ -54,7 +54,10 @@ func _ready() -> void:
 	add_child(snowfall)
 	snowfall.setup(self)
 	add_child(shows)
-	hud.tool_picked.connect(pick_tool)
+	hud.tool_picked.connect(_pick_from_bar)
+	hud.build_pressed.connect(_toggle_build)
+	hud.build.toggled.connect(func(_on: bool) -> void: _light_buttons())
+	hud.done.pressed.connect(func() -> void: pick_tool(""))
 	hud.speed_picked.connect(func(s: int) -> void:
 		speed = s
 		skipping = false
@@ -82,15 +85,16 @@ func _ready() -> void:
 	hud.village_pressed.connect(func() -> void:
 		if park.is_open:
 			park.leave()
+		elif village.is_open or village.main_chalet():
+			hud.build.close()
+			village.toggle()
 		else:
-			village.toggle())
+			hud.say("Build a chalet first. The village goes up around it."))
 	hud.bottom_bar.resized.connect(_fit_camera)
 	_fit_camera.call_deferred()
 	hud.guests.pressed.connect(open_office.bind("Skiers"))
-	hud.ticket.pressed.connect(show_ticket)
 	hud.menu.pressed.connect(show_menu)
 	hud.country_picker.picked.connect(_settle)
-	hud.shop.pressed.connect(show_shop)
 	hud.speeds[1].button_pressed = true
 	start(load_save())
 
@@ -137,7 +141,7 @@ func _settle(country: String) -> void:
 	hud.say("Welcome to %s!" % Countries.in_sentence(country))
 	_changed()
 
-## Lets the camera scroll far enough down to see the road above the build buttons.
+## Lets the camera scroll far enough down to see the road above the bottom bar.
 func _fit_camera() -> void:
 	var cam := get_viewport().get_camera_2d() as MapCamera
 	if cam:
@@ -220,7 +224,7 @@ func _process(dt: float) -> void:
 
 ## Time stands still while you build, read the office or pick a country.
 func is_busy() -> bool:
-	return shows.is_on or slide.is_on or hud.storm.visible or hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or resort.plots.is_empty() or resort.over or hud.office.visible
+	return shows.is_on or slide.is_on or hud.storm.visible or hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
 
 ## The event whose first or last day is today, or null. Those days always pass at normal speed.
 func big_day() -> Contest:
@@ -269,7 +273,7 @@ func _refresh_clock() -> void:
 	var text := "Year %d   %s" % [resort.year(), resort.date_text()]
 	if resort.in_season():
 		text += " " + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][resort.weekday()]
-	if tool != "" and not resort.plots.is_empty():
+	if (tool != "" or hud.build.visible) and not resort.plots.is_empty():
 		text += "\nPaused while you build"
 	elif speed == 0 or hud.office.visible:
 		text += "\nPaused"
@@ -294,15 +298,13 @@ func _refresh_bar() -> void:
 	hud.fame.text = "Reputation: %d" % roundi(resort.buzz)
 	hud.guests.visible = resort.in_season()
 	hud.guests.text = "%s skiers" % Resort.coins(resort.today.get("visitors", 0)) if resort.today.get("open", false) else "Closed today"
-	hud.village.visible = is_inside() or village.main_chalet().size() > 0
-	hud.ticket.text = "Ticket: %d" % resort.ticket
-	hud.shop.text = "%s: %s" % [Balance.TOKEN.many, Resort.coins(resort.tokens)]
 	hud.hint.text = next_step()
 	hud.hint.visible = hud.hint.text != ""
 	hud.skip.visible = (skipping or not big_day()) and tool == "" and not resort.over and not resort.plots.is_empty()
 	hud.skip.text = "Stop" if skipping else "Skip to end of winter" if resort.in_season() else "Skip to opening day"
 	hud.finish.visible = hud.skip.visible and not skipping and resort.can_end_season()
-	hud.hint_box.visible = hud.hint.text != "" or hud.skip.visible
+	hud.done.visible = tool != "" and not resort.plots.is_empty()
+	hud.hint_box.visible = hud.hint.text != "" or hud.skip.visible or hud.done.visible
 	hud.hint_box.reset_size()
 
 ## Inches at the bottom, and at the top of the highest lift when that is much more.
@@ -352,12 +354,12 @@ func next_step() -> String:
 		return "Tap a plot to buy it or sell it."
 	var lifts := resort.all_of("lift")
 	if lifts.is_empty():
-		return "Next: build a rope tow on a gentle slope."
+		return "Next: press Build, pick Rope tow and put it on a gentle slope."
 	if resort.all_of("run").is_empty():
-		return "Next: cut a run from the top of your lift back to the bottom."
+		return "Next: press Build, pick Run and draw from the top of your lift back to the bottom."
 	var kinds := resort.all_of("building").map(func(b: Dictionary) -> String: return b.kind)
 	if not kinds.has("chalet"):
-		return "Next: build a chalet near the bottom of your lift."
+		return "Next: press Build and put a chalet near the bottom of your lift."
 	if not kinds.has("parking"):
 		return "Next: add parking. Only %d skiers can park on the road." % Balance.ROADSIDE_SKIERS
 	for k: String in resort.staff.crews:
@@ -371,7 +373,7 @@ func next_step() -> String:
 		return "Open the Office and press Goals to pick a goal for this winter."
 	var passes := resort.passes
 	if passes.can_start() and not passes.every_spring and (resort.day_of_year() > Balance.SEASON_END or resort.day_of_year() < 45):
-		return "Open the Office and press Passes to sell season passes for next winter."
+		return "Open the Office and press Tickets to sell season passes for next winter."
 	var worn := resort.lift_care.waiting().filter(func(l: Dictionary) -> bool: return resort.lift_care.condition(l) < Balance.LIFT_SOUND)
 	if worn:
 		return "%s a service before winter. Open the Office and press Lifts." % ("%s needs" % worn[0].name if worn.size() == 1 else "%d lifts need" % worn.size())
@@ -428,7 +430,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_ESCAPE:
-				if tool == "" and not hud.card.visible and not hud.office.visible:
+				if tool == "" and not hud.build.visible and not hud.card.visible and not hud.office.visible:
 					if village.is_open:
 						village.leave()
 					elif park.is_open:
@@ -458,10 +460,35 @@ func pick_tool(t: String) -> void:
 	world.show_circles = tool == "snowmaker"
 	world.show_falls = tool in ["run", "tow", "double"]
 	hud.card.visible = false
-	for k: String in hud.tools:
-		hud.tools[k].set_pressed_no_signal(k == tool)
+	hud.build.close()
+	_light_buttons()
 	world.redraw()
 	_refresh_bar()
+
+## Land and Build are gold while you use them.
+func _light_buttons() -> void:
+	hud.land.set_pressed_no_signal(tool == "land")
+	hud.build_button.set_pressed_no_signal(hud.build.visible or tool not in ["", "land"])
+
+## Opens the list of what you can build here, or puts it away.
+func _toggle_build() -> void:
+	var was: bool = hud.build.visible
+	if resort.plots.is_empty():
+		_light_buttons()
+		hud.say("Buy some land first, so you have a place to build.")
+		return
+	pick_tool("")
+	if not was:
+		hud.open_build("village" if village.is_open else "park" if park.is_open else "mountain", resort.cash, village.main_chalet().size() > 0, park.park if park.is_open else {})
+
+## Something was picked in the bar or the build list. A shop takes you to the village first.
+func _pick_from_bar(t: String) -> void:
+	if Balance.SHOPS.has(t) and not village.is_open:
+		hud.build.close()
+		await village.enter(village.main_chalet())
+		if not village.is_open or tool != "":
+			return
+	pick_tool(t)
 
 func hover(at: Vector2) -> void:
 	if tool == "" or plan:
@@ -510,7 +537,7 @@ func _pen_down(at: Vector2) -> void:
 	if p == Vector2.INF:
 		return
 	if not resort.owns(p):
-		hud.say("That isn't your land. Buy it first with the Land button.")
+		hud.say("That isn't your land. Buy it first with the Buy land button.")
 		return
 	_press = at
 	_pen_spot = at
@@ -703,6 +730,9 @@ func _snapped(p: Vector2) -> Vector2:
 	return resort.snap_run_end(p) if tool == "run" else p
 
 func tap(at: Vector2) -> void:
+	if hud.build.visible:
+		hud.build.close()
+		return
 	if slide.is_on:
 		return
 	var p := Terrain.to_world(at)
@@ -900,9 +930,7 @@ func _show_facts(t: String) -> void:
 			hud.show_facts(t, "Land", [["Price", "Set by slope, height and boulders"], ["Land tax", "%d a day per plot" % Balance.LAND_DAILY], ["Sells back at", "90%"],
 				"Your first plot has to touch the valley road. After that, buy next to land you own."])
 		"run":
-			var bare := roundi(Balance.GRADE_COST * 2.4 / 8.0 / Balance.FT_PER_PX)
-			var wooded := roundi((Balance.GRADE_COST + Balance.TREE_COST * 0.85) * 2.4 / 8.0 / Balance.FT_PER_PX)
-			hud.show_facts(t, "Run", [["Price", "about %d a foot, %d through forest" % [bare, wooded]], ["Boulders", "%s extra for each one" % Resort.coins(Balance.BOULDER_COST)], ["Snow to open", "1.5 ft, up to 5.5 if steep and rocky"],
+			hud.show_facts(t, "Run", [["Price", "about %d a foot, %d through forest" % [BuildPanel.run_foot(0.0), BuildPanel.run_foot(0.85)]], ["Boulders", "%s extra for each one" % Resort.coins(Balance.BOULDER_COST)], ["Snow to open", "1.5 ft, up to 5.5 if steep and rocky"],
 				["Length", "No limit"], ["Running cost", "%d a day" % Balance.RUN_CARE.normal.cost], "Has to go downhill and stay on your land."])
 		"tow", "double":
 			var spec: Dictionary = Balance.LIFTS[t]
@@ -1030,7 +1058,7 @@ func show_item(item: Dictionary) -> void:
 		"chalet":
 			for k: String in Balance.MENU:
 				rows.append(_stepper(Balance.MENU[k].name + " price", resort.menu[k], func(by: int) -> void: set_to.call(k, resort.menu[k] + by)))
-			rows.append("Skiers say: food is %s, drinks are %s." % [_verdict(resort.menu.food / float(Balance.MENU.food.fair)), _verdict(resort.menu.drink / float(Balance.MENU.drink.fair))])
+			rows.append("Skiers say: food is %s, drinks are %s." % [Office.verdict(resort.menu.food / float(Balance.MENU.food.fair)), Office.verdict(resort.menu.drink / float(Balance.MENU.drink.fair))])
 			rows.append("Every chalet on your resort uses these prices.")
 			if t:
 				rows.append(["Food sales today", _signed(t.food), Look.GOOD])
@@ -1166,9 +1194,6 @@ func _stepper(label: String, value: int, change: Callable) -> Dictionary:
 func _choice(label: String, from: Dictionary, now: String, set_to: Callable) -> Dictionary:
 	return {"pick": label, "options": from.keys().map(func(k: String) -> Array: return [k, from[k].name]), "now": now, "set": set_to}
 
-func _verdict(x: float) -> String:
-	return "a bargain" if x < 0.8 else "good value" if x < 0.96 else "fair" if x <= 1.05 else "a bit pricey" if x < 1.3 else "far too expensive"
-
 func _show_project(p: Dictionary) -> void:
 	var rows := [["Status", "%d days of work left" % p.days_left if p.started else "Starts tomorrow"]]
 	var closes: Array = resort.net.closed_by(p).map(func(i: Dictionary) -> String: return i.name)
@@ -1275,26 +1300,6 @@ func show_reputation() -> void:
 		rows.append("Runs are what limits your size. Cut more of them." if size.runs < size.lifts else "Lifts are what limits your size. Add or upgrade one.")
 	hud.show_card("Your reputation", rows)
 
-func show_ticket() -> void:
-	_refresh_card = Callable()
-	world.picked = {}
-	var rows := [["Day ticket", "%d coins" % resort.ticket]]
-	var fair: int = resort.today.get("fair", 0) if resort.in_season() else 0
-	if fair:
-		rows.append("Skiers say it's %s." % _verdict(resort.ticket / float(fair)))
-		rows.append(["Skiers today", resort.today.visitors])
-		rows.append(["Ticket sales today", _signed(resort.today.income.tickets)])
-		if resort.today.holders:
-			rows.append(["Came with a season pass", Resort.coins(resort.today.holders)])
-	else:
-		rows.append("You'll hear what skiers think once you open.")
-	var change := func(by: int) -> void:
-		resort.set_ticket(resort.ticket + by)
-		if resort.in_season():
-			resort.refresh()
-		show_ticket()
-	hud.show_card("Ticket price", rows, [["-5", change.bind(-5)], ["-1", change.bind(-1)], ["+1", change.bind(1)], ["+5", change.bind(5)], ["Season passes", open_office.bind("Passes")]])
-
 func show_season(s: Dictionary) -> void:
 	speed = 0
 	pick_tool("")
@@ -1315,7 +1320,7 @@ func show_season(s: Dictionary) -> void:
 	_refresh_card = Callable()
 	hud.show_card("Season %d report" % s.year, rows, [["Sell season passes", func() -> void:
 		speed = 1
-		open_office("Passes")], ["See the office", func() -> void:
+		open_office("Tickets")], ["See the office", func() -> void:
 		speed = 1
 		open_office("Money")], ["Past years", func() -> void:
 		speed = 1
@@ -1508,8 +1513,9 @@ func show_broke() -> void:
 
 func show_menu() -> void:
 	_refresh_card = Callable()
+	hud.office.close()
 	world.picked = {}
-	hud.show_card("Menu", ([["Country", resort.country]] if resort.country else []) + ["The game saves by itself."], [["New game", func() -> void:
+	hud.show_card("Menu", ([["Country", resort.country]] if resort.country else []) + [["You have", Balance.tokens(resort.tokens)], "The game saves by itself."], [["%s shop" % Balance.TOKEN.one, show_shop], ["New game", func() -> void:
 		hud.show_card("Start over?", ["This erases your resort."], [["Start over", new_game], ["Keep playing", hud.close_card]])],
 		["Save and quit", func() -> void:
 			save()

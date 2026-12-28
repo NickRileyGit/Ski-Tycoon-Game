@@ -9,7 +9,7 @@ static var picked := ""           ## the event showing. Empty for the one to aim
 static var show_vote := false     ## its last vote instead of the next one
 
 static func fill(office: Office, body: VBoxContainer) -> void:
-	# Set closer together than the other tabs, so it all fits above the build buttons.
+	# Set closer together than the other tabs, so it all fits above the bottom bar.
 	var into := _column(body)
 	into.add_theme_constant_override("separation", 6)
 	var events: Dictionary = office.resort.events

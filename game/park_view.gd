@@ -121,7 +121,7 @@ func _show(on: bool) -> void:
 	game.pick_tool("")
 	game.hud.close_card()
 	game.hud.facts.visible = false
-	game.hud.in_park(park if on else {})
+	game.hud.inside(on)
 	_screen.visible = on
 	game.world.visible = not on
 	game._refresh_bar()
@@ -334,6 +334,9 @@ func _spot(p: Vector2) -> Vector2:
 	return (p - _art.position) / _art.scale.x
 
 func tap(p: Vector2) -> void:
+	if game.hud.build.visible:
+		game.hud.build.close()
+		return
 	var spot := spot_at(p)
 	if spot < 0:
 		game.hud.close_card()
@@ -356,7 +359,7 @@ func tap(p: Vector2) -> void:
 		game.show_item(here)
 	else:
 		game.hud.close_card()
-		game.hud.say("An empty spot. Pick something below, then tap here to build it.")
+		game.hud.say("An empty spot. Press Build, pick a feature, then tap here.")
 
 func next_step() -> String:
 	if moving:
@@ -365,7 +368,7 @@ func next_step() -> String:
 		var rows: int = Balance.FEATURES[game.tool].rows
 		return "Tap an empty spot to build here." if rows == 1 else "Tap the top spot. It needs %d in a line downhill." % rows
 	if game.resort.features_in(park).is_empty():
-		return "Your park is empty. Pick a feature below, then tap a spot."
+		return "Your park is empty. Press Build, pick a feature, then tap a spot."
 	return "" if game.resort.net.open_runs.has(park) or not game.resort.in_season() else "Closed today: %s" % game.resort.net.problems.get(park.id, "the resort is closed")
 
 # ---------------------------------------------------------------- cards

@@ -1,12 +1,15 @@
-class_name PassesPage
+class_name TicketsPage
 extends RefCounted
-## The Passes tab of the Office: what kind of winter is coming, and season passes for it.
+## The Tickets tab of the Office: the price of a day ticket, what kind of winter is coming, and season passes for it.
 
 static var price := 0         ## picked but not on sale yet. 0 is a fair price
 
 static func fill(office: Office, into: VBoxContainer) -> void:
 	var r := office.resort
 	var p := r.passes
+	_day_ticket(office, into)
+	into.add_child(HSeparator.new())
+	into.add_child(office._label("Season passes", 26))
 	var tiles := HBoxContainer.new()
 	tiles.add_theme_constant_override("separation", 10)
 	into.add_child(tiles)
@@ -35,6 +38,40 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 		for x: Dictionary in latest:
 			var better: int = x.money - x.refund - x.worth
 			office._cells(grid, ["Year %d" % x.year, Balance.WINTERS[x.winter], str(x.price), Resort.coins(x.sold), Resort.coins(x.money - x.refund), office._signed(better)], Look.GOOD if better > 0 else Look.INK)
+
+## The price at the ticket window, which you can change any day.
+static func _day_ticket(office: Office, into: Container) -> void:
+	var r := office.resort
+	into.add_child(office._label("Day ticket", 26))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	into.add_child(row)
+	var change := func(by: int) -> void:
+		r.set_ticket(r.ticket + by)
+		if r.in_season():
+			r.refresh()
+		office.open()
+	for by: int in [-5, -1, 0, 1, 5]:
+		if by:
+			row.add_child(office._button("%+d" % by, change.bind(by)))
+			continue
+		var now := office._label(str(r.ticket), 30)
+		now.custom_minimum_size.x = 62
+		now.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(now)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 10)
+	pad.add_child(col)
+	row.add_child(pad)
+	var t := r.today
+	if r.in_season() and t.get("fair", 0):
+		col.add_child(office._label("Coins for one day. Skiers say it's %s." % Office.verdict(r.ticket / float(t.fair)), 23))
+		col.add_child(office._label("%s skiers today, and %s coins from day tickets." % [Resort.coins(t.visitors), Resort.coins(t.income.tickets)] if t.get("open", false) else "The resort is closed today.", 21, Look.SOFT))
+	else:
+		col.add_child(office._label("Coins for one day.", 23))
+		col.add_child(office._label("You'll hear what skiers think once you open.", 21, Look.SOFT))
 
 ## Pick a price and start.
 static func _offer(office: Office, into: Container) -> void:
