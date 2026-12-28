@@ -18,14 +18,6 @@ static var _folds := {}
 static var _starts := {}
 
 
-## For when the land itself changes.
-static func forget() -> void:
-	_lock.lock()
-	_folds.clear()
-	_starts.clear()
-	_lock.unlock()
-
-
 ## The tallest back slope in one column: x is the valley, y the ridge, z how far
 ## the ground climbs between them.
 static func fold(column: int) -> Vector3:

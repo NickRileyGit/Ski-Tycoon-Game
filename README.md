@@ -28,8 +28,6 @@ Press **Build** for everything you can build, on the mountain and in the village
 
 **The calendar** follows the country. In Argentina, Australia, Chile, Lesotho, New Zealand and South Africa every date is half a year away from the ones below, with winter in the middle of the year and the busiest weeks in July.
 
-**The mountain** is different for every new resort. The game invents it from a number kept in the save, so the same resort always has the same land. It is split into areas five plots wide, and each is one of five kinds: gentle slopes, a bit of everything, steep ridges, extreme peaks or big back bowls. You always start in an area with a bit of everything, and each side has one of every kind in the next five areas. Press **Buy land** to see their names. The kinds are `Regions.KINDS` in `mountain/regions.gd`. Resorts from before this are on mountain 0, the first one, which must never change.
-
 **Snowmakers** go beside a run and cover the yellow circle around them, so long runs need several. They only work when the wet bulb temperature (temperature and dryness together) is 28°F or colder, and make more as it gets colder. The resort opens as soon as a run has enough snow from top to bottom, from Oct 15, or on Nov 15 at the latest. After Apr 15 it stays open while the snow lasts, or until you close for summer.
 
 **Snow a run needs.** Gentle, smooth runs open on 1.5 ft. Steeper ones need up to 4.5 ft, and rocky ground or bare rock above the trees adds up to another foot. The thinnest 200 ft decides. You see the figure while you draw a run, on its card, and under Snow on the top bar. The numbers are `Balance.NEEDS` and come from real resorts.
