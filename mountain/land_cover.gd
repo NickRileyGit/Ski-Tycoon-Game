@@ -6,14 +6,22 @@ class_name LandCover
 enum { NOTHING, PINE, ASPEN, BOULDER }
 
 const TILE := 8
+const ROCK_SEED := 2026
+const ASPEN_SEED := 77
 
 ## Tiles the player has cleared, as a set. Replaced rather than changed, so a
 ## painter on another thread can keep reading the one it was given.
 ## Go through MountainView.set_cleared, which also repaints.
 static var cleared := {}
 
-static var _rock_fields := _make_noise(2026, 0.0022)
-static var _aspen_groves := _make_noise(77, 0.006)
+static var _rock_fields := _make_noise(ROCK_SEED, 0.0022)
+static var _aspen_groves := _make_noise(ASPEN_SEED, 0.006)
+
+
+## Moves the boulder fields and groves for another mountain. Terrain.use calls it.
+static func use(mountain: int) -> void:
+	_rock_fields.seed = ROCK_SEED + mountain
+	_aspen_groves.seed = ASPEN_SEED + mountain
 
 
 static func has_trees(tile: Vector2i) -> bool:
@@ -70,7 +78,8 @@ static func natural(tile: Vector2i, at: Vector2, height: float) -> int:
 
 ## 0 on clean ground, up to 1 in the middle of a boulder field.
 static func rock_amount(world: Vector2) -> float:
-	return clampf((_rock_fields.get_noise_2d(world.x, world.y) - 0.32) * 4.0, 0.0, 1.0)
+	var more := Regions.ground(Terrain.mountain, world.x).y if Terrain.mountain else 0.0
+	return clampf((_rock_fields.get_noise_2d(world.x, world.y) - 0.32 + more) * 4.0, 0.0, 1.0)
 
 
 static func _standing(tile: Vector2i) -> int:
