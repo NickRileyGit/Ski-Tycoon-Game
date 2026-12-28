@@ -2,6 +2,8 @@ class_name GoalsPage
 extends RefCounted
 ## The Goals tab of the Office: this winter's goal, how past ones went, and everything you can achieve once.
 
+const CLOSE_AFTER := 3.0     ## seconds the page stays up once a goal is picked
+
 static func fill(office: Office, into: VBoxContainer) -> void:
 	var r := office.resort
 	var g := r.winter_goals
@@ -63,7 +65,8 @@ static func _offer(office: Office, g: WinterGoals, i: int) -> Control:
 	if g.can_pick():
 		var b := office._button("Pick this one", func() -> void:
 			g.pick(i)
-			office.open())
+			office.open()
+			office.close_soon(CLOSE_AFTER))
 		b.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK))
 		col.add_child(b)
 	elif mine:
