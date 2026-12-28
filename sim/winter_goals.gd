@@ -195,10 +195,12 @@ func _offer() -> void:
 func save() -> Dictionary:
 	return {"seed": seed_value, "offers": offers.duplicate(true), "year": year, "picked": picked, "done": done, "past": past.duplicate(true)}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	seed_value = d.seed
 	offers.assign(d.offers)
 	year = d.year
 	picked = d.picked
 	done = d.done
 	past.assign(d.past)
+	return true

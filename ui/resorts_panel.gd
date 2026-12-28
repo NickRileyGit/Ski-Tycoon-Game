@@ -75,7 +75,7 @@ func _card(slot: int) -> Control:
 	var title := _label("Resort %d" % slot, 30)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	if slot == _open:
+	if slot == _open and (about or not used):
 		head.add_child(_label("Playing now", 21, Look.SOFT))
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
@@ -95,7 +95,7 @@ func _card(slot: int) -> Control:
 				col.add_child(_label("Closed by the bank", 21, Look.BAD))
 			buttons.add_child(_button("Carry on", close) if slot == _open else _button("Play", picked.emit.bind(slot)))
 		else:
-			col.add_child(_text("This save can't be read."))
+			col.add_child(_text("This resort couldn't be opened. Its save has been left as it was, so an update of the game may fix it."))
 		buttons.add_child(_button("Delete", _ask_delete.bind(slot)))
 	var gap := Control.new()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL

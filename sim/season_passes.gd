@@ -126,8 +126,10 @@ func most_sold() -> int:
 func save() -> Dictionary:
 	return {"plan": plan.duplicate(), "past": past.duplicate(true), "every_spring": every_spring, "ratio": ratio}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	plan = d.plan.duplicate()
 	past.assign(d.past.duplicate(true))
 	every_spring = d.every_spring
 	ratio = d.ratio
+	return true

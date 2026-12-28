@@ -1511,6 +1511,8 @@ func save() -> Dictionary:
 		d[k] = v.duplicate(true) if v is Dictionary or v is Array else v
 	return d
 
+## False when the save can't be read or any part of it stops on an error. Then this resort is only half filled in,
+## and must never be saved over the real one.
 func restore(d: Dictionary) -> bool:
 	if d.get("version", 0) == 1:
 		d = _from_version_1(d)
@@ -1551,7 +1553,8 @@ func restore(d: Dictionary) -> bool:
 		d.village_from = (d.day / Balance.YEAR + 1) * Balance.YEAR
 	if d.get("version", 0) != SAVE_VERSION:
 		return false
-	weather.restore(d.weather)
+	if not weather.restore(d.weather):
+		return false
 	# Saves from before you could pick a country have none, and the game asks.
 	country = d.get("country", "")
 	# And saves from before every resort had its own are on the first mountain.
@@ -1559,7 +1562,8 @@ func restore(d: Dictionary) -> bool:
 	# The first version only had the Olympics.
 	var held: Dictionary = d.get("events", {"olympics": d.olympics} if d.has("olympics") else {})
 	for k: String in held:
-		events[k].restore(held[k])
+		if not events[k].restore(held[k]):
+			return false
 	for k: String in _saved():
 		if get(k) is Array:
 			get(k).assign(d[k])
@@ -1588,23 +1592,25 @@ func restore(d: Dictionary) -> bool:
 	if whole_run_guns:
 		_spread_snowmakers()
 	if d.has("staff"):
-		staff.restore(d.staff)
-		winter_goals.restore(d.winter_goals)
+		if not staff.restore(d.staff) or not winter_goals.restore(d.winter_goals):
+			return false
 	else:
 		staff.move_in()
 	if d.has("avalanches"):
-		avalanches.restore(d.avalanches)
+		if not avalanches.restore(d.avalanches):
+			return false
 	else:
 		avalanches.move_in()
 	if d.has("lift_care"):
-		lift_care.restore(d.lift_care)
-		passes.restore(d.passes)
+		if not lift_care.restore(d.lift_care) or not passes.restore(d.passes):
+			return false
 		ahead = d.ahead.duplicate(true)
 	else:
 		lift_care.move_in()
 		_see_outlook()
 	if d.has("bank"):
-		bank.restore(d.bank)
+		if not bank.restore(d.bank):
+			return false
 	else:
 		bank.move_in()
 	refresh()

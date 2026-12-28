@@ -470,7 +470,8 @@ static func _count_votes(bids: Array) -> void:
 func save() -> Dictionary:
 	return {"seed": seed_value, "applied": applied, "results": results.duplicate(true), "host_year": host_year, "seen": seen.duplicate()}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	seed_value = d.seed
 	applied = d.applied
 	results.assign(d.results)
@@ -478,3 +479,4 @@ func restore(d: Dictionary) -> void:
 		x.held = x.get("held", held_in(x.vote))
 	host_year = d.host_year
 	seen = d.get("seen", [false, false])
+	return true

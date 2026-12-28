@@ -260,7 +260,8 @@ func break_down() -> Dictionary:
 func save() -> Dictionary:
 	return {"seed": _seed, "state": state.duplicate(true), "jobs": jobs.duplicate(true), "every_summer": every_summer, "orders": orders, "due": due.duplicate(), "rest_until": rest_until}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	_seed = d.seed
 	state = d.state.duplicate(true)
 	jobs.assign(d.jobs.duplicate(true))
@@ -268,6 +269,7 @@ func restore(d: Dictionary) -> void:
 	orders = d.orders
 	due = d.due.duplicate()
 	rest_until = d.rest_until
+	return true
 
 ## For a save from before lifts wore out: all of them have just been serviced and count as new.
 func move_in() -> void:

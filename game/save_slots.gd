@@ -24,10 +24,16 @@ static func set_current(slot: int) -> void:
 static func is_used(slot: int) -> bool:
 	return FileAccess.file_exists(path(slot))
 
+## Writes next to the old save and swaps them at the end, so stopping halfway leaves the old one whole.
 static func write(slot: int, saved: Dictionary) -> void:
-	var f := FileAccess.open(path(slot), FileAccess.WRITE)
-	if f:
-		f.store_var(saved)
+	var fresh := path(slot) + ".new"
+	var f := FileAccess.open(fresh, FileAccess.WRITE)
+	if not f:
+		return
+	var ok := f.store_var(saved)
+	f.close()
+	if ok:
+		DirAccess.rename_absolute(fresh, path(slot))
 
 ## Empty when there is no save, or it can't be read.
 static func read(slot: int) -> Dictionary:

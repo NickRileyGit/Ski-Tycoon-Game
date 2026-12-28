@@ -106,15 +106,18 @@ func save() -> Dictionary:
 	return {"seed": rng.seed, "state": rng.state, "drift": drift, "power": power, "winter": winter, "days": days.duplicate(true),
 		"outlook": outlook, "very_dry_from": very_dry_from}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	rng.seed = d.seed
 	rng.state = d.state
 	drift = d.drift
 	winter = d.winter
-	power = d.get("power", {"dry": 0.78, "normal": 1.0, "big": 1.3}[winter])
+	# The oldest saves only know the kind of winter.
+	power = d.power if d.has("power") else {"dry": 0.78, "normal": 1.0, "big": 1.3}[winter]
 	days.assign(d.days)
 	outlook = d.get("outlook", "")
 	very_dry_from = d.get("very_dry_from", Balance.VERY_DRY_FROM)
 	for x in days:
 		# Saves from before snowmaking have no humidity.
 		x.get_or_add("humid", 90 if x.snow + x.rain > 0.0 else 50)
+	return true

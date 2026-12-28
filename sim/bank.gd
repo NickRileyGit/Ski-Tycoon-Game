@@ -223,9 +223,11 @@ func _change(by: int, text: String) -> void:
 func save() -> Dictionary:
 	return {"score": score, "loans": loans.duplicate(true), "taken": taken.duplicate(), "log": log.duplicate(true), "told": told}
 
-func restore(d: Dictionary) -> void:
+## False when it stopped on an error, which gives back false by itself.
+func restore(d: Dictionary) -> bool:
 	score = d.score
 	loans.assign(d.loans.duplicate(true))
 	taken.assign(d.taken)
 	log.assign(d.log.duplicate(true))
 	told = d.told
+	return true
