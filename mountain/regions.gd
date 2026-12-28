@@ -5,6 +5,7 @@ class_name Regions
 ## two plots. The first area always has a bit of everything. On each side of it the kinds are
 ## dealt like cards: every five areas hold one of each, in an order that depends on the resort.
 ## Inside an area the peaks and ridges are random, within what its kind allows.
+## The game never tells the player which kind an area is. Reading the land is part of the game.
 ## Safe to call from any thread.
 
 const WIDTH := 1600          ## Five plots.
@@ -20,15 +21,15 @@ const MIX := 240.0           ## Bumps and boulders change over this much land ar
 ## bowl: how likely the mountain in front is a bowl that opens to the back. rough: bumps in the
 ## ground, where 1 is the first mountain's. rocks: more or fewer boulder fields than there.
 const KINDS := {
-	"easy": {"name": "Gentle slopes", "peaks": [1, 2], "tall": [200, 228], "crest": 265.0, "spurs": [1, 2], "spread": [170, 230], "steps": [2, 3],
+	"easy": {"peaks": [1, 2], "tall": [200, 228], "crest": 265.0, "spurs": [1, 2], "spread": [170, 230], "steps": [2, 3],
 		"front": [135, 165], "hub": [155, 210], "fan": 2, "bowl": 0.0, "rough": 0.6, "rocks": -0.1},
-	"mixed": {"name": "A bit of everything", "peaks": [2, 2], "tall": [240, 285], "crest": 215.0, "spurs": [1, 2], "spread": [95, 200], "steps": [3, 4],
+	"mixed": {"peaks": [2, 2], "tall": [240, 285], "crest": 215.0, "spurs": [1, 2], "spread": [95, 200], "steps": [3, 4],
 		"front": [175, 210], "hub": [105, 185], "fan": 3, "bowl": 0.35, "rough": 0.9, "rocks": 0.0},
-	"hard": {"name": "Steep ridges", "peaks": [2, 3], "tall": [240, 280], "crest": 165.0, "spurs": [2, 2], "spread": [90, 125], "steps": [4, 5],
+	"hard": {"peaks": [2, 3], "tall": [240, 280], "crest": 165.0, "spurs": [2, 2], "spread": [90, 125], "steps": [4, 5],
 		"front": [185, 215], "hub": [95, 125], "fan": 3, "bowl": 0.2, "rough": 1.0, "rocks": 0.0},
-	"extreme": {"name": "Extreme peaks", "peaks": [2, 3], "tall": [262, 285], "crest": 125.0, "spurs": [2, 3], "spread": [68, 92], "steps": [4, 5],
+	"extreme": {"peaks": [2, 3], "tall": [262, 285], "crest": 125.0, "spurs": [2, 3], "spread": [68, 92], "steps": [4, 5],
 		"front": [205, 235], "hub": [75, 100], "fan": 4, "bowl": 0.2, "rough": 1.25, "rocks": 0.06},
-	"bowls": {"name": "Big back bowls", "peaks": [1, 2], "tall": [230, 265], "crest": 185.0, "spurs": [0, 1], "spread": [120, 170], "steps": [2, 2],
+	"bowls": {"peaks": [1, 2], "tall": [230, 265], "crest": 185.0, "spurs": [0, 1], "spread": [120, 170], "steps": [2, 2],
 		"front": [205, 235], "hub": [130, 160], "fan": 0, "bowl": 1.0, "rough": 0.9, "rocks": -0.04},
 }
 
@@ -60,11 +61,6 @@ static func kind(mountain: int, area: int) -> String:
 		while cards[0] == "mixed" or area > 0 and cards[0] == kind(mountain, -1):
 			cards.push_back(cards.pop_front())
 	return cards[place % cards.size()]
-
-
-## What to call the area a spot is in.
-static func name_at(mountain: int, x: float) -> String:
-	return KINDS[kind(mountain, at(x))].name
 
 
 ## How bumpy (x) and how rocky (y) the land is. Changes gradually from one area to the next.
