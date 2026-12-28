@@ -14,6 +14,7 @@ var _body := VBoxContainer.new()
 var _tabs := {}
 var tab := "Overview"
 var _year := -1               ## which past winter is showing, counted from the first. -1 is the latest
+var _close_in := 0.0          ## seconds until it closes by itself. 0 means it stays open
 
 func _init() -> void:
 	visible = false
@@ -40,6 +41,7 @@ func _init() -> void:
 
 func open(which := tab) -> void:
 	tab = which
+	_close_in = 0.0     # Still in use, so it stays.
 	custom_minimum_size.x = 940
 	visible = true
 	_body.add_theme_constant_override("separation", 6 if tab in ["Crews", "Tickets", "Goals"] else 10)     # The tallest ones.
@@ -64,7 +66,18 @@ func open(which := tab) -> void:
 		await get_tree().process_frame
 		reset_size()
 
+## Closes by itself after a moment, unless the player opens another page first.
+func close_soon(seconds: float) -> void:
+	_close_in = seconds
+
+func _process(dt: float) -> void:
+	if _close_in > 0.0:
+		_close_in -= dt
+		if _close_in <= 0.0:
+			close()
+
 func close() -> void:
+	_close_in = 0.0
 	_year = -1
 	EventsPage.show_vote = false
 	EventsPage.picked = ""

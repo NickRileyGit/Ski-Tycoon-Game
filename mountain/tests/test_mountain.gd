@@ -229,6 +229,34 @@ func _test_new_mountains() -> void:
 	Terrain.use(0)
 
 
+## The Office is wide enough to reach the view buttons, and has to cover them.
+func _test_office(hud: GameHud) -> void:
+	var office := hud.office
+	office.open("Goals")
+	for i in 3:
+		await process_frame
+	var x: Button = office.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "X")[0]
+	for down: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = down
+		click.position = x.get_global_rect().get_center()
+		root.push_input(click)
+	_check(not office.visible, "the X closes the Office with the view buttons behind it")
+
+	office.open("Goals")
+	office.close_soon(3.0)
+	office._process(2.9)
+	_check(office.visible, "the Office stays up for a moment after you pick a goal")
+	office._process(0.2)
+	_check(not office.visible, "and then closes by itself")
+	office.open("Goals")
+	office.close_soon(3.0)
+	office.open("Crews")
+	office._process(4.0)
+	_check(office.visible, "but not if you went on to another page")
+	office.close()
+
 func _test_camera() -> void:
 	# Headless windows start at 64 points, where the menus cover everything.
 	await process_frame
@@ -295,6 +323,7 @@ func _test_camera() -> void:
 	while not mountain.is_painted() or mountain.is_busy():
 		await process_frame
 	_check(slopes.on and not mountain.height_labels().is_empty(), "slope difficulty comes on")
+	await _test_office(main.get_node("Game").hud)
 	slopes.button.pressed.emit()
 	_check(not slopes.on and not main.get_node("Game").world.labels.is_valid(), "and goes off again")
 
