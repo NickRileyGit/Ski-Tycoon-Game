@@ -3,6 +3,7 @@ extends Control
 ## Asks which country the resort is in. It covers the whole screen, and the game waits until you have chosen.
 
 signal picked(country: String)
+signal resorts_pressed
 
 const ROWS := {"Europe": 7, "Asia": 7}     ## the others fit in one column
 
@@ -11,6 +12,7 @@ var _heading := Label.new()
 var _about := Label.new()
 var _note := Label.new()
 var _go := Button.new()
+var _back := Button.new()
 var _buttons := {}
 
 func _init() -> void:
@@ -54,6 +56,11 @@ func _init() -> void:
 	col.add_child(foot)
 	_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(_note)
+	_back.text = "My resorts"
+	_back.focus_mode = Control.FOCUS_NONE
+	_back.custom_minimum_size = Vector2(130, 42)
+	_back.pressed.connect(func() -> void: resorts_pressed.emit())
+	foot.add_child(_back)
 	_go.focus_mode = Control.FOCUS_NONE
 	_go.custom_minimum_size = Vector2(300, 42)
 	_go.pressed.connect(func() -> void:
@@ -62,7 +69,9 @@ func _init() -> void:
 	foot.add_child(_go)
 
 ## has_resort: an older save that never had a country, instead of a new game.
-func ask(has_resort: bool) -> void:
+## has_others: the player can go to another resort instead.
+func ask(has_resort: bool, has_others := false) -> void:
+	_back.visible = has_others
 	_heading.text = "Which country is your resort in?" if has_resort else "Where will you build your resort?"
 	_about.text = "Your resort stays just as it is. It only needs a home. You can't change this later." if has_resort else "The mountain and the prices are the same everywhere. You can't change the country later."
 	_choose("")

@@ -18,6 +18,7 @@ func _init() -> void:
 		"build": test_build.bind(land),
 		"construction": test_construction.bind(land),
 		"save": test_save.bind(land),
+		"slots": test_slots.bind(land),
 		"weather": test_weather.bind(land),
 		"debt": test_debt.bind(land),
 		"drawn_runs": test_drawn_runs.bind(land),
@@ -264,6 +265,34 @@ func test_prices(land: Object) -> void:
 		worth[food] = w.last_season.profit
 	print("winter profit by food price: ", worth)
 	check(worth[14] > worth[7] and worth[14] > worth[24], "fair food prices beat silly ones")
+
+## Three resorts, each in its own file. The first is where the only save used to be.
+func test_slots(land: Object) -> void:
+	var before := SaveSlots.folder
+	SaveSlots.folder = "user://test_slots"
+	DirAccess.make_dir_absolute(SaveSlots.folder)
+	check(SaveSlots.path(1).get_file() == "resort.save", "the save from before there were three is the first")
+	check(SaveSlots.current() == 1 and not SaveSlots.is_used(1) and SaveSlots.read(1).is_empty(), "it starts with the first, empty")
+	var a := opened(land)
+	a.settle("France")
+	var b := Resort.new(land, 7)
+	b.settle("Chile")
+	SaveSlots.write(1, a.save())
+	SaveSlots.write(3, b.save())
+	SaveSlots.set_current(3)
+	check(SaveSlots.current() == 3, "the one played last is remembered")
+	check(SaveSlots.read(1).hash() == a.save().hash() and SaveSlots.read(3).hash() == b.save().hash() and not SaveSlots.is_used(2), "resorts don't mix")
+	var about := SaveSlots.sum_up(SaveSlots.read(1))
+	check(about.country == "France" and about.lifts == a.lifts.size() and about.runs == a.runs.size() and about.coins == a.cash, "the list says what is in a save")
+	SaveSlots.erase(3)
+	check(not SaveSlots.is_used(3) and SaveSlots.is_used(1), "deleting one leaves the others")
+	for v in range(1, Resort.SAVE_VERSION + 1):
+		var old: Dictionary = FileAccess.open("res://tests/version_%d.save" % v, FileAccess.READ).get_var()
+		check(SaveSlots.sum_up(old).lifts == old.lifts.size(), "the list can read a save from version %d" % v)
+	SaveSlots.erase(1)
+	DirAccess.remove_absolute(SaveSlots.folder.path_join("resorts.cfg"))
+	DirAccess.remove_absolute(SaveSlots.folder)
+	SaveSlots.folder = before
 
 func test_old_save(land: Object) -> void:
 	var f := FileAccess.open("res://tests/version_1.save", FileAccess.READ)

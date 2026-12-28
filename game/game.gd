@@ -2,13 +2,13 @@ class_name Game
 extends Node2D
 ## Runs the clock and turns taps into building, buying and reading.
 
-const SAVE_PATH := "user://resort.save"
 const TAP_SLOP := 6.0
 
 @export var mountain: MountainView
 @export var back_of_mountain: MountainView
 @export var mountain_from_above: MountainView
 
+var slot := SaveSlots.current()   ## which of the player's resorts this is
 var resort: Resort
 var crowd: Crowd
 var world := WorldView.new()
@@ -95,8 +95,16 @@ func _ready() -> void:
 	hud.guests.pressed.connect(open_office.bind("Skiers"))
 	hud.menu.pressed.connect(show_menu)
 	hud.country_picker.picked.connect(_settle)
+	hud.country_picker.resorts_pressed.connect(show_resorts)
+	hud.resorts.picked.connect(open_resort)
+	hud.resorts.deleted.connect(delete_resort)
+	hud.resorts.closed.connect(func() -> void:
+		if resort.over:
+			show_broke())
 	hud.speeds[1].button_pressed = true
-	start(load_save())
+	# What the resort played before this one had cut down is still standing here.
+	LandCover.cleared = {}
+	start(SaveSlots.read(slot))
 
 func start(saved := {}) -> void:
 	resort = Resort.new(LandSource.new())
@@ -133,7 +141,7 @@ func start(saved := {}) -> void:
 	elif resort.notice:
 		hud.show_card("What changed", [resort.notice])
 	if resort.country == "" and not resort.over:
-		hud.country_picker.ask(not resort.plots.is_empty())
+		hud.country_picker.ask(not resort.plots.is_empty(), _has_other_resorts())
 	_changed()
 
 func _settle(country: String) -> void:
@@ -222,9 +230,9 @@ func _process(dt: float) -> void:
 		save()
 	_refresh_clock()
 
-## Time stands still while you build, read the office or pick a country.
+## Time stands still while you build, read the office, or pick a country or a resort.
 func is_busy() -> bool:
-	return shows.is_on or slide.is_on or hud.storm.visible or hud.country_picker.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
+	return shows.is_on or slide.is_on or hud.storm.visible or hud.country_picker.visible or hud.resorts.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
 
 ## The event whose first or last day is today, or null. Those days always pass at normal speed.
 func big_day() -> Contest:
@@ -409,7 +417,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
-	if shows.is_on or hud.country_picker.visible or hud.storm.visible:
+	if shows.is_on or hud.country_picker.visible or hud.resorts.visible or hud.storm.visible:
 		return
 	if tool in ["run", "tow", "double"] and _draw_input(e):
 		# Otherwise the camera would scroll as well.
@@ -1509,21 +1517,52 @@ func _show_breakdown(what: Dictionary, before: int) -> void:
 
 func show_broke() -> void:
 	_refresh_card = Callable()
-	hud.show_card("Out of money", ["The resort was in debt for %d days, so the bank closed it." % Balance.BROKE_DAYS], [["Start again", new_game]])
+	hud.show_card("Out of money", ["The resort was in debt for %d days, so the bank closed it." % Balance.BROKE_DAYS, "Starting again puts a new resort in its place."], [["Start again", delete_resort.bind(slot)], ["My resorts", show_resorts]])
 
 func show_menu() -> void:
 	_refresh_card = Callable()
 	hud.office.close()
 	world.picked = {}
-	hud.show_card("Menu", ([["Country", resort.country]] if resort.country else []) + [["You have", Balance.tokens(resort.tokens)], "The game saves by itself."], [["%s shop" % Balance.TOKEN.one, show_shop], ["New game", func() -> void:
-		hud.show_card("Start over?", ["This erases your resort."], [["Start over", new_game], ["Keep playing", hud.close_card]])],
+	hud.show_card("Menu", ([["Country", resort.country]] if resort.country else []) + [["You have", Balance.tokens(resort.tokens)], "The game saves by itself. To start a new game or switch, press My resorts."], [["%s shop" % Balance.TOKEN.one, show_shop], ["My resorts", show_resorts],
 		["Save and quit", func() -> void:
 			save()
 			get_tree().quit()]])
 
-func new_game() -> void:
-	DirAccess.remove_absolute(SAVE_PATH)
+## The three resorts, to open, start or delete one.
+func show_resorts() -> void:
+	hud.office.close()
+	hud.close_card()
+	var resorts := {}
+	for s in range(1, SaveSlots.COUNT + 1):
+		if s == slot:
+			if not _is_untouched():
+				resorts[s] = SaveSlots.sum_up(resort.save())
+		elif SaveSlots.is_used(s):
+			var saved := SaveSlots.read(s)
+			resorts[s] = SaveSlots.sum_up(saved) if saved else {}
+	hud.resorts.ask(slot, resorts)
+
+## Saves this resort and opens another one. A free slot starts a new game.
+func open_resort(s: int) -> void:
+	if not resort.over:
+		save()
+	SaveSlots.set_current(s)
 	get_tree().reload_current_scene()
+
+## Deleting the one being played starts a new game in its place.
+func delete_resort(s: int) -> void:
+	SaveSlots.erase(s)
+	if s == slot:
+		get_tree().reload_current_scene()
+	else:
+		show_resorts()
+
+func _has_other_resorts() -> bool:
+	return range(1, SaveSlots.COUNT + 1).any(func(s: int) -> bool: return s != slot and SaveSlots.is_used(s))
+
+## A new game where nothing has been picked or bought.
+func _is_untouched() -> bool:
+	return resort.day == 0 and resort.country == "" and resort.plots.is_empty()
 
 func _signed(n: int) -> String:
 	return ("+" if n > 0 else "") + Resort.coins(n)
@@ -1537,16 +1576,8 @@ func _surface(q: float) -> String:
 # ---------------------------------------------------------------- saving
 
 func save() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_var(resort.save())
-
-func load_save() -> Dictionary:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if not f:
-		return {}
-	var d: Variant = f.get_var()
-	return d if d is Dictionary else {}
+	if not _is_untouched():
+		SaveSlots.write(slot, resort.save())
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and resort and not resort.over:
