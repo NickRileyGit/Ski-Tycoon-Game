@@ -110,9 +110,17 @@ func _ready() -> void:
 	start(SaveSlots.read(slot))
 
 func start(saved := {}) -> void:
+	# The land has to be there before a save is read, because runs are measured on it.
+	Terrain.use(saved.get("mountain", 0))
 	resort = Resort.new(LandSource.new())
+	var is_new := saved.is_empty()
 	if saved and not resort.restore(saved):
+		is_new = true
 		hud.say("That save is from an older version, so this is a new game.")
+	if is_new:
+		Terrain.use(Terrain.new_mountain())
+		resort = Resort.new(LandSource.new())
+		resort.mountain = Terrain.mountain
 	crowd = Crowd.new(resort)
 	crowd.rebuild()
 	resort.changed.connect(_changed)
@@ -861,6 +869,8 @@ func show_plot(plot: Vector2i) -> void:
 	var mine := resort.plots.has(plot)
 	var rows := [["Boulders", "Lots" if s.rocky > 0.08 else "Some" if s.rocky > 0.03 else "Few", Look.BAD if s.rocky > 0.08 else Look.INK],
 		["Top to bottom", "%s ft" % Resort.coins(s.drop_ft)], ["Best for", _best_for(s)]]
+	if resort.mountain:
+		rows.push_front(["Area", Regions.name_at(resort.mountain, Land.rect(plot).get_center().x * Balance.TILE)])
 	var buttons := []
 	if mine:
 		var why := resort.can_sell(plot)

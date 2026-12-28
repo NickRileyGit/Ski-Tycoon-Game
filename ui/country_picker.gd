@@ -73,7 +73,7 @@ func _init() -> void:
 func ask(has_resort: bool, has_others := false) -> void:
 	_back.visible = has_others
 	_heading.text = "Which country is your resort in?" if has_resort else "Where will you build your resort?"
-	_about.text = "Your resort stays just as it is. It only needs a home. You can't change this later." if has_resort else "The mountain and the prices are the same everywhere. You can't change the country later."
+	_about.text = "Your resort stays just as it is. It only needs a home. You can't change this later." if has_resort else "Every new resort gets a mountain of its own. The country doesn't change the land or the prices, and you can't switch later."
 	_choose("")
 	move_to_front()     # Other buttons are added after it.
 	visible = true
