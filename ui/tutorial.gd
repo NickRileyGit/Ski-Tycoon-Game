@@ -14,23 +14,32 @@ const TURN := 0.7                     ## seconds to find and press Next
 const PAGES := [
 	{"clip": "move", "title": "Look around", "text": "Drag to move. Pinch or use the mouse wheel to zoom. *All* shows the whole mountain."},
 	{"clip": "land", "title": "Buy land", "text": "Click a plot to see what it's like, then press *Buy*. Boulders make land cheaper, but clearing them costs coins."},
-	{"clip": "lift", "title": "Build a lift", "text": "Press *Build*, pick a lift and drag from its bottom to its top. Start with a *Rope tow*. Chairlifts cost a lot more."},
+	{"clip": "lift", "title": "Build a lift", "text": "Press *Build*, pick a lift and drag from its bottom to its top. A *Rope tow* is cheap but short. Chairlifts go further and cost more."},
 	{"clip": "run", "title": "Draw a run", "text": "Press *Build*, then *Run*. Hold the button down and draw from the top of the lift to its bottom. Steeper ground makes a harder run."},
-	{"clip": "buildings", "title": "Add a chalet and parking", "text": "Skiers need a *Chalet* and *Parking* close to the lift. When snow is short, *Snowmakers* beside a run add more on cold nights."},
-	{"clip": "time", "title": "Get to winter", "text": "Summer is the time to build. Then press *Skip to opening day*. Pick a speed at the top right, or press Space to pause."},
+	{"clip": "buildings", "title": "Place buildings", "text": "A lift only opens if skiers can reach it from a *Chalet*. *Parking* limits how many can come. *Snowmakers* add snow to runs on cold nights."},
+	{"clip": "time", "title": "Control time", "text": "Skiers come in winter, and *Skip to opening day* takes you there. Pick a speed at the top right, or press Space to pause."},
 	{"clip": "difficulty", "title": "See how steep it is", "text": "*Run difficulty* colors your runs. *Slope difficulty* colors the ground, to help you plan. Green is easy, blue is harder and black is for experts."},
 	{"clip": "behind", "title": "Look behind the ridges", "text": "*View from above* shows both sides of a ridge. Or point at a ridge and press *Show back runs* to build behind it."},
 	{"clip": "bar", "title": "Read the top bar", "text": "Click the *weather* for a forecast, the *snow* to see which runs can open, and your *reputation* to see what holds it back."},
 	{"clip": "click", "title": "Click anything you own", "text": "Change its price, speed or care, or press *Upgrade*. Work takes days, but *{tokens}* finish it right away."},
 	{"clip": "office", "title": "Run it from the Office", "text": "See what skiers think and where your coins go. Set the ticket price under *Tickets*. If you run out of coins, you can borrow from the bank."},
-	{"clip": "crews", "title": "Look after crews and lifts", "text": "Fair pay keeps your *Crews* happy. Unhappy ones can go on strike. Service your *Lifts* in summer, or they may break down in winter."},
+	{"clip": "crews", "title": "Look after crews and lifts", "text": "Fair pay keeps your *Crews* happy. Unhappy ones can go on strike. *Lifts* wear out and can break down, and a service fixes that."},
 	{"clip": "storm", "title": "Get through storms", "text": "After a big storm, black runs can have avalanches. Patrol can *Clear first*, or you can *Keep closed*. If you *Open anyway*, you take a risk."},
 	{"clip": "village", "title": "Grow the village", "text": "Press *Village* to add shops, hotels and staff housing around your chalet. A big resort without enough shops loses reputation."},
 	{"clip": "park", "title": "Fill a terrain park", "text": "Build a *Terrain park* on a slope and link it to your runs. Go inside to add rails and jumps. Upgrades unlock bigger ones."},
-	{"clip": "goals", "title": "Aim high", "text": "Pick one of three *Goals* every fall and get paid for reaching it. Under *Events*, bid to host the Regionals, and one day the Olympics."},
-	{"title": "Your turn", "text": "The hint at the top left always says what to do next. To see this again, press *Menu*, then *How to play*."},
+	{"clip": "goals", "title": "Aim high", "text": "Pick one of three *Goals* every fall and get paid for reaching it. Under *Events*, you can bid to host competitions, from the Regionals up to the Olympics."},
+	{"title": "It's your mountain", "text": "What you build, and when, is up to you. To see this again, press *Menu*, then *How to play*."},
 ]
-const STEPS := ["Buy a plot by the valley road", "Build a rope tow", "Draw a run from its top to its bottom", "Add a chalet", "Add parking", "Skip to opening day"]
+## The last page: what each button in the bottom bar is for. It explains and never advises, because strategy is the player's.
+const BUTTONS := [
+	["Buy land", "Buy plots, or sell them back"],
+	["Build", "Lifts, runs, buildings and terrain parks"],
+	["Village", "Shops, hotels and staff housing"],
+	["Office", "Skiers, money, tickets, crews, goals and events"],
+	["Run difficulty", "Colors your runs by how hard they are"],
+	["Slope difficulty", "Colors the ground by how steep it is"],
+	["Menu", "This guide, your resorts, and save and quit"],
+]
 
 var page := 0
 var _is_new := true          ## opened with a new resort, not from the menu
@@ -40,7 +49,7 @@ var _count := Label.new()
 var _skip := _button("Skip tutorial", close)
 var _screen := Control.new()
 var _film := VideoStreamPlayer.new()
-var _steps := PanelContainer.new()
+var _buttons := PanelContainer.new()
 var _text := RichTextLabel.new()
 var _back := _button("Back", turn.bind(-1))
 var _next := _button("Next", turn.bind(1))
@@ -76,8 +85,8 @@ func _init() -> void:
 	dark.color = Look.INK
 	_film.expand = true
 	_film.loop = true
-	_build_steps()
-	for c: Control in [dark, _film, _steps]:
+	_build_buttons()
+	for c: Control in [dark, _film, _buttons]:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_screen.add_child(c)
@@ -132,7 +141,7 @@ func show_page(n: int) -> void:
 		_marks[i].add_theme_stylebox_override("normal", _mark_box(Look.GOLD if i == n else Look.INK if i < n else Color("d5dae8")))
 	_film.stop()
 	_film.visible = p.has("clip")
-	_steps.visible = not _film.visible
+	_buttons.visible = not _film.visible
 	if _film.visible:
 		_film.stream = load(clip_path(p.clip))
 		if is_inside_tree():
@@ -145,7 +154,7 @@ static func clip_path(clip: String) -> String:
 static func time_for(p: Dictionary, clip_seconds: float) -> float:
 	var words: int = p.text.split(" ", false).size() + p.title.split(" ", false).size()
 	if not p.has("clip"):
-		words += " ".join(STEPS).split(" ", false).size()
+		words += " ".join(BUTTONS.map(func(b: Array) -> String: return " ".join(b))).split(" ", false).size()
 	return maxf(words / WORDS_A_SECOND, clip_seconds) + TURN
 
 ## Arrow keys, Enter and Space turn the pages, and Esc skips. No key gets through to the game behind.
@@ -194,32 +203,33 @@ func _mark_box(fill: Color) -> StyleBoxFlat:
 	s.set_border_width_all(2)
 	return s
 
-## The last page has no clip, but the steps to a first winter.
-func _build_steps() -> void:
-	_steps.add_theme_stylebox_override("panel", Look.box(Color("eef3fb"), Look.INK, 24))
+## The last page has no clip, but a list of the buttons in the bottom bar.
+func _build_buttons() -> void:
+	_buttons.add_theme_stylebox_override("panel", Look.box(Color("eef3fb"), Look.INK, 24))
 	var middle := CenterContainer.new()
-	_steps.add_child(middle)
+	_buttons.add_child(middle)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 12)
+	col.add_theme_constant_override("separation", 14)
 	middle.add_child(col)
 	var head := Label.new()
-	head.text = "Your first winter"
+	head.text = "What the buttons do"
 	head.add_theme_font_size_override("font_size", 40)
 	col.add_child(head)
-	for i in STEPS.size():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 16)
-		col.add_child(row)
-		var number := Label.new()
-		number.text = str(i + 1)
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		number.custom_minimum_size.x = 48
-		number.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK, 6))
-		var step := Label.new()
-		step.text = STEPS[i]
-		for l: Label in [number, step]:
-			l.add_theme_font_size_override("font_size", 32)
-			row.add_child(l)
+	var rows := GridContainer.new()
+	rows.columns = 2
+	rows.add_theme_constant_override("h_separation", 20)
+	rows.add_theme_constant_override("v_separation", 10)
+	col.add_child(rows)
+	for b: Array in BUTTONS:
+		var name_ := Label.new()
+		name_.text = b[0]
+		name_.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_.add_theme_stylebox_override("normal", Look.box(Look.GOLD, Look.INK, 6))
+		var use := Label.new()
+		use.text = b[1]
+		for l: Label in [name_, use]:
+			l.add_theme_font_size_override("font_size", 28)
+			rows.add_child(l)
 
 func _button(text: String, act: Callable) -> Button:
 	var b := Button.new()
