@@ -28,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Lifts", "Crews", "Patrol", "Village", "Money", "Passes", "Goals", "Years", "Events"]:
+	for t: String in ["Overview", "Skiers", "Lifts", "Crews", "Patrol", "Village", "Money", "Tickets", "Goals", "Years", "Events"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -42,7 +42,7 @@ func open(which := tab) -> void:
 	tab = which
 	custom_minimum_size.x = 940
 	visible = true
-	_body.add_theme_constant_override("separation", 6 if tab in ["Crews", "Goals"] else 10)     # The tallest ones.
+	_body.add_theme_constant_override("separation", 6 if tab in ["Crews", "Tickets", "Goals"] else 10)     # The tallest ones.
 	for t: String in _tabs:
 		_tabs[t].set_pressed_no_signal(t == tab)
 	for c in _body.get_children():
@@ -54,7 +54,7 @@ func open(which := tab) -> void:
 		"Crews": CrewsPage.fill(self, _body)
 		"Patrol": PatrolPage.fill(self, _body)
 		"Lifts": LiftsPage.fill(self, _body)
-		"Passes": PassesPage.fill(self, _body)
+		"Tickets": TicketsPage.fill(self, _body)
 		"Goals": GoalsPage.fill(self, _body)
 		"Village": _village()
 		"Money": _money()
@@ -68,7 +68,7 @@ func close() -> void:
 	_year = -1
 	EventsPage.show_vote = false
 	EventsPage.picked = ""
-	PassesPage.price = 0
+	TicketsPage.price = 0
 	if visible:
 		visible = false
 		closed.emit()
@@ -142,7 +142,7 @@ func advice(k: String) -> String:
 		"staff": return "Your crews are unhappy. Open Crews to see why."
 		"storm": return "A bigger patrol crew or remote blasters clear more runs."
 		"shop_prices": return "Click a shop in the village and lower its price."
-		"price": return "Lower the ticket price."
+		"price": return "Press Tickets and lower the price of a day ticket."
 		"menu": return "Click the chalet and lower its prices."
 		"parking": return "Click the parking lot and lower the fee."
 		"terrain":
@@ -375,6 +375,10 @@ func _button(text: String, act: Callable) -> Button:
 	b.custom_minimum_size = Vector2(46, 42)
 	b.pressed.connect(act)
 	return b
+
+## What skiers say about a price that is x times the fair one.
+static func verdict(x: float) -> String:
+	return "a bargain" if x < 0.8 else "good value" if x < 0.96 else "fair" if x <= 1.05 else "a bit pricey" if x < 1.3 else "far too expensive"
 
 func _mood(h: float) -> String:
 	return "delighted" if h >= 85 else "happy" if h >= 70 else "so-so" if h >= 55 else "unhappy"

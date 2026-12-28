@@ -108,7 +108,7 @@ static func _cell(office: Office, text: String, wide: int, color := Look.INK) ->
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return l
 
-## A question with two answers. Also used by the Passes tab.
+## A question with two answers. Also used by the Tickets tab.
 static func _switch(office: Office, into: Container, text: String, options: Array, now: Variant, set_to: Callable) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)

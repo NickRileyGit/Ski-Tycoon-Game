@@ -147,7 +147,7 @@ func _show(on: bool) -> void:
 	game.pick_tool("")
 	game.hud.close_card()
 	game.hud.facts.visible = false
-	game.hud.in_village(on)
+	game.hud.inside(on)
 	_screen.visible = on
 	game.world.visible = not on
 	game._refresh_bar()
@@ -429,6 +429,9 @@ func _spot(p: Vector2) -> Vector2:
 	return (p - _art.position) / _art.scale.x
 
 func tap(p: Vector2) -> void:
+	if game.hud.build.visible:
+		game.hud.build.close()
+		return
 	var lot := lot_at(p)
 	var here := game.resort.shop_on(lot) if lot >= 0 else {}
 	if moving:
@@ -451,7 +454,7 @@ func tap(p: Vector2) -> void:
 	else:
 		game.hud.close_card()
 		if lot >= 0:
-			game.hud.say("An empty lot. Pick a shop below, then tap here to build it.")
+			game.hud.say("An empty lot. Press Build, pick a shop, then tap here.")
 
 ## The event whose sign is here, or "". Lots come first while you choose one.
 func _sign_at(p: Vector2) -> String:
@@ -468,7 +471,7 @@ func next_step() -> String:
 	if Balance.SHOPS.has(game.tool):
 		return "Tap a gold lot to build here."
 	if game.resort.all_of("shop").is_empty():
-		return "Your village. Pick a shop below, then tap an empty lot."
+		return "Your village. Press Build, pick a shop, then tap an empty lot."
 	return ""
 
 # ---------------------------------------------------------------- cards
@@ -525,7 +528,7 @@ func show_shop(s: Dictionary) -> void:
 	rows.append(game._stepper(spec.sells + " price", price, func(by: int) -> void:
 		r.set_shop_price(s.kind, r.shop_prices[s.kind] + by)
 		game.show_item(s)))
-	rows.append("Skiers say it's %s." % game._verdict(price / float(spec.fair)))
+	rows.append("Skiers say it's %s." % Office.verdict(price / float(spec.fair)))
 	if not t or not spec.has("rooms"):
 		rows.append(_size_row(spec))
 	if t and spec.has("rooms"):
