@@ -115,6 +115,14 @@ func _step_lift(l: Dictionary, dt: float, want: int) -> void:
 		line.clear()
 		if not busy:
 			return
+		if resort.lift_care.is_broken(l.id):
+			# The chairs hang still, and patrol gets people down one chair after another.
+			if randf() < dt * 1.5:
+				var full: Array = slots[l.id].filter(func(s: Dictionary) -> bool: return not s.riders.is_empty())
+				for s: Dictionary in full[0].riders:
+					skiers.erase(s)
+				full[0].riders = []
+			return
 	# A lift stands still at night and moves while anyone is around.
 	if want == 0 and not busy and line.is_empty():
 		return

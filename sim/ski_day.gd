@@ -15,7 +15,7 @@ static func loss_text(k: String) -> String:
 
 static func play(r: Resort) -> Dictionary:
 	var out := {"open": false, "why": "", "visitors": 0, "income": no_income(), "costs": standing_costs(r), "items": {}, "happy": 0.0,
-		"losses": {}, "fits": {}, "turned_away": 0, "shops": {}, "rooms_filled": 0, "guests": 0, "waits": {}, "lift_share": {}, "run_load": {}, "cycle": {}, "fair": 0}
+		"losses": {}, "fits": {}, "turned_away": 0, "shops": {}, "rooms_filled": 0, "guests": 0, "waits": {}, "lift_share": {}, "run_load": {}, "cycle": {}, "fair": 0, "holders": 0}
 	if not r.buildings.any(func(b: Dictionary) -> bool: return b.kind == "chalet"):
 		out.why = "You need a chalet to open"
 	elif not r.has_chalet():
@@ -28,13 +28,6 @@ static func play(r: Resort) -> Dictionary:
 	out.costs = _costs(r, out)
 	var w := r.weather.today()
 
-	# Whether each kind of skier has something to ski at all, and how much there is.
-	var suit := 0.0
-	for level: String in Balance.MIX:
-		var best := 0.0
-		for run in r.net.open_runs:
-			best = maxf(best, Balance.SUITS[level][run.rating])
-		suit += best * Balance.MIX[level]
 	var feet := 0.0
 	var surface := 0.0
 	for run in r.net.open_runs:
@@ -42,12 +35,9 @@ static func play(r: Resort) -> Dictionary:
 		surface += run.surface * run.length_ft
 	surface /= feet
 	out.fits = tastes(r.net.open_runs)
-	var size := 1.0 - exp(-feet / 14000.0)
-	var comfort := 0.0
-	for l in r.net.open_lifts:
-		comfort = maxf(comfort, Balance.LIFTS[l.kind].comfort)
-	var quality := (0.5 + 0.5 * suit) * (0.35 + 0.75 * size) + comfort
-	out.fair = roundi(22.0 + 24.0 * quality)
+	var comfort := _comfort(r.net.open_lifts)
+	var quality := _quality(r.net.open_runs, r.net.open_lifts)
+	out.fair = fair_ticket(r.net.open_runs, r.net.open_lifts)
 
 	var parks := r.parks_rating() / 100.0
 	var visitors: float = r.market * (1.0 + Balance.PARK_PULL * parks) * season_curve(r) * [0.65, 0.65, 0.65, 0.65, 0.8, 1.4, 1.2][r.weekday()]
@@ -63,6 +53,9 @@ static func play(r: Resort) -> Dictionary:
 	visitors *= (1.0 - Balance.POWDER_LOST * missed) * (1.0 - Balance.SCARE_CROWD * r.avalanches.scare)
 	if r.staff.any_strike():
 		visitors *= Balance.STRIKE_CROWD
+	visitors *= Balance.DRY_CROWD.get(r.weather.winter, 1.0)
+	var held := r.passes.share()
+	visitors *= 1.0 + Balance.PASS_EXTRA * held
 	var room := Balance.ROADSIDE_SKIERS
 	var seats := 0
 	var charm := 0.0
@@ -106,7 +99,7 @@ static func play(r: Resort) -> Dictionary:
 		"storm": missed * Balance.POWDER_ANGER,
 		"menu": clampf(_menu_over(r) * 16.0, 0.0, 20.0),
 		"parking": minf(15.0, _fee(r) * 0.7),
-		"price": clampf((r.ticket / float(out.fair) - 1.0) * 45.0, 0.0, 25.0),
+		"price": clampf((r.ticket / float(out.fair) - 1.0) * 45.0, 0.0, 25.0) * (1.0 - held),
 	}
 	charm += _sell_in_village(r, out) + Balance.PARK_CHARM * parks
 	# Cheap food makes people a little happier than fair food.
@@ -115,13 +108,41 @@ static func play(r: Resort) -> Dictionary:
 		happy -= out.losses[k]
 	out.happy = clampf(happy, 0.0, 100.0)
 	out.care = clampf(happy + out.losses.terrain, 0.0, 100.0)   ## how well it is run, whatever its size
-	out.income.tickets = out.visitors * r.ticket
+	out.holders = int(out.visitors * held)
+	out.income.tickets = (out.visitors - out.holders) * r.ticket
 	out.costs.services = int(services_cost(out.visitors))
 	_sell_lunch(r, out, seats)
 	_park(r, out)
 	r.staff.charge(out)
 	out.limits = _limits(r, out, room, seats)
 	return out
+
+## How good the skiing looks from the parking lot: whether each kind of skier has something to ski, how much there is,
+## and how nice the best lift is.
+static func _quality(runs: Array, lifts: Array) -> float:
+	var suit := 0.0
+	for level: String in Balance.MIX:
+		var best := 0.0
+		for run: Dictionary in runs:
+			best = maxf(best, Balance.SUITS[level][run.rating])
+		suit += best * Balance.MIX[level]
+	var feet: float = runs.reduce(func(n: float, run: Dictionary) -> float: return n + run.length_ft, 0.0)
+	return (0.5 + 0.5 * suit) * (0.35 + 0.75 * (1.0 - exp(-feet / 14000.0))) + _comfort(lifts)
+
+static func _comfort(lifts: Array) -> float:
+	return lifts.reduce(func(n: float, l: Dictionary) -> float: return maxf(n, Balance.LIFTS[l.kind].comfort), 0.0)
+
+## Skiers on an average winter day with every run open that has been open in the past year, and fairly priced tickets.
+static func ordinary_day(r: Resort) -> float:
+	var runs := r.known_runs()
+	var room := Balance.ROADSIDE_SKIERS + r.hotel_rooms() * Balance.PER_ROOM
+	for b in r.buildings:
+		room += Balance.building(b).get("skiers", 0)
+	return minf(r.market * _quality(runs, r.lifts) * fame_pull(r.buzz) * Balance.AVERAGE_DAY, room)
+
+## What skiers think a day ticket is worth with these runs and lifts.
+static func fair_ticket(runs: Array, lifts: Array) -> int:
+	return roundi(22.0 + 24.0 * _quality(runs, lifts))
 
 static func services_cost(visitors: float) -> float:
 	return visitors * Balance.SERVICES * visitors / (visitors + Balance.SERVICES_HALF)

@@ -2,9 +2,9 @@ class_name Office
 extends PanelContainer
 ## The resort at a glance: how happy skiers are, how many come, and where money comes from and goes.
 
-const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "goals": "Winter goal", "games": "Event organizers"}
-const COSTS := {"lifts": "Lifts", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "avalanches": "Avalanche control and repairs", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
-	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "closed": "Closed days (land tax, office)"}
+const INCOME := {"tickets": "Lift tickets", "food": "Food", "drink": "Drinks", "parking": "Parking fees", "shops": "Village shops", "hotels": "Hotel rooms", "passes": "Season passes", "goals": "Winter goal", "games": "Event organizers"}
+const COSTS := {"lifts": "Lifts", "repairs": "Lift service and repairs", "runs": "Run care", "parks": "Terrain parks", "crews": "Crew pay", "avalanches": "Avalanche control and repairs", "services": "Guest services", "snowmaking": "Snowmaking", "chalet": "Chalet upkeep", "supplies": "Food and drink supplies",
+	"parking": "Parking upkeep", "shops": "Village upkeep and supplies", "hotels": "Hotel upkeep and laundry", "land": "Land tax", "office": "Office and insurance", "staff": "Staff and power", "bid": "Event bids", "refunds": "Season pass refunds", "closed": "Closed days (land tax, office)"}
 const DAYS := 30
 
 signal closed
@@ -28,7 +28,7 @@ func _init() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	for t: String in ["Overview", "Skiers", "Crews", "Patrol", "Village", "Money", "Goals", "Years", "Events"]:
+	for t: String in ["Overview", "Skiers", "Lifts", "Crews", "Patrol", "Village", "Money", "Passes", "Goals", "Years", "Events"]:
 		var b := _button(t, func() -> void: open(t))
 		b.toggle_mode = true
 		_tabs[t] = b
@@ -40,7 +40,7 @@ func _init() -> void:
 
 func open(which := tab) -> void:
 	tab = which
-	custom_minimum_size.x = 940 if tab in ["Events", "Crews", "Goals"] else 840
+	custom_minimum_size.x = 940
 	visible = true
 	_body.add_theme_constant_override("separation", 6 if tab in ["Crews", "Goals"] else 10)     # The tallest ones.
 	for t: String in _tabs:
@@ -53,6 +53,8 @@ func open(which := tab) -> void:
 		"Skiers": _skiers()
 		"Crews": CrewsPage.fill(self, _body)
 		"Patrol": PatrolPage.fill(self, _body)
+		"Lifts": LiftsPage.fill(self, _body)
+		"Passes": PassesPage.fill(self, _body)
 		"Goals": GoalsPage.fill(self, _body)
 		"Village": _village()
 		"Money": _money()
@@ -66,6 +68,7 @@ func close() -> void:
 	_year = -1
 	EventsPage.show_vote = false
 	EventsPage.picked = ""
+	PassesPage.price = 0
 	if visible:
 		visible = false
 		closed.emit()
@@ -119,6 +122,9 @@ func headline() -> String:
 	for k: String in resort.today.losses:
 		if resort.today.losses[k] > resort.today.losses.get(worst, 2.0):
 			worst = k
+	var down := resort.lifts.filter(func(l: Dictionary) -> bool: return resort.lift_care.is_broken(l.id))
+	if down and worst in ["", "lines"]:
+		return "%s. That makes lines longer everywhere else." % ("%s has broken down" % down[0].name if down.size() == 1 else "%d lifts have broken down" % down.size())
 	var crew := resort.staff.shortest()
 	if resort.staff.any_strike() or crew and worst in ["", "lines", "snow", "food", "staff"]:
 		return "%s %s. %s" % [Balance.CREWS[crew].name, "is on strike" if resort.staff.on_strike(crew) else "is short of people", Balance.CREWS[crew].short]
@@ -309,6 +315,9 @@ func _years() -> void:
 	_cells(right, ["Runs", str(s.runs)])
 	if s.has("lifts"):
 		_cells(right, ["Lifts", str(s.lifts)])
+	if s.get("breakdowns", 0):
+		_cells(right, ["Lift breakdowns", str(s.breakdowns)])
+	_cells(right, ["Snow year", Balance.WINTERS[s.winter]])
 	if s.has("fell"):
 		_cells(right, ["Snowfall, base and top lift", "%d and %d in" % [roundi(s.fell.base), roundi(s.fell.top)]])
 	var total: int = all.reduce(func(n: int, x: Dictionary) -> int: return n + int(x.profit), 0)

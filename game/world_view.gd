@@ -408,6 +408,34 @@ func _draw_sign(c: Node2D, p: Dictionary) -> void:
 	c.draw_texture(Sprites.works, Vector2(-6, -16))
 	c.draw_set_transform(Vector2.ZERO)
 
+## Over the bottom of a lift: gold when it needs a service, red when it has broken down, white while it is serviced.
+func _draw_wrench(c: Node2D, l: Dictionary) -> void:
+	if _out_of_sight("station", l.bottom):
+		return
+	var k := maxf(1.0, 1.0 / zoom)
+	c.draw_set_transform(Terrain.to_picture(l.bottom), 0.0, Vector2(k, k))
+	var broken: bool = resort.lift_care.is_broken(l.id)
+	var back := Color("e8413a") if broken else Color.WHITE if resort.lift_care.job_on(l.id) else Look.GOLD
+	c.draw_rect(Rect2(-9, -43, 18, 18), Sprites.INK)
+	c.draw_rect(Rect2(-8, -42, 16, 16), back)
+	c.draw_colored_polygon(PackedVector2Array([Vector2(-3, -26), Vector2(3, -26), Vector2(0, -22)]), Sprites.INK)
+	var ink := Color.WHITE if broken else Sprites.INK
+	for p: Array in [[2, -41, 2, 3], [5, -38, 3, 2], [1, -39, 2, 4], [3, -37, 3, 2], [-1, -37, 3, 3], [-3, -35, 3, 3], [-5, -33, 3, 3], [-6, -31, 3, 3]]:
+		c.draw_rect(Rect2(p[0], p[1], p[2], p[3]), ink)
+	c.draw_set_transform(Vector2.ZERO)
+
+## Smoke from the motor of a lift that has broken down.
+func _draw_smoke(c: Node2D) -> void:
+	for j in resort.lift_care.jobs:
+		var l := resort.find(j.id)
+		if j.kind != "broken" or l.is_empty() or _out_of_sight("station", l.bottom):
+			continue
+		var from := Terrain.to_picture(l.bottom) + Vector2(5, -12)
+		for k in 9:
+			var t := fposmod(Time.get_ticks_msec() / 1000.0 * 0.4 + k / 9.0, 1.0)
+			var big := roundf(2.0 + t * 5.0)
+			c.draw_rect(Rect2((from + Vector2(t * 12.0 + sin(k * 2.3) * 2.0, -t * 26.0)).round(), Vector2.ONE * big), Color("3c4157" if k % 2 else "6d7390", 0.85 - t * 0.8))
+
 func _draw_far(c: Node2D) -> void:
 	for m in resort.snowmakers:
 		if Terrain.from_behind and Terrain.is_hidden(m.at):
@@ -518,6 +546,10 @@ func _draw_moving() -> void:
 		_draw_people(c)
 		_draw_snowmaking(c)
 		_draw_patrol(c)
+		_draw_smoke(c)
+	for l in resort.lifts:
+		if resort.lift_care.job_on(l.id) or resort.lift_care.condition(l) < Balance.LIFT_WARNS:
+			_draw_wrench(c, l)
 	if show_falls and Terrain.from_above:
 		_draw_falls(c)
 	if not draft.is_empty():
