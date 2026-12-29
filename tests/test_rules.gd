@@ -79,6 +79,7 @@ func _init() -> void:
 		"huts_in_old_saves": test_huts_in_old_saves.bind(land),
 		"run_edges": test_run_edges,
 		"complaints": test_complaints,
+		"complaint_stories": test_complaint_stories,
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -2493,6 +2494,70 @@ func test_complaints() -> void:
 	r.today.open = false
 	r.day += Balance.GRUMBLE_AGAIN
 	check(c.hear().is_empty(), "nobody complains on a closed day")
+
+## Every complaint can explain itself, and following its hint makes it smaller.
+func test_complaint_stories() -> void:
+	var fresh := func() -> Resort:
+		var r := valley_resort()
+		r.cash = 50_000_000
+		r.day = Balance.YEAR + 225
+		r.weather.days[0].merge({"temp": 20, "snow": 0.0, "rain": 0.0, "wind": 5}, true)
+		r.refresh()
+		return r
+	var r: Resort = fresh.call()
+	for k: String in Complaints.WORDS:
+		var s := ComplaintStory.tell(r, k)
+		check(s.what != "" and s.hint != "" and ComplaintStory.TITLES.has(k), "%s has a story, a hint and a title" % k)
+	# Rough snow: first the care, then the crew, then a thaw.
+	var ski := func(x: Resort, days: int) -> void:
+		for i in days:
+			x.weather.days[0].merge({"temp": 20, "snow": 0.0, "rain": 0.0}, true)
+			x.last_day = x.today
+			x._overnight_snow()
+			x.refresh()
+	for run in r.runs:
+		run.care = "light"
+	r.thawed = -Balance.YEAR
+	ski.call(r, 25)
+	var rough: float = r.today.losses.snow
+	var story := ComplaintStory.tell(r, "snow")
+	check(rough > Balance.ANGRY and story.hint.contains("grooming crew for a reason"), "light care makes rough snow, and the hint says so")
+	for run in r.runs:
+		run.care = "extra"
+	ski.call(r, 25)
+	check(r.today.losses.snow < rough * 0.8, "more care helps, from %.1f to %.1f points" % [rough, r.today.losses.snow])
+	r.staff.crews.grooming.fill = 0.4
+	r.staff.crews.grooming.skill = 0.0
+	r.refresh()
+	check(ComplaintStory.tell(r, "snow").show == {"office": "Crews"}, "with a short crew it points at the crew: %s" % ComplaintStory.tell(r, "snow").what)
+	r.weather.days[0].merge({"temp": 60, "snow": 0.0, "rain": 0.4}, true)
+	r._overnight_snow()
+	check(r.thawed == r.day and ComplaintStory.tell(r, "snow").what.contains("last night"), "rain gets the blame the morning after")
+	r.weather.days[0].merge({"temp": 20, "snow": 8.0, "rain": 0.0}, true)
+	r._overnight_snow()
+	check(r.thawed < 0, "until fresh snow falls")
+	# Lines: a slow lift, a broken one, and a short crew.
+	r = fresh.call()
+	r.market = 14_000.0
+	for l in r.lifts:
+		l.speed = "slow"
+	r.refresh()
+	var slow: float = r.today.losses.lines
+	check(slow > 0.0 and ComplaintStory.tell(r, "lines").hint.contains("hurry"), "a slow lift gets a nudge (%.1f points): %s" % [slow, ComplaintStory.tell(r, "lines").hint])
+	for l in r.lifts:
+		l.speed = "fast"
+	r.refresh()
+	check(r.today.losses.lines < slow and not ComplaintStory.tell(r, "lines").hint.contains("hurry"), "faster lifts shorten the line, and the hint moves on (%.1f points)" % r.today.losses.lines)
+	# A shop that is missing, then built.
+	check(ComplaintStory.tell(r, "rental").what.contains("There is none"), "a missing shop is called missing")
+	check(ComplaintStory.tell(r, "cold").rows[1][1].begins_with("0 of"), "the cold story counts warm acres")
+	# Every hint can be looked into.
+	for k: String in Complaints.WORDS:
+		var show: Dictionary = ComplaintStory.tell(r, k).show
+		check(not show.has("item") or not r.find(show.item).is_empty(), "%s points at something real" % k)
+	# On strike.
+	r.staff.crews.lifts.strike = r.day + 5
+	check(r.staff.on_strike("lifts") and ComplaintStory.tell(r, "strike").what.contains("lift crew"), "a strike names the crew")
 
 ## Where runs meet, no edge crosses another run, and the corners are filled in.
 func test_run_edges() -> void:

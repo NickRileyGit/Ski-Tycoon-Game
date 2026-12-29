@@ -317,6 +317,8 @@ func show_tip(text: String, at: Vector2, tone := Color.WHITE) -> void:
 ## {picture} is any control, such as a drawing.
 ## A table is {heads, lines}. Each line has a text for every column, and can end with a colour.
 func _row(r: Variant, small := false) -> Control:
+	if r is Dictionary and r.has("hint"):
+		return _hint_row(r.hint)
 	if r is Dictionary:
 		return r.picture if r.has("picture") else _table(r) if r.has("heads") else _control_row(r)
 	if r is String:
@@ -341,6 +343,25 @@ func _row(r: Variant, small := false) -> Control:
 			l.add_theme_font_size_override("font_size", 21)
 		row.add_child(l)
 	return row
+
+## A nudge in the right direction, on gold so it stands out from the facts.
+func _hint_row(text: String) -> Control:
+	var box := PanelContainer.new()
+	var paper := Look.box(Color("fff3c4"), Look.GOLD, 9)
+	box.add_theme_stylebox_override("panel", paper)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	box.add_child(col)
+	for part: String in ["Hint", text]:
+		var l := Label.new()
+		l.text = part
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 286
+		if part == "Hint":
+			l.add_theme_font_size_override("font_size", 21)
+			l.add_theme_color_override("font_color", Look.SOFT)
+		col.add_child(l)
+	return box
 
 func _table(r: Dictionary) -> Control:
 	var grid := GridContainer.new()

@@ -37,14 +37,15 @@ var _told := {}        ## complaint -> [day, whether it was bad]. Not saved: aft
 func _init(r: Resort) -> void:
 	resort = r
 
-## The complaint to show today, or {} when nobody has anything new to say: about, title, detail, bad.
+## The complaint to show today, or {} when nobody has anything new to say: about, title, detail, bad, lost and story.
+## The story is told now, because the day may be over by the time the player reads it.
 func hear() -> Dictionary:
 	if not resort.in_season() or not resort.today.get("open", false):
 		return {}
 	for crew: String in resort.staff.crews:
 		if resort.staff.on_strike(crew) and _is_new("strike", true):
 			_told.strike = [resort.day, true]
-			return {"about": "strike", "title": "Skiers are mad about the strike!", "detail": "It costs you reputation every day.", "bad": true}
+			return {"about": "strike", "title": "Skiers are mad about the strike!", "detail": "It costs you reputation every day.", "bad": true, "lost": 0.0, "story": ComplaintStory.tell(resort, "strike")}
 	var losses: Dictionary = resort.today.losses
 	var worst := ""
 	for k: String in WORDS:
@@ -54,7 +55,7 @@ func hear() -> Dictionary:
 		return {}
 	var bad: bool = losses[worst] >= Balance.ANGRY
 	_told[worst] = [resort.day, bad]
-	return {"about": worst, "title": WORDS[worst][int(bad)], "detail": _detail(worst, bad), "bad": bad}
+	return {"about": worst, "title": WORDS[worst][int(bad)], "detail": _detail(worst, bad), "bad": bad, "lost": losses[worst], "story": ComplaintStory.tell(resort, worst)}
 
 ## A different one each time a lift breaks down.
 func about_breakdown(l: Dictionary) -> String:
