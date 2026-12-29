@@ -18,6 +18,7 @@ var hover_plot := Vector2i(9999, 9999)
 var picked := {}          ## the thing or plot whose card is open
 var show_circles := false  ## while placing a snowmaker, everyone's circle shows
 var draft := {}           ## what a build tool is lining up: {pts, item, ok}
+var no_go := ["", Vector2.INF]   ## the building tool in hand and where its line starts, to mark the ground buildings block
 var zoom := 1.0
 var _land_drawn := 0
 var early := false        ## patrol is still clearing runs, and nobody may ski those yet
@@ -28,6 +29,8 @@ var cover := Resort._bare_pack()   ## how white the ground is by height, as the 
 var _static := Node2D.new()
 var _moving := Node2D.new()
 var _paths := {}          ## item id -> {pic, hid}
+var _no_go_for := []       ## what _no_go_lines was worked out for
+var _no_go_lines := PackedVector2Array()   ## in the picture
 var _last_zoom := 1.0
 var _rested := 0.0        ## seconds since the zoom last changed
 
@@ -50,6 +53,7 @@ func turned() -> void:
 	redraw()
 
 func redraw() -> void:
+	_no_go_for = []
 	_static.queue_redraw()
 
 ## Drawing everything again takes a big resort long enough to stutter, so while the camera zooms
@@ -567,8 +571,25 @@ func _draw_moving() -> void:
 		_draw_heights(c)
 	elif show_falls and Terrain.from_above:
 		_draw_falls(c)
+	_draw_no_go(c)
 	if not draft.is_empty():
 		_draw_draft(c)
+
+## A red edge around the buildings, inside which the tool in hand can't be used.
+func _draw_no_go(c: Node2D) -> void:
+	var now := no_go + [Terrain.from_behind, Terrain.from_above]
+	if now != _no_go_for:
+		_no_go_for = now
+		_no_go_lines.clear()
+		var edges := resort.no_go_edges(no_go[0], no_go[1])
+		for i in range(0, edges.size(), 2):
+			if not Terrain.is_hidden(edges[i]) and not Terrain.is_hidden(edges[i + 1]):
+				_no_go_lines.append(Terrain.to_picture(edges[i]))
+				_no_go_lines.append(Terrain.to_picture(edges[i + 1]))
+	if _no_go_lines:
+		var w := maxf(1.5, 2.0 / zoom)
+		c.draw_multiline(_no_go_lines, Sprites.INK, w * 2.0)
+		c.draw_multiline(_no_go_lines, Color("ff5a4f"), w)
 
 ## While an event is on, a gate stands in front of the biggest chalet and flags fly at the lifts.
 func _draw_event(c: Node2D) -> void:

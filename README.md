@@ -24,6 +24,8 @@ After pulling an update with Godot open, choose **Project > Reload Current Proje
 
 Press **Build** for everything you can build, on the mountain and in the village. Inside the village or a terrain park it lists what fits there. Point at one to see its price and limits. Drag from bottom to top for a lift. Draw runs freehand: the line turns green, blue or black as you go, and red where skiers would have to climb. To carry on a drawn run, press on its loose end.
 
+While you hold a building tool, a red edge around each building marks the ground where you can't start or place that thing. For lifts it is wider above and beside a building, because skiers need room to line up at the bottom. Once a lift has its first end, the edge shows where the other end can't go.
+
 **Getting around.** A lift opens only if skiers can walk to it from a chalet (1,000 ft) step off another open lift close by, or ski down to it. Click a lift, chalet or parking lot to upgrade it.
 
 **Growing.** The number of people who might come follows how many skiers your lifts and runs can take, with no ceiling, and word spreads faster with a better reputation. Reputation starts at 40, and near 100 takes about 30 green, 50 blue and 50 black runs that are all run well. Click Reputation on the top bar to see where it is heading. You also need parking and chalet seats for them.

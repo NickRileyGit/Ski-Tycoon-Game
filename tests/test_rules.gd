@@ -16,6 +16,7 @@ func _init() -> void:
 	var tests := {
 		"land": test_land.bind(land),
 		"build": test_build.bind(land),
+		"no_go": test_no_go.bind(land),
 		"construction": test_construction.bind(land),
 		"save": test_save.bind(land),
 		"every_winter_loads": test_every_winter_loads.bind(land),
@@ -169,6 +170,36 @@ func test_build(land: Object) -> void:
 	check(r.today.visitors > dear * 2, "a silly price scares people off")
 	r.set_enabled(r.lifts[0], false)
 	check(not r.today.open, "closing the only lift closes the resort")
+
+## The red edge, the first click and the finished plan all have to agree about buildings.
+func test_no_go(land: Object) -> void:
+	var r := opened(land)
+	r.cash = 90_000_000
+	var chalet: Dictionary = r.all_of("building").filter(func(b: Dictionary) -> bool: return b.kind == "chalet")[0]
+	check(r.start_blocked("tow", chalet.at) == "Chalet is in the way.", "no lift starts on a chalet")
+	check(r.start_blocked("run", chalet.at) == "Chalet is in the way.", "and no run")
+	var beside: Vector2 = chalet.at + Vector2(5 * 8, 0)
+	check(r.start_blocked("double", beside).contains("room to line up"), "or right beside one, and it says why: " + r.start_blocked("double", beside))
+	check(r.start_blocked("run", beside) == "", "a run may")
+	var tried := [0, 0]
+	for y in range(-60, 61, 6):
+		for x in range(-70, 71, 6):
+			var at: Vector2 = chalet.at + Vector2(x, y)
+			var plan := r.plan_lift("double", at, at + Vector2(40 if x > 0 else -40, -90), true)
+			if not plan.has("item") and not (plan.why.contains("in the way") or plan.why.contains("too close")):
+				continue
+			var stopped := r.start_blocked("double", at) != ""
+			tried[int(stopped)] += 1
+			if stopped:
+				check(not plan.ok, "a spot that is refused could never be a bottom: %s" % at)
+			elif plan.why.contains("too close"):
+				check(false, "a lift that can start has room for its line: %s" % at)
+	check(tried[0] > 20 and tried[1] > 20, "tried spots inside and outside (%s)" % [tried])
+	for tool: String in ["run", "tow", "chalet", "parking", "hut"]:
+		check(r.no_go_edges(tool).size() > 20, "%s shows an edge" % tool)
+	check(r.no_go_edges("").is_empty() and r.no_go_edges("land").is_empty() and r.no_go_edges("park").is_empty(), "other tools don't")
+	var low: Vector2 = chalet.at + Vector2(0, 200)
+	check(r.no_go_edges("double", low).size() < r.no_go_edges("double").size(), "the top of a lift can be closer to a chalet than the bottom")
 
 func test_construction(land: Object) -> void:
 	var r := opened(land)

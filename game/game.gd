@@ -214,6 +214,7 @@ func _process(dt: float) -> void:
 	if speed > 0 and not is_busy() and resort.bank.is_asking():
 		_ask_for_loan()
 	var busy := is_busy()
+	world.no_go = ["" if plan else tool, first]
 	if _drawing:
 		_scroll_at_edge(dt)
 		if world.draft.has("pen") and _stroke.size() > 2 and Time.get_ticks_msec() - _read_at >= 60:
@@ -568,9 +569,9 @@ func hover(at: Vector2) -> void:
 	elif tool in ["chalet", "parking", "hut", "snowmaker"]:
 		var b := resort.plan_snowmaker(p) if tool == "snowmaker" else resort.plan_building(tool, p)
 		world.draft = {"item": b.item, "ok": b.ok} if b.has("item") else {"pts": [p], "ok": false}
-		if tool == "hut" and not b.ok:
+		if tool != "snowmaker" and not b.ok:
 			hud.show_tip(_brief(b.why), get_viewport().get_mouse_position(), Look.BAD)
-		elif tool == "hut":
+		else:
 			hud.tip.visible = false
 	elif tool == "park":
 		var b := resort.plan_park(p, true)
@@ -607,14 +608,18 @@ func _pen_down(at: Vector2) -> void:
 	if not resort.owns(p):
 		hud.say("That isn't your land. Buy it first with the Buy land button.")
 		return
+	# Pressing on the loose end of a drawn run carries on from there.
+	var carry := tool == "run" and _stroke.size() > 1 and world.nearest_seen(_stroke[-1]).distance_to(_picture(at)) < 30.0 / world.zoom
+	var why := "" if carry or tool != "run" and first != Vector2.INF and not plan else resort.start_blocked(tool, _snapped(p))
+	if why:
+		hud.say(why)
+		return
 	_press = at
 	_pen_spot = at
 	_drag = 0.0
 	_drawing = true
 	hud.card.visible = false
 	if tool == "run":
-		# Pressing on the loose end of a drawn run carries on from there.
-		var carry := _stroke.size() > 1 and world.nearest_seen(_stroke[-1]).distance_to(_picture(at)) < 30.0 / world.zoom
 		_bridging = carry
 		plan = {}
 		if not carry:
@@ -737,7 +742,12 @@ func _aim(at: Vector2) -> void:
 	if first != Vector2.INF:
 		_stretch_lift(p, at)
 	else:
-		world.draft = {"pts": [resort.snap_run_end(p) if tool == "run" else p], "ok": resort.owns(p)}
+		var why := resort.start_blocked(tool, _snapped(p))
+		world.draft = {"pts": [_snapped(p)], "ok": resort.owns(p) and not why}
+		if why:
+			hud.show_tip(_brief(why), at, Look.BAD)
+		else:
+			hud.tip.visible = false
 
 ## The line stops growing at the longest that lift can be.
 func _stretch_lift(p: Vector2, at: Vector2) -> void:
