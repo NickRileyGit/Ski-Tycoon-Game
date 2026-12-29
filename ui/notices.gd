@@ -1,8 +1,8 @@
 class_name Notices
 extends Control
-## Little messages that slide in at the top right, stay a few seconds and slide out. Click one to see what skiers think.
+## Little messages that slide in at the top right, stay a few seconds and slide out. Click one to see what is behind it.
 
-signal pressed(about: String)
+signal pressed(notice: Dictionary)
 
 const WIDE := 330.0
 const STAYS := 7.0           ## seconds
@@ -30,7 +30,7 @@ func show_notice(n: Dictionary) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			box.accept_event()
 			clear()
-			pressed.emit(n.about))
+			pressed.emit(n))
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 12)
