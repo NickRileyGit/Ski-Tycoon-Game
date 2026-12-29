@@ -388,6 +388,14 @@ const SUITS := {
 const WANTS := {"beginner": ["green", 30.0], "intermediate": ["blue", 50.0], "expert": ["black", 50.0]}
 const FULL_RUN := 1500.0     ## feet. Shorter runs count for less, so a pile of tiny ones won't do
 
+# --- Complaints, the notices at the top right ---
+const GRUMBLE := 2.5         ## happiness points lost to one thing before skiers say so
+const ANGRY := 6.0           ## and before they are mad and write bad reviews
+const GRUMBLE_AGAIN := 30    ## days before the same complaint comes up again
+const REVIEWS := 0.03        ## bad reviews for each point lost, times the square root of the skiers that day
+const HEARD_AT := 0.3        ## how far into the day a complaint comes up
+const NOTICE_GAP := 8.0      ## seconds between two of them, however fast time goes
+
 # --- Reputation ---
 const UNKNOWN := 40.0        ## where everyone starts
 const FAME_LEAST := 38.0     ## the most a well-run resort can have with hardly any runs
