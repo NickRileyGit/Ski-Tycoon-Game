@@ -394,6 +394,7 @@ const ANGRY := 6.0           ## and before they are mad and write bad reviews
 const GRUMBLE_AGAIN := 30    ## days before the same complaint comes up again
 const REVIEWS := 0.03        ## bad reviews for each point lost, times the square root of the skiers that day
 const HEARD_AT := 0.3        ## how far into the day a complaint comes up
+const THAW_SHOWS := 7        ## days that rough snow is blamed on the last thaw, if no fresh snow has fallen
 const NOTICE_GAP := 8.0      ## seconds between two of them, however fast time goes
 
 # --- Reputation ---

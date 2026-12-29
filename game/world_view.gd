@@ -31,6 +31,8 @@ var _moving := Node2D.new()
 var _paths := {}          ## item id -> {pic, hid}
 var _no_go_for := []       ## what _no_go_lines was worked out for
 var _no_go_lines := PackedVector2Array()   ## in the picture
+var _shapes := {}         ## run id -> its edges and round ends in the picture, see RunEdges
+var _edged := []          ## the runs that _shapes was made for
 var _last_zoom := 1.0
 var _rested := 0.0        ## seconds since the zoom last changed
 
@@ -45,11 +47,14 @@ func setup(r: Resort, c: Crowd) -> void:
 		_static.draw.connect(_draw_static)
 		_moving.draw.connect(_draw_moving)
 	_paths = {}
+	_edged = []
 	redraw()
 
 ## The camera has gone round to the other side, so every line lands somewhere new.
 func turned() -> void:
 	_paths = {}
+	for shape: Dictionary in _shapes.values():
+		_put_shape(shape)
 	redraw()
 
 func redraw() -> void:
@@ -101,11 +106,22 @@ func _draw_static() -> void:
 		return
 	var c := _static
 	_draw_land(c)
+	_join_runs()
+	# All the ground first, so no run covers the edge of another.
 	for run in resort.runs:
-		_draw_run(c, run, false)
+		_snow(c, run, path_of(run), true)
+	for run in resort.runs:
+		_snow(c, run, path_of(run), false)
+	if show_ratings:
+		for run in resort.runs:
+			_tint(c, run)
+	for run in resort.runs:
+		_draw_edges(c, run, false)
 	for p in resort.projects:
 		if p.item.type == "run":
-			_draw_run(c, p.item, true)
+			if show_ratings:
+				_tint(c, p.item)
+			_draw_edges(c, p.item, true)
 	if picked.has("item") and Resort.is_park(picked.item):
 		for side: String in ["left", "right"]:
 			_trace(c, path_of(picked.item), side, Color("ffd23f"), maxf(3.0, 3.0 / zoom))
@@ -150,20 +166,55 @@ func _draw_static() -> void:
 	if zoom < DETAIL_ZOOM:
 		_draw_far(c)
 
-func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
+## Works out where runs meet, when one was added, finished or removed.
+func _join_runs() -> void:
+	var building := []
+	for p in resort.projects:
+		if p.item.type == "run" and not p.has("to"):
+			building.append(p.item)
+	var ids := func(r: Dictionary) -> int: return r.id
+	var now := [resort.runs.map(ids), building.map(ids)]
+	if now == _edged:
+		return
+	# Work under way leaves finished runs alone, so those only change when one of them does.
+	var shapes := []
+	if _edged.is_empty() or now[0] != _edged[0]:
+		_shapes = {}
+		_paths = {}     # Their ground changes shape too.
+		shapes = RunEdges.between(resort.runs, resort.runs).shapes
+	if building:
+		shapes += RunEdges.between(building, resort.runs + building, false).shapes
+	for shape: Dictionary in shapes:
+		_shapes[shape.id] = shape
+		_put_shape(shape)
+	_edged = now
+
+## Where the edges, round ends and corners land in the picture, from the side that is showing.
+func _put_shape(shape: Dictionary) -> void:
+	for kind: String in ["lines", "caps", "corners", "strips"]:
+		for part: Dictionary in shape[kind]:
+			var pic := PackedVector2Array()
+			for q: Vector2 in part.pts:
+				pic.append(Terrain.to_picture(q))
+			part.pic = pic
+
+## Colors a run by how hard it is. The snow or grass is mixed in here, not seen through, so
+## the color stays the same where runs overlap.
+func _tint(c: Node2D, run: Dictionary) -> void:
+	var p := path_of(run)
+	var col: Color = Sprites.RATING[run.rating]
+	for i in range(1, p.pic.size()):
+		if not p.hid[i]:
+			var tint := Color(col, 0.75)     # Work under way has trees below it, no snow or grass yet.
+			if p.has("thin"):
+				tint = Color("eef4fd" if p.thin[mini(i / Balance.SECTION, p.thin.size() - 1)] > PATCHY else "a4ca64").lerp(col, 0.75)
+			c.draw_line((p.left[i - 1] + p.right[i - 1]) / 2, (p.right[i] + p.left[i]) / 2, tint, 8.0)
+
+func _draw_edges(c: Node2D, run: Dictionary, building: bool) -> void:
 	var p := path_of(run)
 	var col: Color = Sprites.RATING[run.rating]
 	var shut := not building and resort.in_season() and not resort.net.is_open(run.id)
 	var late: bool = early and not shut and not building and not resort.net.early.has(run.id)
-	if not building:
-		_snow(c, run, p)
-	if show_ratings:
-		var tint := col
-		tint.a = 0.75
-		for i in range(1, p.pic.size()):
-			if not p.hid[i]:
-				var quad := PackedVector2Array([p.left[i - 1], p.right[i - 1], p.right[i], p.left[i]])
-				c.draw_line((quad[0] + quad[1]) / 2, (quad[2] + quad[3]) / 2, tint, 8.0)
 	if building:
 		col = Color("ff9d2e")
 	elif shut:
@@ -172,8 +223,12 @@ func _draw_run(c: Node2D, run: Dictionary, building: bool) -> void:
 		col = Color("ffb02e")
 	elif labels.is_valid():
 		col = Color.WHITE     # The ground has the colors now, so a run needs another edge to stand out.
-	for side: String in ["left", "right"]:
-		_trace(c, p, side, col, 1.0, 3 if building or shut or late else 0)
+	var dash := 3 if building or shut or late else 0
+	for line: Dictionary in _shapes[run.id].lines:
+		for k in range(1, line.pic.size()):
+			var i: int = maxi(line.idx[k - 1], line.idx[k])
+			if not p.hid[i] and not (dash and (i / dash) % 2):
+				c.draw_line(line.pic[k - 1], line.pic[k], col, 1.0)
 	if Resort.is_park(run):
 		if show_ratings:
 			return
@@ -246,7 +301,8 @@ func _draw_feature(c: Node2D, park: Dictionary, f: Dictionary) -> void:
 
 ## The ground on a run, lit from the left like the mountain: snow, or mown grass in summer. The
 ## shapes are kept until a part of the run gains or loses enough snow to look different, because big resorts have hundreds of them.
-func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
+## under: only the parts that go below every run, where this one runs into others.
+func _snow(c: Node2D, run: Dictionary, p: Dictionary, under: bool) -> void:
 	var thin := PackedByteArray()
 	for d: float in run.sections:
 		var white := Resort.snow_cover(d, resort.day_of_year())
@@ -254,40 +310,56 @@ func _snow(c: Node2D, run: Dictionary, p: Dictionary) -> void:
 	if p.get("thin") != thin:
 		p.thin = thin
 		_shape_snow(run, p)
-	if p.corners:
-		RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(), p.order, p.corners, p.colors)
+	var part: Dictionary = p.under if under else p.over
+	if part.corners:
+		RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(), part.order, part.corners, part.colors)
 
 func _shape_snow(run: Dictionary, p: Dictionary) -> void:
 	const TONES := [Color("ffffff"), Color("eef4fd"), Color("d6e4f7"), Color("b4cbec")]
 	const MOWN := [Color("b9da74"), Color("a4ca64"), Color("8bb655"), Color("6f9b49")]
 	var pts: PackedVector2Array = run.path
-	var corners := PackedVector2Array()
-	var colors := PackedColorArray()
+	var shape: Dictionary = _shapes[run.id]
+	var parts := []
+	for k in 2:
+		parts.append({"corners": PackedVector2Array(), "colors": PackedColorArray(), "order": PackedInt32Array()})
 	var specks := []   ## [rect, colour], on top of the snow
+	var look := func(i: int) -> Array:
+		var dx := (Terrain.height_at(pts[i] + Vector2(4, 0)) - Terrain.height_at(pts[i] - Vector2(4, 0))) / 8.0 * Terrain.rightward()
+		var state: int = p.thin[mini(i / Balance.SECTION, p.thin.size() - 1)]
+		return [state, MOWN if state <= PATCHY else TONES, clampi(roundi(0.4 - dx * 2.0), 0, 2)]
+	for fan: Dictionary in shape.caps + shape.corners + shape.strips:
+		if not p.hid[fan.idx]:
+			var here: Array = look.call(fan.idx)
+			_add_fan(parts[0], fan.pic, here[1][here[2]])
 	for i in range(1, pts.size()):
 		if p.hid[i]:
 			continue
-		var dx := (Terrain.height_at(pts[i] + Vector2(4, 0)) - Terrain.height_at(pts[i] - Vector2(4, 0))) / 8.0 * Terrain.rightward()
-		var dark := clampi(roundi(0.4 - dx * 2.0), 0, 2)
-		corners.append_array(PackedVector2Array([p.left[i - 1], p.right[i - 1], p.right[i], p.left[i]]))
-		var state: int = p.thin[mini(i / Balance.SECTION, p.thin.size() - 1)]
-		var tones: Array = MOWN if state <= PATCHY else TONES
-		for k in 4:
-			colors.append(tones[dark])
+		var buried: bool = i <= shape.buried[0] or i >= pts.size() - shape.buried[1]
+		var here: Array = look.call(i)
+		var state: int = here[0]
+		var tones: Array = here[1]
+		_add_fan(parts[0 if buried else 1], PackedVector2Array([p.left[i - 1], p.right[i - 1], p.right[i], p.left[i]]), tones[here[2]])
+		if buried:
+			continue
 		# Patches of snow, or grass pokes through where a run is still too thin to ski.
 		var bare := state in [PATCHY, THIN]
 		for k in 9 if bare else 3:
 			var spot: Vector2 = p.left[i - 1].lerp(p.right[i], 0.12 + 0.76 * (hash(Vector2i(i, k)) % 100) / 100.0)
-			specks.append([Rect2(spot.round(), Vector2.ONE * (2.0 if bare and k % 2 else 1.0)), Color.WHITE if state == PATCHY else Color("a08a5a") if bare else tones[dark + 1]])
+			specks.append([Rect2(spot.round(), Vector2.ONE * (2.0 if bare and k % 2 else 1.0)), Color.WHITE if state == PATCHY else Color("a08a5a") if bare else tones[here[2] + 1]])
 	for s: Array in specks:
 		var r: Rect2 = s[0]
-		corners.append_array(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
-		for k in 4:
-			colors.append(s[1])
-	var order := PackedInt32Array()
-	for q in range(0, corners.size(), 4):
-		order.append_array(PackedInt32Array([q, q + 1, q + 2, q, q + 2, q + 3]))
-	p.merge({"corners": corners, "colors": colors, "order": order}, true)
+		_add_fan(parts[1], PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), s[1])
+	p.under = parts[0]
+	p.over = parts[1]
+
+## Adds a shape in one colour, as triangles that all start at its first point.
+static func _add_fan(to: Dictionary, pts: PackedVector2Array, col: Color) -> void:
+	var from: int = to.corners.size()
+	to.corners.append_array(pts)
+	for k in pts.size():
+		to.colors.append(col)
+	for k in range(1, pts.size() - 1):
+		to.order.append_array(PackedInt32Array([from, from + k, from + k + 1]))
 
 ## Skiers wait in a winding line below the lift.
 func _line_spot(bottom: Vector2, i: int) -> Vector2:

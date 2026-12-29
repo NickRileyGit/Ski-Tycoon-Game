@@ -100,7 +100,9 @@ func _ready() -> void:
 	_fit_camera.call_deferred()
 	hud.guests.pressed.connect(open_office.bind("Skiers"))
 	hud.menu.pressed.connect(show_menu)
-	hud.notices.pressed.connect(func(about: String) -> void: open_office("Crews" if about == "strike" else "Skiers"))
+	hud.notices.pressed.connect(func(n: Dictionary) -> void:
+		pick_tool("")
+		show_complaint(n))
 	hud.country_picker.picked.connect(_settle)
 	hud.country_picker.resorts_pressed.connect(show_resorts)
 	hud.loan.signed.connect(func(l: Dictionary) -> void:
@@ -282,6 +284,58 @@ func _hear_complaints() -> void:
 		hud.notices.show_notice(n)
 		_quiet = Balance.NOTICE_GAP
 
+## What is behind a notice, with a hint. The clock waits while it is open.
+func show_complaint(n: Dictionary) -> void:
+	var story: Dictionary = n.story
+	var rows := [story.what]
+	if n.lost:
+		rows.append(["Happiness lost today", "-%d out of 100" % roundi(n.lost), Look.BAD])
+	if n.bad and n.about != "strike":
+		rows.append(n.detail)
+	rows += story.rows + [{"hint": story.hint}]
+	var buttons := []
+	var show: Dictionary = story.show
+	if show.has("item") and resort.find(show.item):
+		var item := resort.find(show.item)
+		buttons.append(["Show %s" % item.name, _visit.bind(item)])
+	elif show.has("office"):
+		buttons.append(["Open %s" % show.office, open_office.bind(show.office)])
+	elif show.has("village") and village.main_chalet():
+		buttons.append(["Show Village" if not village.is_open else "Show the shop", _visit_shop.bind(show.village)])
+	buttons.append(["All complaints", open_office.bind("Skiers")])
+	hud.show_card(ComplaintStory.TITLES[n.about], rows, buttons)
+	_refresh_card = show_complaint.bind(n)
+
+func _is_reading() -> bool:
+	return hud.card.visible and _refresh_card.is_valid() and _refresh_card.get_method() == "show_complaint"
+
+## Goes to something on the mountain, from wherever you are, and opens its card.
+func _visit(item: Dictionary) -> void:
+	hud.close_card()
+	if village.is_open:
+		await village.leave()
+	elif park.is_open:
+		await park.leave()
+	var at: Vector2 = item.path[item.path.size() / 2] if item.has("path") else item.bottom.lerp(item.top, 0.25) if item.type == "lift" else item.at
+	if world._out_of_sight("station", at):
+		await back.turn(Vector2.INF)
+		if world._out_of_sight("station", at):
+			await back.rise()
+	fly_to(at, 2.0)
+	show_item(item)
+
+## Goes to the village, and to the shop of this kind if there is one.
+func _visit_shop(kind: String) -> void:
+	hud.close_card()
+	if park.is_open:
+		await park.leave()
+	if not village.is_open:
+		await village.enter(village.main_chalet())
+	for s in resort.shops:
+		if s.kind == kind:
+			show_item(s)
+			return
+
 ## Under the view buttons, and beside a card when one is open.
 func _place_notices() -> void:
 	hud.notices.visible = not shows.is_on
@@ -290,7 +344,7 @@ func _place_notices() -> void:
 
 ## Time stands still while you build, read the office or the tutorial, or pick a country or a resort.
 func is_busy() -> bool:
-	return shows.is_on or slide.is_on or hud.storm.visible or hud.loan.visible or hud.country_picker.visible or hud.resorts.visible or hud.tutorial.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible
+	return shows.is_on or slide.is_on or hud.storm.visible or hud.loan.visible or hud.country_picker.visible or hud.resorts.visible or hud.tutorial.visible or village.is_moving() or park.is_moving() or tool != "" or hud.build.visible or resort.plots.is_empty() or resort.over or hud.office.visible or _is_reading()
 
 ## The event whose first or last day is today, or null. Those days always pass at normal speed.
 func big_day() -> Contest:
@@ -341,7 +395,7 @@ func _refresh_clock() -> void:
 		text += " " + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][resort.weekday()]
 	if (tool != "" or hud.build.visible) and not resort.plots.is_empty():
 		text += "\nPaused while you build"
-	elif speed == 0 or hud.office.visible:
+	elif speed == 0 or hud.office.visible or _is_reading():
 		text += "\nPaused"
 	elif resort.in_season():
 		var on := resort.event_on()
@@ -1115,7 +1169,7 @@ func show_item(item: Dictionary) -> void:
 				buttons.append(["Go inside", park.enter.bind(item)])
 		"run":
 			rows.append(["Rating", _rating(item.rating)])
-			rows.append(["Snow", "%s, %s" % [Balance.feet(item.mean), _surface(item.surface)]])
+			rows.append(["Snow", "%s, %s" % [Balance.feet(item.mean), Resort.snow_word(item.surface)]])
 			rows.append(["Thinnest part", Balance.feet(item.depth), Look.BAD if item.depth < item.needs else Look.INK])
 			rows.append(["Opens with", Balance.feet(item.needs)])
 			rows.append(RunShape.why_needs(item))
@@ -1725,9 +1779,6 @@ func _signed(n: int) -> String:
 
 func _rating(r: String) -> String:
 	return {"green": "Green circle", "blue": "Blue square", "black": "Black diamond", "park": "Terrain park"}[r]
-
-func _surface(q: float) -> String:
-	return "powder" if q > 0.85 else "good" if q > 0.55 else "worn" if q > 0.4 else "slushy or icy"
 
 # ---------------------------------------------------------------- saving
 

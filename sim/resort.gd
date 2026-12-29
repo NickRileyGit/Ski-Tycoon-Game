@@ -51,6 +51,7 @@ var idle_days := 0                   ## closed days in a row
 var over := false
 var staff: Staff
 var complaints := Complaints.new(self)
+var thawed := -Balance.YEAR          ## the last day warm air or rain spoiled most runs, until fresh snow covers it. Not saved
 var avalanches: Avalanches
 var winter_goals: WinterGoals
 var lift_care: LiftCare
@@ -1357,6 +1358,7 @@ func _overnight_snow() -> void:
 	if season.has("fell"):
 		season.fell.base += falls_at(0.0, w).snow
 		season.fell.top += falls_at(top_height(), w).snow
+	var spoiled := 0.0     # Feet of runs: more than 0 when most got wet, less when most got fresh snow.
 	for r in runs:
 		var mid: Vector2 = r.path[r.path.size() / 2]
 		var temp: float = w.temp - lapse(mid)
@@ -1368,14 +1370,22 @@ func _overnight_snow() -> void:
 			r.sections[k] = maxf(0.0, _settled(r.sections[k], heights[k], w, sun) - minf(Balance.MOST_WEAR, traffic * Balance.WEAR))
 		if fresh >= 1.0:
 			r.surface = minf(1.0, maxf(r.surface, 0.55) + fresh * 0.09)
+			spoiled -= r.length_ft
 		elif temp > 37.0 or here.rain > 0.05:
 			r.surface = lerpf(r.surface, 0.3, 0.45)
+			spoiled += r.length_ft
 		else:
 			r.surface = lerpf(r.surface, Balance.RUN_CARE[r.care].rest * lerpf(0.6, 1.0, staff.effect("grooming")), 0.18) - minf(0.05, traffic * 0.0002)
+	if spoiled:
+		thawed = day if spoiled > 0.0 else -Balance.YEAR
 	for m in snowmakers:
 		_run_snowmaker(m)
 	for r in runs:
 		_measure(r)
+
+## How a run's surface feels to ski.
+static func snow_word(q: float) -> String:
+	return "powder" if q > 0.85 else "good" if q > 0.55 else "worn" if q > 0.4 else "slushy or icy"
 
 ## How hard the sun melts snow: 0 in midwinter, 1 from May 1 to Aug 1.
 static func sun_strength(date: int) -> float:
