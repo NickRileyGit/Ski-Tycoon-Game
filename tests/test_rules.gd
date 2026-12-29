@@ -2119,6 +2119,10 @@ func test_breakdowns() -> void:
 	check(not r.net.is_open(l.id) and r.net.problems[l.id].contains("Broken down") and care.is_broken(l.id), "it stands still")
 	check(r.cash == was[0] - what.cost and r.buzz < was[1] and r.buzz > was[1] - 1.0 and r.today.limits.lifts < was[2], "it costs coins and a little reputation, and leaves less room for skiers")
 	check(r.season.breakdowns == 1 and r.season.costs.repairs == what.cost, "the report counts it")
+	var said := r.complaints.about_breakdown(l)
+	r.season.breakdowns += 1
+	check(said != "" and r.complaints.about_breakdown(l) != said, "people say something else about the next one")
+	r.season.breakdowns -= 1
 	var job := care.job_on(l.id)
 	job.days_left = 5
 	check(care.rush_parts(job) == "" and job.days_left == 3 and care.rush_parts(job) != "", "flying in parts halves the work, once")
@@ -2141,7 +2145,6 @@ func test_breakdowns() -> void:
 	for good: bool in [true, false]:
 		var b := big_resort(4, 3)
 		b.lift_care.every_summer = good
-		b.lift_care.orders = "fix"
 		Autopilot.run_days(b, Balance.YEAR * 4)
 		counts[good] = b.seasons.reduce(func(n: int, s: Dictionary) -> int: return n + int(s.get("breakdowns", 0)), 0)
 		if good:

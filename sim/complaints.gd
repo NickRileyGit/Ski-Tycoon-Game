@@ -25,6 +25,12 @@ const WORDS := {
 	"gift": ["Skiers have nowhere to buy gifts", "Skiers are mad: there's no gift shop!", ""],
 }
 
+## What people say after hanging on a chair that stopped, and after holding on to a rope that did.
+const STUCK := ["I went up for one run and came down with a beard.", "Best view of my life. I had all day to enjoy it.", "I know every tree on that hill by name now.",
+	"We sang every song we know. Twice.", "I paid for skiing and got bird watching.", "My kids asked if we live on the chairlift now.", "Even the squirrels felt sorry for us.",
+	"My hot chocolate is now a cold chocolate.", "A stranger up there told me about all nine of their cats."]
+const NO_TOW := ["A rope tow with no tow is just a rope.", "I walked up. I came here to go down.", "A snail passed me. It looked smug.", "I held on for an hour. We went nowhere, like my career."]
+
 var resort: Resort
 var _told := {}        ## complaint -> [day, whether it was bad]. Not saved: after loading you hear them again
 
@@ -49,6 +55,11 @@ func hear() -> Dictionary:
 	var bad: bool = losses[worst] >= Balance.ANGRY
 	_told[worst] = [resort.day, bad]
 	return {"about": worst, "title": WORDS[worst][int(bad)], "detail": _detail(worst, bad), "bad": bad}
+
+## A different one each time a lift breaks down.
+func about_breakdown(l: Dictionary) -> String:
+	var words: Array = NO_TOW if l.kind == "tow" else STUCK
+	return words[(resort.year() * 4 + resort.season.get("breakdowns", 0)) % words.size()]
 
 ## Bad reviews about one thing today: more when it is worse and when more people were there to see it.
 func reviews(k: String) -> int:

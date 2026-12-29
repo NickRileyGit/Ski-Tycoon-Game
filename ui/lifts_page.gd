@@ -55,7 +55,6 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 	for l: Dictionary in lifts:
 		list.add_child(_row(office, l))
 	_switch(office, into, "Every summer", [[false, "I repair them"], [true, "Repair them for me"]], care.every_summer, func(v: Variant) -> void: care.every_summer = v)
-	_switch(office, into, "When a lift breaks down", [["ask", "Stop and show me"], ["fix", "Just start repairs"]], care.orders, func(v: Variant) -> void: care.orders = v)
 	into.add_child(office._label("Lifts wear faster when they are busy, run fast or get old, or when the lift crew is short of people. Each repair brings one back a bit less, until you upgrade or rebuild it. After a breakdown the crew gets a lift running, but only a repair puts it back in shape. \"Break down if skipped\" is the chance over a whole winter.", 20, Look.SOFT, true))
 
 static func _row(office: Office, l: Dictionary) -> Control:

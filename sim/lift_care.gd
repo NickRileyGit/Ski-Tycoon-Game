@@ -20,7 +20,6 @@ var state := {}                      ## lift id -> {condition, built, repairs}. 
 var jobs: Array[Dictionary] = []     ## {id, kind, days_left, rush}. kind is service or broken. rush: coins to halve the days.
                                      ## A broken one with full: true gets a service in the same go
 var every_summer := false            ## the crew services what needs it on June 1 without being told
-var orders := "ask"                  ## or "fix": repairs start without stopping the game
 var due := {}                        ## a breakdown that will happen today: {lift, part}
 var rest_until := 0                  ## no breakdowns before this day
 var _seed := 0
@@ -294,7 +293,7 @@ func break_down() -> Dictionary:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	return {"seed": _seed, "state": state.duplicate(true), "jobs": jobs.duplicate(true), "every_summer": every_summer, "orders": orders, "due": due.duplicate(), "rest_until": rest_until}
+	return {"seed": _seed, "state": state.duplicate(true), "jobs": jobs.duplicate(true), "every_summer": every_summer, "due": due.duplicate(), "rest_until": rest_until}
 
 ## False when it stopped on an error, which gives back false by itself.
 func restore(d: Dictionary) -> bool:
@@ -302,7 +301,6 @@ func restore(d: Dictionary) -> bool:
 	state = d.state.duplicate(true)
 	jobs.assign(d.jobs.duplicate(true))
 	every_summer = d.every_summer
-	orders = d.orders
 	due = d.due.duplicate()
 	rest_until = d.rest_until
 	return true

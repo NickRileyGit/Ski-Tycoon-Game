@@ -225,9 +225,7 @@ func _process(dt: float) -> void:
 		var steps := 0
 		if resort.avalanches.due and part >= resort.avalanches.due.part and not skipping:
 			resort.avalanches.let_go()
-		if resort.lift_care.due and part >= resort.lift_care.due.part and not skipping:
-			resort.lift_care.break_down()
-		while part >= 1.0 and steps < 6:
+		while not _breaks_down() and part >= 1.0 and steps < 6:
 			part -= 1.0
 			steps += 1
 			resort.next_day()
@@ -264,6 +262,14 @@ func _process(dt: float) -> void:
 		_save_soon = false
 		save()
 	_refresh_clock()
+
+## Stops the day at the moment a lift breaks down, however fast the days go by.
+func _breaks_down() -> bool:
+	var at: float = resort.lift_care.due.get("part", INF)
+	if part < at or resort.lift_care.break_down().is_empty():
+		return false
+	part = at
+	return true
 
 ## Once a day skiers may say what bothers them. Nobody can read that while days are skipped.
 func _hear_complaints() -> void:
@@ -1290,7 +1296,7 @@ func _repair_rows(item: Dictionary, job: Dictionary, rows: Array, buttons: Array
 		buttons.append(["Fly in parts", func() -> void: act.call(resort.lift_care.rush_parts(job)), job.rush > resort.cash])
 	if resort.lift_care.can_add_service(item):
 		var full := resort.lift_care.service_price(item)
-		rows.append("The crew is only getting it running again. A full repair takes %d more days." % Balance.SERVICE_DAYS)
+		rows.append("The crew is only patching it up. A full repair takes %d more days." % Balance.SERVICE_DAYS)
 		buttons.push_front(["Full repair, %s" % Resort.coins(full), func() -> void: act.call(resort.lift_care.add_service(item)), full > resort.cash])
 
 func _stepper(label: String, value: int, change: Callable) -> Dictionary:
@@ -1569,61 +1575,56 @@ func _after_avalanche() -> void:
 		show_item(run)]])
 	_refresh_bar()
 
-## A lift has broken down. Repairs start by themselves, and the clock waits while you choose whether to hurry them.
+## A lift has broken down. Everything stops, also while skipping, and waits while you choose what to do about it.
 func _lift_broke(what: Dictionary) -> void:
 	var l := resort.find(what.lift)
-	if skipping or resort.lift_care.orders == "fix":
-		hud.say("%s broke down. Getting it running takes %d day%s and costs %s coins." % [l.name, what.days, "" if what.days == 1 else "s", Resort.coins(what.cost)])
-		return
+	what.said = resort.complaints.about_breakdown(l)
+	what.before = [speed if speed else 1, skipping]
+	speed = 0
+	skipping = false
 	(func() -> void:
-		var before := speed if speed else 1
 		pick_tool("")
 		hud.office.close()
-		speed = 0
 		if not is_inside() and not back.turning and not world._out_of_sight("station", l.bottom):
 			fly_to(l.bottom.lerp(l.top, 0.25), 2.2)
-		_show_breakdown(what, before)
+		_show_breakdown(what)
 		_refresh_bar()).call_deferred()
 
-func _show_breakdown(what: Dictionary, before: int) -> void:
+## what is from LiftCare.broke, with what somebody said and how fast the game ran before.
+func _show_breakdown(what: Dictionary) -> void:
 	_refresh_card = Callable()
 	var care := resort.lift_care
 	var l := resort.find(what.lift)
 	var job := care.job_on(what.lift)
 	var go_on := func() -> void:
-		speed = before
+		speed = what.before[0]
+		skipping = what.before[1]
 		hud.close_card()
-	var rows := [{"picture": BreakdownPicture.new(l.kind)},
-		"It stopped with %d %s on it. Patrol got everyone down, cold but safe." % [what.stuck, "person" if what.stuck == 1 else "people"],
-		["Fully repaired in" if job.get("full", false) else "Runs again in", "%d day%s" % [job.days_left, "" if job.days_left == 1 else "s"]],
-		["Repairs and free tickets", _signed(-what.cost), Look.BAD], ["Reputation", "-%s" % String.num(what.fame, 1), Look.BAD]]
-	if resort.net.open_lifts.is_empty():
-		rows.append("No other lift can open, so the resort is closed until it runs again.")
-	var buttons := [["Carry on", go_on]]
-	if job.rush and job.days_left > 1:
-		rows.append(["Fly in parts, half the days", "%s coins" % Resort.coins(job.rush)])
-		buttons.append(["Fly in parts", func() -> void:
-			var why := care.rush_parts(job)
-			if why:
-				hud.say(why)
-				return
-			_show_breakdown(what, before), job.rush > resort.cash])
-	var price := care.rush_price(job)
-	buttons.append(["Finish now, %s" % Balance.tokens(price), func() -> void:
-		var why := care.rush(job)
+		_refresh_bar()
+	if job.is_empty():
+		go_on.call()
+		return
+	var act := func(why: String) -> void:
 		if why:
 			hud.say(why)
-			return
-		go_on.call(), price > resort.tokens])
+		_show_breakdown(what)
+	var rows := [{"picture": BreakdownPicture.new(l.kind)},
+		"%d %s stuck on it. Patrol got everyone down, cold but safe." % [what.stuck, "person was" if what.stuck == 1 else "people were"],
+		"People are saying: \"%s\"" % what.said,
+		["Reputation", "-%s, now %s" % [String.num(what.fame, 1), String.num(resort.buzz, 1)], Look.BAD],
+		["Price to get it running", _signed(-what.rush), Look.BAD], ["Free tickets", _signed(what.rush - what.cost), Look.BAD],
+		["Fully repaired in" if job.get("full", false) else "Time until it runs", "%d day%s" % [job.days_left, "" if job.days_left == 1 else "s"]]]
+	if resort.net.open_lifts.is_empty():
+		rows.append("No other lift can open, so the resort is closed.")
+	var buttons := [["Carry on", go_on]]
 	if care.can_add_service(l):
 		var full := care.service_price(l)
-		rows.append("This only gets it running. A full repair brings it to %d, so it is less likely to happen again. It takes %d more days." % [int(care.best(l)), Balance.SERVICE_DAYS])
-		buttons.insert(1, ["Full repair, %s" % Resort.coins(full), func() -> void:
-			var why := care.add_service(l)
-			if why:
-				hud.say(why)
-				return
-			_show_breakdown(what, before), full > resort.cash])
+		rows.append("This only patches it up. A full repair takes %d more days and brings it to %d." % [Balance.SERVICE_DAYS, int(care.best(l))])
+		buttons.append(["Full repair, %s" % Resort.coins(full), func() -> void: act.call(care.add_service(l)), full > resort.cash])
+	if job.rush and job.days_left > 1:
+		buttons.append(["Half the days, %s" % Resort.coins(job.rush), func() -> void: act.call(care.rush_parts(job)), job.rush > resort.cash])
+	var price := care.rush_price(job)
+	buttons.append(["Finish now, %s" % Balance.tokens(price), func() -> void: act.call(care.rush(job)), price > resort.tokens])
 	hud.show_card("%s broke down" % l.name, rows, buttons)
 
 ## No coins left. The clock waits until you have picked a loan.
