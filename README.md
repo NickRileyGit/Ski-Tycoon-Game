@@ -105,6 +105,7 @@ The land goes on forever to the left and right. It stops at the sky and the vall
 - `game/` runs the clock, handles taps, and draws runs, lifts and skiers on the mountain.
 - `game/village_view.gd`, `game/villagers.gd` and `game/village_art.gd` are the village screen, the people in it and its pictures.
 - `game/park_view.gd`, `game/park_riders.gd` and `game/park_art.gd` are the inside of a terrain park, the people riding it and its pictures. In the rules a park is a run with `kind` "park".
+- `game/run_edges.gd` works out where runs meet, so that they join without lines across them.
 - `game/snowfall.gd` is the falling snow.
 - `game/avalanche_scene.gd` is an avalanche coming down, patrol's blasts and the buried run. `ui/storm_panel.gd` is the choice after a storm and `ui/patrol_page.gd` the page in the office.
 - `ui/` is the menus.
