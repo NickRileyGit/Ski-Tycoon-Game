@@ -1,12 +1,13 @@
 class_name LiftCare
 extends RefCounted
-## Lifts wear out, need a service every summer, and break down when they don't get one.
+## Lifts wear out, need a repair every summer, and break down when they don't get one.
+## The code calls that repair a service, to tell it from getting a broken lift going again.
 ##
 ## How it works:
 ## 1. Every lift has a condition from 100 down to 0. It drops a little each day the lift runs: faster when it is
 ##    busy, runs at high speed, is old, or the lift crew is short of people.
-## 2. A service brings it back up. Old lifts cost more to service and never get quite back to new, so in the end
-##    upgrading or rebuilding one is better.
+## 2. A service brings it back up, but every one a bit less than the one before: Balance.REPAIRS_TO. Old lifts cost
+##    more to service too, so in the end upgrading or rebuilding one is better. That starts again from 100.
 ## 3. Below Balance.LIFT_SOUND a lift can break down, and the worse it is the likelier. Busy days are the worst.
 ## 4. A breakdown closes the lift for days and costs coins and some reputation. Everyone on it gets down safely.
 ## The condition is always on show, so a breakdown is never out of the blue.
@@ -15,10 +16,10 @@ extends RefCounted
 signal broke(what: Dictionary)       ## {lift, stuck, days, cost, rush, fame}
 
 var resort: Resort
-var state := {}                      ## lift id -> {condition, built}. built is a day number
-var jobs: Array[Dictionary] = []     ## {id, kind, days_left, rush}. kind is service or broken. rush: coins to halve the days
+var state := {}                      ## lift id -> {condition, built, repairs}. built is a day number, repairs how many services it has had
+var jobs: Array[Dictionary] = []     ## {id, kind, days_left, rush}. kind is service or broken. rush: coins to halve the days.
+                                     ## A broken one with full: true gets a service in the same go
 var every_summer := false            ## the crew services what needs it on June 1 without being told
-var orders := "ask"                  ## or "fix": repairs start without stopping the game
 var due := {}                        ## a breakdown that will happen today: {lift, part}
 var rest_until := 0                  ## no breakdowns before this day
 var _seed := 0
@@ -31,7 +32,7 @@ func _init(r: Resort, seed_value: int) -> void:
 
 func of(l: Dictionary) -> Dictionary:
 	if not state.has(l.id):
-		state[l.id] = {"condition": 100.0, "built": resort.day}
+		state[l.id] = {"condition": 100.0, "built": resort.day, "repairs": 0}
 	return state[l.id]
 
 func condition(l: Dictionary) -> float:
@@ -48,9 +49,21 @@ static func condition_name(c: float) -> String:
 			out = x[1]
 	return out
 
-## The best a service can do for a lift of this age.
+## How many services it has had since it was built, upgraded or rebuilt. Saves from before they were counted start at 0.
+func repairs(l: Dictionary) -> int:
+	return of(l).get("repairs", 0)
+
+## What the next service brings it back to.
 func best(l: Dictionary) -> float:
-	return maxf(Balance.LIFT_AGED, 100.0 - Balance.LIFT_AGES * age(l))
+	return Balance.REPAIRS_TO[mini(repairs(l), Balance.REPAIRS_TO.size() - 1)]
+
+## Old enough, or repaired often enough, to be rebuilt.
+func can_rebuild(l: Dictionary) -> bool:
+	return age(l) >= Balance.REBUILD_FROM or repairs(l) >= Balance.WORN_OUT
+
+## Lifts in a bad way that another service wouldn't help.
+func worn_out() -> Array:
+	return resort.lifts.filter(func(l: Dictionary) -> bool: return condition(l) < Balance.LIFT_SOUND and best(l) - Balance.SERVICE_FROM <= condition(l) and job_on(l.id).is_empty() and not _being_built(l))
 
 static func list_price(l: Dictionary) -> int:
 	var spec: Dictionary = Balance.LIFTS[l.kind]
@@ -95,7 +108,9 @@ func holds(l: Dictionary) -> String:
 	if j.is_empty():
 		return ""
 	var days := "%d day%s" % [j.days_left, "" if j.days_left == 1 else "s"]
-	return "Broken down, %s to repair" % days if j.kind == "broken" else "Being serviced, %s left" % days
+	if j.kind == "broken":
+		return "Broken down, %s until it %s" % [days, "is fully repaired" if j.get("full", false) else "runs again"]
+	return "Being repaired, %s left" % days
 
 # ---------------------------------------------------------------- service and repairs
 
@@ -110,6 +125,23 @@ func service_price(l: Dictionary) -> int:
 func wants_service(l: Dictionary) -> bool:
 	return condition(l) < best(l) - Balance.SERVICE_FROM and job_on(l.id).is_empty() and resort.avalanches.job_on(l.id).is_empty() and not _being_built(l)
 
+## A broken lift only gets patched up. This asks whether it can still have a service in the same go.
+func can_add_service(l: Dictionary) -> bool:
+	return is_broken(l.id) and not job_on(l.id).get("full", false) and maxf(condition(l), Balance.PATCHED) < best(l) - Balance.SERVICE_FROM
+
+func add_service(l: Dictionary) -> String:
+	if not can_add_service(l):
+		return "%s can't be repaired any further now." % l.name
+	var price := service_price(l)
+	if price > resort.cash:
+		return "You are %s coins short." % Resort.coins(price - resort.cash)
+	_pay(price)
+	var job := job_on(l.id)
+	job.full = true
+	job.days_left += Balance.SERVICE_DAYS
+	resort.refresh()
+	return ""
+
 ## Lifts that want a service, the worst first.
 func waiting() -> Array:
 	var out := resort.lifts.filter(wants_service)
@@ -121,7 +153,7 @@ func service_all_price() -> int:
 
 func service(l: Dictionary) -> String:
 	if not wants_service(l):
-		return "%s doesn't need a service now." % l.name
+		return "%s doesn't need a repair now." % l.name
 	var price := service_price(l)
 	if price > resort.cash:
 		return "You are %s coins short." % Resort.coins(price - resort.cash)
@@ -178,15 +210,18 @@ func _finish(job: Dictionary) -> void:
 	var l := resort.find(job.id)
 	if l.is_empty():
 		return
-	if job.kind == "service":
+	if job.kind == "service" or job.get("full", false):
 		of(l).condition = maxf(condition(l), best(l))
+		of(l).repairs = repairs(l) + 1
+		if job.kind == "broken":
+			resort.news.emit("%s is running again, fully repaired." % l.name)
 	else:
 		of(l).condition = maxf(condition(l), Balance.PATCHED)
-		resort.news.emit("%s is running again. It still needs a service." % l.name)
+		resort.news.emit("%s is running again. It still needs a full repair." % l.name)
 
 ## A new or rebuilt lift.
 func renew(l: Dictionary) -> void:
-	state[l.id] = {"condition": 100.0, "built": resort.day}
+	state[l.id] = {"condition": 100.0, "built": resort.day, "repairs": 0}
 	jobs = jobs.filter(func(j: Dictionary) -> bool: return j.id != l.id)
 
 # ---------------------------------------------------------------- days
@@ -216,7 +251,7 @@ func new_day() -> void:
 	if resort.day_of_year() == 0 and every_summer and waiting():
 		var all := waiting().size()
 		var n := service_all()
-		resort.news.emit("%d lift%s in for a summer service." % [n, " is" if n == 1 else "s are"] + ("" if n == all else " There aren't enough coins for the rest."))
+		resort.news.emit("%d lift%s in for summer repairs." % [n, " is" if n == 1 else "s are"] + ("" if n == all else " There aren't enough coins for the rest."))
 
 ## Whether something gives way today. The same day always ends the same way.
 func start_day() -> void:
@@ -258,7 +293,7 @@ func break_down() -> Dictionary:
 # ---------------------------------------------------------------- saving
 
 func save() -> Dictionary:
-	return {"seed": _seed, "state": state.duplicate(true), "jobs": jobs.duplicate(true), "every_summer": every_summer, "orders": orders, "due": due.duplicate(), "rest_until": rest_until}
+	return {"seed": _seed, "state": state.duplicate(true), "jobs": jobs.duplicate(true), "every_summer": every_summer, "due": due.duplicate(), "rest_until": rest_until}
 
 ## False when it stopped on an error, which gives back false by itself.
 func restore(d: Dictionary) -> bool:
@@ -266,7 +301,6 @@ func restore(d: Dictionary) -> bool:
 	state = d.state.duplicate(true)
 	jobs.assign(d.jobs.duplicate(true))
 	every_summer = d.every_summer
-	orders = d.orders
 	due = d.due.duplicate()
 	rest_until = d.rest_until
 	return true

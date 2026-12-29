@@ -1,6 +1,6 @@
 class_name LiftsPage
 extends RefCounted
-## The Lifts tab of the Office: how worn every lift is, and servicing them.
+## The Lifts tab of the Office: how worn every lift is, and repairing them.
 
 const TALLEST := 258.0       ## px for the list before it scrolls
 
@@ -24,11 +24,11 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 	var all := HBoxContainer.new()
 	all.add_theme_constant_override("separation", 12)
 	into.add_child(all)
-	var note := office._label("A service costs half again as much in winter, and closes the lift for %d days." % Balance.SERVICE_DAYS if r.in_season() else "Summer is the time to service lifts. It takes %d days and nobody misses them." % Balance.SERVICE_DAYS, 21, Look.SOFT)
+	var note := office._label("A repair costs half again as much in winter, and closes the lift for %d days." % Balance.SERVICE_DAYS if r.in_season() else "Summer is the time to repair lifts. It takes %d days and nobody misses them." % Balance.SERVICE_DAYS, 21, Look.SOFT)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	all.add_child(note)
-	var go := office._button("Service all %d for %s" % [waiting.size(), Resort.coins(price)] if waiting.size() > 1 else "Service all", func() -> void:
+	var go := office._button("Repair all %d for %s" % [waiting.size(), Resort.coins(price)] if waiting.size() > 1 else "Repair all", func() -> void:
 		care.service_all()
 		office.open())
 	go.disabled = waiting.size() < 2 or price > r.cash
@@ -50,13 +50,12 @@ static func fill(office: Office, into: VBoxContainer) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 	const MID := HORIZONTAL_ALIGNMENT_CENTER
-	into.add_child(Look.head_row([["Lift", 0], ["Age", 84], ["Condition out of 100", 290], ["Break down if skipped", 180, MID], ["Service", 176, MID]], 12, 4, bar + 4))
+	into.add_child(Look.head_row([["Lift", 0], ["Age", 78], ["Repairs", 76, MID], ["Condition out of 100", 262], ["Break down if skipped", 180, MID], ["Next repair", 190, MID]], 12, 4, bar + 4))
 	into.add_child(scroll)
 	for l: Dictionary in lifts:
 		list.add_child(_row(office, l))
-	_switch(office, into, "Every summer", [[false, "I service them"], [true, "Service them for me"]], care.every_summer, func(v: Variant) -> void: care.every_summer = v)
-	_switch(office, into, "When a lift breaks down", [["ask", "Stop and show me"], ["fix", "Just start repairs"]], care.orders, func(v: Variant) -> void: care.orders = v)
-	into.add_child(office._label("Lifts wear faster when they are busy, run fast or get old, or when the lift crew is short of people. \"Break down if skipped\" is the chance over a whole winter without a service.", 20, Look.SOFT, true))
+	_switch(office, into, "Every summer", [[false, "I repair them"], [true, "Repair them for me"]], care.every_summer, func(v: Variant) -> void: care.every_summer = v)
+	into.add_child(office._label("Lifts wear faster when they are busy, run fast or get old, or when the lift crew is short of people. Each repair brings one back a bit less, until you upgrade or rebuild it. After a breakdown the crew gets a lift running, but only a repair puts it back in shape. \"Break down if skipped\" is the chance over a whole winter.", 20, Look.SOFT, true))
 
 static func _row(office: Office, l: Dictionary) -> Control:
 	var r := office.resort
@@ -68,36 +67,44 @@ static func _row(office: Office, l: Dictionary) -> Control:
 	var name_ := _cell(office, l.name, 0)
 	name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_)
-	row.add_child(_cell(office, "New" if care.age(l) < 1.0 else "%d year%s" % [int(care.age(l)), "" if int(care.age(l)) == 1 else "s"], 84, Look.SOFT))
+	row.add_child(_cell(office, "New" if care.age(l) < 1.0 else "%d year%s" % [int(care.age(l)), "" if int(care.age(l)) == 1 else "s"], 78, Look.SOFT))
+	var times := _cell(office, str(care.repairs(l)), 76, Look.SOFT)
+	times.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(times)
 	var state := HBoxContainer.new()
-	state.custom_minimum_size.x = 290
+	state.custom_minimum_size.x = 262
 	state.add_theme_constant_override("separation", 10)
 	var bar := CrewsPage.MoodBar.new(c, care.best(l), tone(c))
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.custom_minimum_size.x = 120
+	bar.custom_minimum_size.x = 92
 	state.add_child(bar)
-	state.add_child(_cell(office, "%d, %s" % [int(c), LiftCare.condition_name(c).to_lower()], 0, tone(c)))
+	var job := care.job_on(l.id)
+	var broken: bool = job.get("kind", "") == "broken"
+	var days := "%d day%s" % [job.days_left, "" if job.days_left == 1 else "s"] if job else ""
+	state.add_child(_cell(office, "Broken, %s" % days if broken else "%d, %s" % [int(c), LiftCare.condition_name(c).to_lower()], 0, Look.BAD if broken else tone(c)))
 	row.add_child(state)
 	var odds := care.winter_risk(l)
 	var chance := _cell(office, "Hardly any" if odds < 0.05 else "%d%%" % mini(99, roundi(odds * 100.0)), 180, Look.BAD if odds >= 0.5 else Color("b06a00") if odds >= 0.05 else Look.GOOD)
 	chance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(chance)
-	var job := care.job_on(l.id)
-	if job.is_empty() and care.wants_service(l):
-		var b := office._button("%s coins" % Resort.coins(care.service_price(l)), func() -> void:
-			care.service(l)
+	if care.wants_service(l) or care.can_add_service(l):
+		var b := office._button("To %d, %s" % [int(care.best(l)), Resort.coins(care.service_price(l))], func() -> void:
+			if broken:
+				care.add_service(l)
+			else:
+				care.service(l)
 			office.open())
-		b.custom_minimum_size.x = 176
+		b.custom_minimum_size.x = 190
 		b.disabled = care.service_price(l) > r.cash
 		row.add_child(b)
 	else:
 		var held: String = r.avalanches.holds(l) if r.avalanches.job_on(l.id) else ""
-		var text := "Not needed"
+		var text := "Worn out, replace it" if l in care.worn_out() else "Not needed"
 		if job:
-			text = "%s, %d day%s" % ["Repairs" if job.kind == "broken" else "In service", job.days_left, "" if job.days_left == 1 else "s"]
+			text = ("Full repair" if job.get("full", false) else "Patching it up") if broken else "Done in %s" % days
 		elif held or r.projects.any(func(p: Dictionary) -> bool: return p.item == l):
 			text = "Being worked on"
-		var done := _cell(office, text, 176, Look.BAD if job.get("kind", "") == "broken" else Look.SOFT)
+		var done := _cell(office, text, 190, Look.SOFT)
 		done.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		row.add_child(done)
 	return row

@@ -23,7 +23,7 @@ const PAGES := [
 	{"clip": "bar", "title": "Read the top bar", "text": "Click the *weather* for a forecast, the *snow* to see which runs can open, and your *reputation* to see what holds it back."},
 	{"clip": "click", "title": "Click anything you own", "text": "Change its price, speed or care, or press *Upgrade*. Work takes days, but *{tokens}* finish it right away."},
 	{"clip": "office", "title": "Run it from the Office", "text": "See what skiers think and where your coins go. Set the ticket price under *Tickets*. If you run out of coins, you can borrow from the bank."},
-	{"clip": "crews", "title": "Look after crews and lifts", "text": "Fair pay keeps your *Crews* happy. Unhappy ones can go on strike. *Lifts* wear out and can break down, and a service fixes that."},
+	{"clip": "crews", "title": "Look after crews and lifts", "text": "Fair pay keeps your *Crews* happy. Unhappy ones can go on strike. *Lifts* wear out and can break down, and a repair fixes that, a bit less each time."},
 	{"clip": "storm", "title": "Get through storms", "text": "After a big storm, black runs can have avalanches. Patrol can *Clear first*, or you can *Keep closed*. If you *Open anyway*, you take a risk."},
 	{"clip": "village", "title": "Grow the village", "text": "Press *Village* to add shops, hotels and staff housing around your chalet. A big resort without enough shops loses reputation."},
 	{"clip": "park", "title": "Fill a terrain park", "text": "Build a *Terrain park* on a slope and link it to your runs. Go inside to add rails and jumps. Upgrades unlock bigger ones."},

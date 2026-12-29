@@ -68,6 +68,7 @@ func _init() -> void:
 		"lift_wear": test_lift_wear,
 		"breakdowns": test_breakdowns,
 		"rebuilding": test_rebuilding,
+		"repeated_repairs": test_repeated_repairs,
 		"dry_winters": test_dry_winters.bind(land),
 		"season_passes": test_season_passes.bind(land),
 		"pass_refunds": test_pass_refunds.bind(land),
@@ -2057,7 +2058,7 @@ func test_lift_wear() -> void:
 	check(care.wear(l, 0.5) > calm, "so do fast ones")
 	l.speed = "normal"
 	care.of(l).built -= Balance.YEAR * 10
-	check(care.wear(l, 0.5) > calm and absf(care.best(l) - 80.0) < 0.1 and care.service_price(l) > care.service_price(r.lifts[1]), "old ones wear faster, cost more to service and never get quite back to new")
+	check(care.wear(l, 0.5) > calm and care.service_price(l) > care.service_price(r.lifts[1]), "old ones wear faster and cost more to repair")
 	check(LiftCare.risk_at(Balance.LIFT_SOUND) == 0.0 and LiftCare.risk_at(20.0) > LiftCare.risk_at(50.0), "the worse the condition the likelier a breakdown")
 	r.set_enabled(r.lifts[2], false)
 	var idle := care.condition(r.lifts[2])
@@ -2071,10 +2072,10 @@ func test_lift_wear() -> void:
 	var dear := care.service_price(l)
 	var cash := r.cash
 	check(care.service(l) == "" and r.cash == cash - dear and r.season.costs.repairs == dear, "it costs coins")
-	check(care.service(l) != "" and not r.net.is_open(l.id) and r.net.problems[l.id].contains("serviced"), "and closes the lift for a moment in winter")
+	check(care.service(l) != "" and not r.net.is_open(l.id) and r.net.problems[l.id].contains("repaired"), "and closes the lift for a moment in winter")
 	r.next_day()
 	r.next_day()
-	check(r.net.is_open(l.id) and care.condition(l) > 79.0, "then it is as good as its age allows")
+	check(r.net.is_open(l.id) and care.condition(l) > 95.0 and care.repairs(l) == 1, "then it is nearly new")
 	r._end_season()
 	check(care.service_price(l) < dear, "it is cheaper in summer")
 	r.cash = 100
@@ -2118,6 +2119,10 @@ func test_breakdowns() -> void:
 	check(not r.net.is_open(l.id) and r.net.problems[l.id].contains("Broken down") and care.is_broken(l.id), "it stands still")
 	check(r.cash == was[0] - what.cost and r.buzz < was[1] and r.buzz > was[1] - 1.0 and r.today.limits.lifts < was[2], "it costs coins and a little reputation, and leaves less room for skiers")
 	check(r.season.breakdowns == 1 and r.season.costs.repairs == what.cost, "the report counts it")
+	var said := r.complaints.about_breakdown(l)
+	r.season.breakdowns += 1
+	check(said != "" and r.complaints.about_breakdown(l) != said, "people say something else about the next one")
+	r.season.breakdowns -= 1
 	var job := care.job_on(l.id)
 	job.days_left = 5
 	check(care.rush_parts(job) == "" and job.days_left == 3 and care.rush_parts(job) != "", "flying in parts halves the work, once")
@@ -2125,7 +2130,13 @@ func test_breakdowns() -> void:
 	check(care.rush(job) != "" and care.is_broken(l.id), "Snowflakes only work if you have them")
 	r.tokens = 5
 	check(care.rush(job) == "" and r.tokens == 4 and r.net.is_open(l.id), "and finish repairs at once")
-	check(care.condition(l) == Balance.PATCHED and care.risk(l) > 0.0 and care.wants_service(l), "but the lift still needs a service")
+	check(care.condition(l) == Balance.PATCHED and care.risk(l) > 0.0 and care.wants_service(l) and care.repairs(l) == 0, "but the lift still needs a real repair")
+	care.jobs.append({"id": l.id, "kind": "broken", "days_left": 1, "rush": 0})
+	var left := r.cash
+	check(not care.wants_service(l) and care.can_add_service(l) and care.add_service(l) == "" and r.cash < left and care.job_on(l.id).days_left == 1 + Balance.SERVICE_DAYS, "which can be added while it is being fixed")
+	check(care.add_service(l) != "" and care.holds(l).contains("fully repaired"), "once")
+	care._finish(care.job_on(l.id))
+	check(care.condition(l) == 96.0 and care.repairs(l) == 1, "and counts as one")
 	r.day = care.rest_until - 2
 	r.next_day()
 	check(care.due.is_empty(), "there are a few quiet days before the next one")
@@ -2134,7 +2145,6 @@ func test_breakdowns() -> void:
 	for good: bool in [true, false]:
 		var b := big_resort(4, 3)
 		b.lift_care.every_summer = good
-		b.lift_care.orders = "fix"
 		Autopilot.run_days(b, Balance.YEAR * 4)
 		counts[good] = b.seasons.reduce(func(n: int, s: Dictionary) -> int: return n + int(s.get("breakdowns", 0)), 0)
 		if good:
@@ -2178,6 +2188,33 @@ func test_rebuilding() -> void:
 	r.upgrade(q)
 	r.rush(r.projects[0]) if r.rush_price(r.projects[0]) <= r.tokens else r._complete(r.projects[0])
 	check(q.kind == "six" and r.lift_care.condition(q) == 100.0, "an upgrade is a new lift too")
+
+## Every repair brings a lift back a little less, until it is upgraded or rebuilt.
+func test_repeated_repairs() -> void:
+	var r := big_resort(2, 6)
+	r.cash = 90_000_000
+	var care := r.lift_care
+	var l: Dictionary = r.lifts[0]
+	l.kind = "six"
+	var got := []
+	for i in 8:
+		care.of(l).condition = 20.0
+		check(care.service(l) == "", "it can be repaired again")
+		care._finish(care.job_on(l.id))
+		got.append(care.condition(l))
+		check(r.plan_upgrade(l).is_empty() == (i < 2), "after three repairs it can be rebuilt")
+	check(got == [96.0, 92.0, 85.0, 77.0, 68.0, 58.0, 50.0, 50.0], "96, 92, 85 and so on down")
+	care.of(l).condition = 45.0
+	check(not care.wants_service(l) and care.worn_out() == [l], "in the end another one doesn't help")
+	var kept := Resort.new(r.terrain, 1)
+	check(kept.restore(bytes_to_var(var_to_bytes(r.save()))) and kept.lift_care.repairs(kept.lifts[0]) == 8, "the count is saved")
+	var old := r.save()
+	for id: int in old.lift_care.state:
+		old.lift_care.state[id].erase("repairs")
+	check(kept.restore(old) and kept.lift_care.repairs(kept.lifts[0]) == 0 and kept.lift_care.condition(kept.lifts[0]) == 45.0, "a save from before the count starts at none")
+	check(r.upgrade(l) == "", "rebuilding starts")
+	r._complete(r.projects[0])
+	check(care.condition(l) == 100.0 and care.repairs(l) == 0 and care.best(l) == 96.0, "and starts it all again")
 
 func test_dry_winters(land: Object) -> void:
 	var said := {"drought": {}, "dry": {}, "normal": {}, "big": {}}

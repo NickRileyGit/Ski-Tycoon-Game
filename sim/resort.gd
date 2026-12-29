@@ -892,12 +892,12 @@ func plan_upgrade(item: Dictionary) -> Dictionary:
 		var spec: Dictionary = Balance.LIFTS[kind]
 		var cost: int = spec.base + spec.per_ft * item.length_ft - int((old.base + old.per_ft * item.length_ft) * Balance.TRADE_IN)
 		out = {"to": kind, "spec": spec, "cost": cost, "days": spec.days, "ok": true, "why": ""}
-		if item.length_ft < spec.min_ft and lift_care.age(item) >= Balance.REBUILD_FROM:
+		if item.length_ft < spec.min_ft and lift_care.can_rebuild(item):
 			out = _plan_rebuild(item)
 		elif item.length_ft < spec.min_ft:
 			out.ok = false
 			out.why = "Too short. A %s needs at least %d ft." % [spec.name.to_lower(), spec.min_ft]
-	elif item.type == "lift" and lift_care.age(item) >= Balance.REBUILD_FROM:
+	elif item.type == "lift" and lift_care.can_rebuild(item):
 		out = _plan_rebuild(item)
 	elif item.type == "shop" and item.level + 1 < Balance.SHOP_LEVELS.size():
 		var spec := Balance.shop(item, item.level + 1)
@@ -1718,7 +1718,7 @@ func _explain_avalanches() -> void:
 	notice = text if notice == "" else notice + "\n\n" + text
 
 func _explain_lift_care() -> void:
-	var text := "Lifts wear out now. Yours %s, and a service each summer keeps them that way. Skip it and they start to break down. Open the Office and press Lifts." % ("has just been serviced" if lifts.size() == 1 else "have all just been serviced")
+	var text := "Lifts wear out now. Yours %s, and a repair each summer keeps them running. Skip it and they start to break down. Each repair brings a lift back a little less, until it is time to upgrade or rebuild it. Open the Office and press Lifts." % ("counts as new" if lifts.size() == 1 else "all count as new")
 	text += "\n\nSome winters can be very dry from year %d on. An outlook comes out each %s, and you can sell season passes from spring on to have money whatever the snow does. Press Passes in the Office." % [weather.very_dry_from, date_in(Balance.OUTLOOK_DAY, Countries.is_southern(country))]
 	notice = text if notice == "" else notice + "\n\n" + text
 
