@@ -77,6 +77,7 @@ func _init() -> void:
 		"harder_in_old_saves": test_harder_in_old_saves.bind(land),
 		"warming_huts": test_warming_huts.bind(land),
 		"huts_in_old_saves": test_huts_in_old_saves.bind(land),
+		"run_edges": test_run_edges,
 		"complaints": test_complaints,
 		"complaint_stories": test_complaint_stories,
 	}
@@ -2557,3 +2558,35 @@ func test_complaint_stories() -> void:
 	# On strike.
 	r.staff.crews.lifts.strike = r.day + 5
 	check(r.staff.on_strike("lifts") and ComplaintStory.tell(r, "strike").what.contains("lift crew"), "a strike names the crew")
+
+## Where runs meet, no edge crosses another run, and the corners are filled in.
+func test_run_edges() -> void:
+	var line := func(id: int, from: Vector2, to: Vector2) -> Dictionary:
+		return {"id": id, "type": "run", "path": RunShape.even(PackedVector2Array([from, to]), RunShape.STEP)}
+	var wide := Balance.RUN_HALF_WIDTH
+	var main: Dictionary = line.call(1, Vector2(100, 0), Vector2(100, 200))
+	var alone := RunEdges.between([main], [main]).shapes[0]
+	check(alone.lines.size() == 2 and alone.caps.is_empty() and alone.corners.is_empty(), "a run on its own has two whole edges")
+	var side: Dictionary = line.call(2, Vector2(100, 100), Vector2(180, 160))
+	var cross: Dictionary = line.call(3, Vector2(40, 40), Vector2(160, 50))
+	var beside: Dictionary = line.call(4, Vector2(89, 120), Vector2(89, 190))
+	for others: Array in [[side], [cross], [side, cross], [side, cross, beside]]:
+		var runs := [main] + others
+		var shapes := RunEdges.between(runs, runs).shapes
+		var clear := true
+		var corners := 0
+		for shape in shapes:
+			corners += shape.corners.size()
+			for l: Dictionary in shape.lines:
+				check(l.pts.size() == l.idx.size(), "every point of an edge knows its place")
+				for q: Vector2 in l.pts:
+					for run: Dictionary in runs:
+						for i in range(1, run.path.size()):
+							if q.distance_to(Geometry2D.get_closest_point_to_segment(q, run.path[i - 1], run.path[i])) < wide - 1.0:
+								clear = false
+		check(clear, "no edge lies on a run, with %d runs" % runs.size())
+		check(corners >= 2 * others.size() if beside not in others else corners > 0, "corners are filled in, with %d runs" % runs.size())
+	var shapes := RunEdges.between([main, side], [main, side]).shapes
+	check(shapes[1].caps.size() == 1 and shapes[1].buried[0] > 0 and shapes[1].buried[1] == 0, "a run is only round where it meets another")
+	var work := RunEdges.between([side], [main, side], false).shapes[0]
+	check(work.corners.is_empty() and work.lines.size() > 0, "work under way fills in no corners")
