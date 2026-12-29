@@ -49,6 +49,7 @@ var winter_on := false               ## the ski season is under way
 var idle_days := 0                   ## closed days in a row
 var over := false
 var staff: Staff
+var complaints := Complaints.new(self)
 var avalanches: Avalanches
 var winter_goals: WinterGoals
 var lift_care: LiftCare

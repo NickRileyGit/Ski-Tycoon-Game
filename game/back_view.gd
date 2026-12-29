@@ -68,6 +68,10 @@ func _process(_dt: float) -> void:
 			_buttons[i].set_meta("spot", spots[i])
 			_buttons[i].position = (_on_screen(spots[i]) - Vector2(_buttons[i].size.x / 2, HEIGHT + _buttons[i].size.y)).round()
 
+## Where the space under the view buttons starts.
+func below() -> float:
+	return _row.position.y + _row.size.y + 8.0 if _row.visible else 66.0
+
 ## Ridge tops that should have a button now. They all show while a build tool is
 ## picked, since a touch screen has no pointer to hover with.
 func _spots() -> Array[Vector2]:

@@ -38,6 +38,7 @@ var toast := Label.new()
 var toast_box := PanelContainer.new()
 var facts := PanelContainer.new()       ## price and limits, beside what you point at
 var facts_body := VBoxContainer.new()
+var notices := Notices.new()            ## skiers complaining, at the top right
 var tip := PanelContainer.new()         ## follows the pointer while you draw
 var tip_text := Label.new()
 var office_button := Button.new()
@@ -263,6 +264,7 @@ func _build_extras() -> void:
 	office.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	office.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	office.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_child(notices)
 	root.add_child(build)
 	root.add_child(office)
 	for p: PanelContainer in [facts, tip]:

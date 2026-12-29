@@ -76,6 +76,7 @@ func _init() -> void:
 		"harder_in_old_saves": test_harder_in_old_saves.bind(land),
 		"warming_huts": test_warming_huts.bind(land),
 		"huts_in_old_saves": test_huts_in_old_saves.bind(land),
+		"complaints": test_complaints,
 	}
 	var only := OS.get_cmdline_user_args()
 	for t: String in tests:
@@ -2423,3 +2424,34 @@ func test_harder_in_old_saves(land: Object) -> void:
 	check(r.winter_goals._target("crowd", 0) < old * 0.95, "and so are the next ones")
 	var again := Resort.new(land, 1)
 	check(again.restore(bytes_to_var(var_to_bytes(r.save()))) and not again.notice.contains("harder") and again.winter_goals.offers[0].target == 850, "but only once")
+
+## Notices only repeat after a while, grow angrier, and stay away when nothing is wrong.
+func test_complaints() -> void:
+	for k: String in SkiDay.LOSS_TEXT.keys() + Balance.SHOPS.keys():
+		check(Complaints.WORDS.has(k) or k in ["terrain", "hotel", "housing"], "%s has words" % k)
+	var r := valley_resort()
+	r.day = Balance.YEAR + 225
+	r.refresh()
+	check(r.today.open, "it is open")
+	var c := r.complaints
+	var set_ := func(l: Dictionary) -> void:
+		for k: String in r.today.losses:
+			r.today.losses[k] = l.get(k, 0.0)
+	set_.call({"terrain": 20.0, "cold": 1.0})
+	check(c.hear().is_empty(), "small things and too few runs stay quiet")
+	set_.call({"cold": 3.0, "lines": 2.6})
+	var n := c.hear()
+	check(n.about == "cold" and not n.bad and n.title == "Skiers are getting cold!", "the worst one is heard first")
+	check(c.hear().about == "lines" and c.hear().is_empty(), "then the next, and each only once")
+	set_.call({"cold": 3.0, "lines": 9.0})
+	n = c.hear()
+	check(n.about == "lines" and n.bad and n.detail.contains("%d bad review" % c.reviews("lines")) and c.reviews("lines") > 0, "it comes back when it gets worse, with reviews")
+	check(c.hear().is_empty(), "but not twice")
+	r.day += Balance.GRUMBLE_AGAIN
+	check(c.hear().about == "lines" and c.hear().about == "cold", "after a month it comes up again")
+	var few := c.reviews("lines")
+	r.today.losses.lines = 18.0
+	check(c.reviews("lines") > few, "worse lines mean more bad reviews")
+	r.today.open = false
+	r.day += Balance.GRUMBLE_AGAIN
+	check(c.hear().is_empty(), "nobody complains on a closed day")

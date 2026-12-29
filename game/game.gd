@@ -36,6 +36,8 @@ var _refresh_card := Callable()       ## redraws the open card when the day chan
 var _press := Vector2.INF
 var _drag := 0.0
 var _save_soon := false
+var _heard := -1         ## the last day skiers were asked for complaints
+var _quiet := 0.0        ## seconds until the next complaint may show
 var cant_open := false   ## this slot has a save that didn't load. Nothing is saved over it
 
 func _ready() -> void:
@@ -98,6 +100,7 @@ func _ready() -> void:
 	_fit_camera.call_deferred()
 	hud.guests.pressed.connect(open_office.bind("Skiers"))
 	hud.menu.pressed.connect(show_menu)
+	hud.notices.pressed.connect(func(about: String) -> void: open_office("Crews" if about == "strike" else "Skiers"))
 	hud.country_picker.picked.connect(_settle)
 	hud.country_picker.resorts_pressed.connect(show_resorts)
 	hud.loan.signed.connect(func(l: Dictionary) -> void:
@@ -151,6 +154,8 @@ func start(saved := {}) -> void:
 	village.people.clear()
 	part = 0.0
 	_watched = -1
+	_heard = -1
+	hud.notices.clear()
 	_get_shows_ready()
 	skipping = false
 	pick_tool("land" if resort.plots.is_empty() else "")
@@ -249,13 +254,32 @@ func _process(dt: float) -> void:
 				_refresh_card.call()
 		crowd.step(minf(dt, 0.1) * sqrt(pace()), part)
 		_play_show()
+		_hear_complaints()
 	elif slide.is_on:
 		crowd.step(minf(dt, 0.1), part)
+	_quiet -= dt
+	_place_notices()
 	_watch_patrol()
 	if _save_soon and not busy:
 		_save_soon = false
 		save()
 	_refresh_clock()
+
+## Once a day skiers may say what bothers them. Nobody can read that while days are skipped.
+func _hear_complaints() -> void:
+	if skipping or _heard == resort.day or part < Balance.HEARD_AT or _quiet > 0.0:
+		return
+	_heard = resort.day
+	var n := resort.complaints.hear()
+	if n:
+		hud.notices.show_notice(n)
+		_quiet = Balance.NOTICE_GAP
+
+## Under the view buttons, and beside a card when one is open.
+func _place_notices() -> void:
+	hud.notices.visible = not shows.is_on
+	hud.notices.top = back.below()
+	hud.notices.right = hud.root.size.x - hud.card.position.x + 8.0 if hud.card.visible else 12.0
 
 ## Time stands still while you build, read the office or the tutorial, or pick a country or a resort.
 func is_busy() -> bool:
