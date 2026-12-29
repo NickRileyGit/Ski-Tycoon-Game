@@ -419,7 +419,7 @@ func _draw_sign(c: Node2D, p: Dictionary) -> void:
 	c.draw_texture(Sprites.works, Vector2(-6, -16))
 	c.draw_set_transform(Vector2.ZERO)
 
-## Over the bottom of a lift: gold when it needs a service, red when it has broken down, white while it is serviced.
+## Over the bottom of a lift: gold when it needs a repair, red when it has broken down, white while it is being repaired.
 func _draw_wrench(c: Node2D, l: Dictionary) -> void:
 	if _out_of_sight("station", l.bottom):
 		return

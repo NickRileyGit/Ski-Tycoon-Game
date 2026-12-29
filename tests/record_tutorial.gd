@@ -568,7 +568,7 @@ func _crews() -> void:
 	await _tap_on(hud.office._body.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "+")[-1], 0.6, 1.3)
 	await _tap_on(hud.office._tabs.Lifts, 0.6, 0.1)
 	await _show_office(1.1)
-	await _tap_on(hud.office._body.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text.ends_with("coins") and not b.disabled)[0], 0.6, 1.4)
+	await _tap_on(hud.office._body.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text.begins_with("To ") and not b.disabled)[0], 0.6, 1.4)
 
 func _storm() -> void:
 	var r := _big_resort()
