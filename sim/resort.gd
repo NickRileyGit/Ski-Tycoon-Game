@@ -14,6 +14,7 @@ const SAVE_VERSION := 10
 const HISTORY_DAYS := 400
 const MONTHS := [["Jun", 30], ["Jul", 31], ["Aug", 31], ["Sep", 30], ["Oct", 31], ["Nov", 30], ["Dec", 31],
 	["Jan", 31], ["Feb", 28], ["Mar", 31], ["Apr", 30], ["May", 31]]
+const LIFT_HALF_WIDTH := 4.0         ## px kept clear along the cable
 const PACK_STEP := 50.0              ## px of height between the entries of pack
 const FIRST := ["Juniper", "Lantern", "Marmot", "Pinecone", "Thunder", "Snowshoe", "Cinder", "Magpie", "Willow",
 	"Badger", "Ember", "Moonlight", "Larkspur", "Timber", "Kettle", "Sawtooth"]
@@ -334,15 +335,15 @@ func plan_lift(kind: String, a: Vector2, b: Vector2, quick := false) -> Dictiona
 		if Balance.SLOPE_SCALE * (terrain.height_at(line[i]) - terrain.height_at(line[i - 11])) / 44.0 > spec.max_slope:
 			return _no("Too steep for a rope tow. Look for gentler ground.")
 	# Room at the bottom for the lift line.
-	var tiles := _tiles_along(line, 4.0)
-	for y in range(0, 3):
-		for x in range(-3, 4):
-			var t := Land.tile_of(a) + Vector2i(x, y)
-			if not tiles.has(t) and plots.has(Land.at_tile(t)):
-				tiles.append(t)
+	var tiles := _tiles_along(line, LIFT_HALF_WIDTH)
 	for t in tiles:
 		if _building_at(t):
 			return _no("%s is in the way." % _building_at(t).name)
+	for t in _line_room(a):
+		if _building_at(t):
+			return _no(_too_close(_building_at(t)))
+		if not tiles.has(t) and plots.has(Land.at_tile(t)):
+			tiles.append(t)
 	if _park_on(PackedVector2Array([a, b]), 0.0):
 		return _no("%s is in the way." % _park_on(PackedVector2Array([a, b]), 0.0).name)
 	var item := {"type": "lift", "kind": kind, "bottom": a, "top": b, "tiles": tiles, "length_ft": ft, "drop_ft": int(drop),
@@ -352,24 +353,90 @@ func plan_lift(kind: String, a: Vector2, b: Vector2, quick := false) -> Dictiona
 	lines.append(["%s ft of line" % coins(ft), ft * spec.per_ft])
 	return _plan(item, lines, spec.days, line, quick)
 
+## Where skiers wait at the bottom of a lift.
+static func _line_room(bottom: Vector2) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for y in range(0, 3):
+		for x in range(-3, 4):
+			out.append(Land.tile_of(bottom) + Vector2i(x, y))
+	return out
+
+static func _too_close(b: Dictionary) -> String:
+	return "%s is too close. Skiers need room to line up at the bottom of a lift." % b.name
+
+## The ground a building tool needs when its first or only click is at a spot. A lift is meant to start at
+## the bottom. When its other end is set already, the lower of the two is the bottom.
+func _needs_free(tool: String, at: Vector2, other := Vector2.INF) -> Array[Vector2i]:
+	if Balance.BUILDINGS.has(tool):
+		return _footprint(tool, at)
+	var out := _tiles_along(PackedVector2Array([at]), Balance.RUN_HALF_WIDTH if tool == "run" else LIFT_HALF_WIDTH)
+	if Balance.LIFTS.has(tool) and (other == Vector2.INF or terrain.height_at(at) <= terrain.height_at(other)):
+		out.append_array(_line_room(at))
+	return out
+
+## Why a run or lift can't start at a spot because of a building, or "".
+func start_blocked(tool: String, at: Vector2) -> String:
+	for t in _needs_free(tool, at):
+		var b := _building_at(t)
+		if b and Balance.LIFTS.has(tool) and not _tiles_along(PackedVector2Array([at]), LIFT_HALF_WIDTH).has(t):
+			return _too_close(b)
+		if b:
+			return "%s is in the way." % b.name
+	return ""
+
+## The edges of the ground around buildings where a tool can't be used, as pairs of points in world px.
+func no_go_edges(tool: String, other := Vector2.INF) -> PackedVector2Array:
+	const CELL := Balance.TILE / 2.0
+	var out := PackedVector2Array()
+	if not (tool == "run" or Balance.LIFTS.has(tool) or Balance.BUILDINGS.has(tool)):
+		return out
+	var built := {}
+	var near := {}
+	var reach: Vector2i = Balance.BUILDINGS[tool].size if Balance.BUILDINGS.has(tool) else Vector2i(4, 4)
+	for b: Dictionary in all_of("building"):
+		for t: Vector2i in b.tiles:
+			built[t] = true
+		var r := Rect2i(b.tiles[0], Vector2i.ONE).expand(b.tiles[-1] + Vector2i.ONE).grow_individual(reach.x, reach.y, reach.x, reach.y)
+		for y in range(r.position.y * 2, r.end.y * 2):
+			for x in range(r.position.x * 2, r.end.x * 2):
+				near[Vector2i(x, y)] = true
+	var shut := {}
+	for c: Vector2i in near:
+		if _needs_free(tool, (Vector2(c) + Vector2(0.5, 0.5)) * CELL, other).any(func(t: Vector2i) -> bool: return built.has(t)):
+			shut[c] = true
+	for c: Vector2i in shut:
+		var corners := [c, c + Vector2i(1, 0), c + Vector2i(1, 1), c + Vector2i(0, 1)]
+		for k in 4:
+			if not shut.has(c + [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT][k]):
+				out.append(Vector2(corners[k]) * CELL)
+				out.append(Vector2(corners[(k + 1) % 4]) * CELL)
+	return out
+
+static func _corner(kind: String, at: Vector2) -> Vector2i:
+	return Land.tile_of(at) - Balance.BUILDINGS[kind].size / 2
+
+static func _footprint(kind: String, at: Vector2) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for y: int in Balance.BUILDINGS[kind].size.y:
+		for x: int in Balance.BUILDINGS[kind].size.x:
+			out.append(_corner(kind, at) + Vector2i(x, y))
+	return out
+
 func plan_building(kind: String, at: Vector2) -> Dictionary:
 	var spec: Dictionary = Balance.BUILDINGS[kind]
 	var size: Vector2i = spec.size
-	var corner := Land.tile_of(at) - size / 2
-	var tiles: Array[Vector2i] = []
+	var corner := _corner(kind, at)
+	var tiles := _footprint(kind, at)
 	var pts := PackedVector2Array()
 	var steep := 0.0
-	for y in size.y:
-		for x in size.x:
-			var t := corner + Vector2i(x, y)
-			tiles.append(t)
-			var p := (Vector2(t) + Vector2(0.5, 0.5)) * Balance.TILE
-			pts.append(p)
-			steep = maxf(steep, Land.slope(terrain, p))
-			if not owns(p):
-				return _no("That has to go on your land.")
-			if _taken(t):
-				return _no("Something is already there.")
+	for t in tiles:
+		var p := (Vector2(t) + Vector2(0.5, 0.5)) * Balance.TILE
+		pts.append(p)
+		steep = maxf(steep, Land.slope(terrain, p))
+		if not owns(p):
+			return _no("That has to go on your land.")
+		if _taken(t):
+			return _no("%s is in the way." % _taken(t).name)
 	if steep > spec.get("steepest", Balance.BUILD_STEEPEST):
 		return _no("Too steep to build on. Find flatter ground.")
 	var item := {"type": "building", "kind": kind, "tiles": tiles, "corner": corner, "level": 0,
@@ -1054,12 +1121,12 @@ func _tiles_along(pts: PackedVector2Array, half: float) -> Array[Vector2i]:
 	out.assign(seen.keys())
 	return out
 
-func _taken(t: Vector2i) -> bool:
-	for type: String in ["run", "lift", "building", "snowmaker"]:
+func _taken(t: Vector2i) -> Dictionary:
+	for type: String in ["building", "lift", "run", "snowmaker"]:
 		for i: Dictionary in all_of(type):
 			if i.tiles.has(t):
-				return true
-	return false
+				return i
+	return {}
 
 ## Snowmakers are small enough to work around, so runs and lifts can go past them.
 func _building_at(t: Vector2i, snowmakers_too := false) -> Dictionary:
